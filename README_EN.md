@@ -92,7 +92,7 @@ Specifically designed to tame **blinding white PowerPoint/PDF lecture slides in 
 
 The three surfaces — **toolbar popup**, **standalone options page**, and the **in-page settings panel** —
 now share a single set of design tokens and a single control library, instead of three hand-written
-stylesheets. The information architecture and control vocabulary follow Dark Reader (its deep-teal
+stylesheets. The information architecture and control vocabulary use a unified deep-teal
 palette is copied value for value).
 
 | Surface | How to open | What it carries |
@@ -249,7 +249,7 @@ Six element actions share **one** resolution entry point and **one** write-point
 | `hide` | Block an element | **off** |
 | `mask` | Overlay a mask | **off** |
 | `dim` | Dim the whole page | **off** |
-| `peek` | Generic hover-reveal gate (the same switch as "reveal original on hover") | on |
+| `peek` | Generic hover-reveal gate (the same switch as "reveal original on hover") | off |
 
 > The real priority chain is **not** a straight line:
 > `manual > user element rules > 【decision snapshot】 > learned rules > seed protect >
@@ -420,19 +420,14 @@ flash. The former "anti-flash black" toggle becomes **three tiers**:
 | Tier | Behaviour |
 | :--- | :--- |
 | Off | No intervention |
-| **Document black** (default) | Dark sites get a black backdrop before load (**identical** to v4.6) |
-| Document black + element masking | Additionally masks **newly inserted media** when this site is "known to invert", releasing each as soon as it is decided |
+| Document black | A black/dark backdrop is painted before load |
+| **Document black + element masking** (default) | Also reserves dark placeholders for current and newly inserted media, releasing each on decision |
 
-> **⚠ Form-factor boundary (must know)**: true "before first paint" masking is **only possible in
-> the extension form** (`document_start`). The userscript starts at `document-end`, so
-> **the first screen is already rendered** — element masking therefore only covers media inserted
-> **after the script starts**, with the document backdrop covering the first screen. The panel
-> states this; it does not pretend to do more.
-
-**Arming gate (never masks unconditionally)**: only when the site is "known to invert" — a built-in
-force-invert rule / a learned invert rule on this site / **last session's invert rate ≥ 35% with
-≥ 5 samples** / you forced it on in the panel.
-**First-visit sites are never masked** — better one white flash than hiding your images.
+> **Early dark mode (default on)**: both the extension and the userscript start at
+> `document_start`, so the document gets a dark backdrop immediately; the default
+> "document black + element mask" tier reserves dark placeholders for current and newly inserted
+> media, releasing them as soon as a decision lands or the budget expires — no white placeholders.
+> First-visit sites are masked too; failed decisions release the original immediately.
 
 **It never hurts** (three safeguards):
 
@@ -504,7 +499,7 @@ Profile pages and similar layouts often darken content with a dark veil. The com
 - **Zero-white flash-guard handoff**: dark sites now go black → dark, never black → white (the guard waits for the base-color bucket, 2.5s fallback); also fixes the guard's black paint poisoning the first bucket scan;
 - **Idle-scheduling hard fallback**: `requestIdleCallback` can be deferred indefinitely in some environments (measured 4s+); it now races a setTimeout fallback so scans/re-scans complete deterministically.
 
-### 2. 🪟 DarkReader-Style Toolbar Popup (extension)
+### 2. 🪟 Toolbar Popup (extension)
 - Clicking the extension icon opens a popup: **site power switch, invert presets (soft-gray / AMOLED black), image policy, image fx mode, image-invert & hover toggles, per-page inversion stats**;
 - Popup commands reuse the settings panel's own handlers, so semantics cannot diverge;
 - Browser-internal pages without the content script show a graceful "unavailable" state.
@@ -512,7 +507,7 @@ Profile pages and similar layouts often darken content with a dark veil. The com
 ### 3. 📦 Rule Distribution (import / export / subscribe)
 - **Import from URL**: Settings → Data & Backup → import an `svi-rules` pack by link (GM channel bypasses page CSP);
 - **Export learned pack**: contains only your Alt+click corrections (selector stems + hit counts), no browsing history — safe to share; recipients merge it and the higher hit count wins;
-- **One-file pack** `rules/svi-pack.import.json`: Dark Reader dark-sites list + the translatable subset of built-in site adaptations — machine-generated, merge-idempotent, conflict-free.
+- **One-file pack** `rules/svi-pack.import.json`: built-in dark-site compatibility list + the translatable subset of built-in site adaptations — machine-generated, merge-idempotent, conflict-free.
 
 ### 4. 📱 Mobile & Responsive
 - On narrow screens (≤520px) the settings panel goes full-width, inputs render at 16px+ (prevents iOS focus zoom), the dock drag-handle hides on coarse pointers, and touch targets grow.
@@ -528,7 +523,7 @@ Profile pages and similar layouts often darken content with a dark veil. The com
 
 ### 2. 🌐 Site Rules & Blacklist/Whitelist (New Modal Section)
 - Per-site overrides: script enabled / image invert / video invert / background replace, all taking precedence over global defaults.
-- Global site management: **All enabled / Blacklist / Whitelist** (Dark Reader style) with wildcard patterns such as `*.163.com`, one per line.
+- Global site management: **All enabled / Blacklist / Whitelist** (toolbar-popup style) with wildcard patterns such as `*.163.com`, one per line.
 - Master switch for the built-in rule library; matched rules are visible in the modal (rule name + protect/force-invert/bg-image selector counts).
 
 ### 3. 🛡️ Original-Color Shield
@@ -649,7 +644,7 @@ Profile pages and similar layouts often darken content with a dark veil. The com
 - **Decide-then-mark**: `data-svi-checked-src` is written only after a decision; failed analyses stay silent for a 60 s TTL, retry at most 3 times, then skip permanently with a recorded reason; newly added media whose src already has a decision get it **applied synchronously** (the foundation of instant viewer-overlay inversion).
 
 ### 4. 🌗 Hover-to-Restore Switch
-- New "悬停显示原图" toggle in the 🌙基础 section (default on = v3.0 behavior): turn it off and hovering an inverted image **keeps the inverted view** — both the CSS-filter path and the fx `content:url` path — for those who dislike the original flashing through on hover.
+- "悬停显示原图" defaults to **off**: hovering an inverted image keeps the inverted view (CSS-filter and fx content:url paths); enable it explicitly to reveal originals on hover.
 
 ### 5. 🔍 Image-Viewer / Zoom Extension Compatibility (FuTuXiu-like)
 - `Alt+click` now resolves its target via `event.composedPath()`: media inside **Shadow DOM (including closed roots)** can be toggled;

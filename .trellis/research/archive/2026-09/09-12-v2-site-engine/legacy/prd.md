@@ -24,7 +24,7 @@ Source requirement (user goal, translated):
 
 ### R2 — More settings options (sites / original-color shielding / rules)
 - Per-site settings: script enabled, video invert, image invert, background replace; managed site
-  list with global mode 全部启用 / 黑名单 / 白名单 (Dark Reader style).
+  list with global mode 全部启用 / 黑名单 / 白名单 (第三方主题插件style).
 - 原色屏蔽 (color shield): user-defined original colors that are never transformed (skipped by
   background replace color mapping and by image light-color inversion).
 - Built-in rule library is viewable: settings modal shows the active built-in rules for the

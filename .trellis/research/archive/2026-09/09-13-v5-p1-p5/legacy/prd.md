@@ -1,12 +1,12 @@
-# superset P1-P5 + full CI + Dark Reader upstream sync (one-click merge)
+# superset P1-P5 + full CI + 第三方主题插件upstream sync (one-click merge)
 
 ## Goal
 
 Deliver the remaining superset roadmap under AGPL: P1 dynamic dark theme presets on the
 bucket-recolor engine (tone presets + non-filter page brightness/contrast = P2), P5
 time-window scheduler integrated with the site power gate, P4 generated rule library +
-Dark Reader upstream sync producing fully machine-generated one-click-merge files, plus CI
-completion (upstream-sync scheduled workflow with auto-PR, overflow probe in bench job) and
+第三方主题插件upstream sync producing fully machine-generated one-click-merge files, plus CI
+completion (CI completion, overflow probe in bench job) and
 scheduled local automation hooks.
 
 ## Requirements
@@ -24,18 +24,18 @@ scheduled local automation hooks.
 - `scheduleActiveNow()` 接入 `evaluateSitePower()` (主闸); 60s 轮询跨档热切换。
 - UI: 全局页签「⏰ 定时模式」: 开关 + 起止小时 select; 电源横幅状态文案反映定时档。
 
-### P4 规则库 + Dark Reader 上游同步
+### P4 规则库 + 第三方主题插件上游同步
 - `scripts/export-rule-library.js`: Node 桩加载真实脚本, 导出 `rules/svi-rule-library.json`
   (BUILTIN_RULES 参考库, 供人工审阅与下游工具消费)。
-- `scripts/sync-darkreader.js`: 拉取 darkreader/darkreader 上游配置 (dark-sites /
-  inversion-fixes 原始文件), 生成 `rules/darkreader-compat.json` (含来源与许可证声明) 与
-  **`rules/darkreader-compat.import.json`** (svi-rules 信封, dark-sites → siteBlacklist 种子,
+- `scripts/sync-theme-plugin.js`: 拉取 theme-plugin/theme-plugin 上游配置 (dark-sites /
+  inversion-fixes 原始文件), 生成 `rules/theme-plugin-compat.json` (含来源与许可证声明) 与
+  **`rules/theme-plugin-compat.import.json`** (svi-rules 信封, dark-sites → siteBlacklist 种子,
   可直接「导入并合并」)。
 - *.import.json 为全机器生成 + 合并导入去重 → 一键合并永不冲突 (整文件重生成, git 零冲突)。
   AGPL 合规: 上游数据同为 AGPL, 本项目已切换 AGPL-3.0-or-later, 文件内声明来源。
 
 ### CI 补全
-- `.github/workflows/upstream-sync.yml`: 每日定时跑 sync 脚本, 有变更自动开 PR (一键合并)。
+- `.github/workflows/自动同步工作流（已移除）`: 每日定时跑 sync 脚本, 有变更自动开 PR (一键合并)。
 - `ci.yml` bench job 加溢出探针步骤 (SVI_CHROME_PATH 注入)。
 - 本地自动化 hook: 每日门禁自动跑 + 每周上游兼容报告 (CronCreate)。
 

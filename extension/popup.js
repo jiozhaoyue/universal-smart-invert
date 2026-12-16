@@ -1,4 +1,4 @@
-// popup.js — 扩展工具栏弹窗（v6.4 R3：三页签「反色 / 本站 / 更多」，对齐 Dark Reader 的信息架构）。
+// popup.js — 扩展工具栏弹窗（v6.4 R3：三页签「反色 / 本站 / 更多」，采用统一信息架构）。
 // Talks to the content script through the sv*-prefixed onMessage channel
 // (see the boot section of universal-smart-invert.user.js). Every command
 // reuses the settings panel's own handlers, so semantics cannot diverge.
@@ -45,7 +45,7 @@ const SVI_DEFAULTS = {
   "shieldColors": [],
   "manualOverrides": {},
   "statsEnabled": true,
-  "bgReplace": false,
+  "bgReplace": true,
   "bgExcludeSelectors": [],
   "imgFxMode": "full",
   "imgFxParams": {
@@ -59,12 +59,11 @@ const SVI_DEFAULTS = {
   "learnHits": 2,
   "storeBackend": "auto",
   "imagePolicy": "balanced",
-  "hoverRestore": true,
+  "hoverRestore": false,
   "eagerScanBudget": 80,
   "fontOverride": false,
   "fontFamilyPreset": "sans",
   "textStroke": 0,
-  "pageDarkEngine": "auto",
   "bgTone": "pure-black",
   "bgBrightness": 1,
   "bgContrast": 1,
@@ -124,7 +123,7 @@ const SVI_DEFAULTS = {
   "frameSampleCap": 60,
   "animDecodeBudgetMs": 40,
   "animRecheckMs": 30,
-  "flashGuardLevel": "document",
+  "flashGuardLevel": "media",
   "maskPending": true,
   "maskBudgetMs": 1200,
   "maskMaxElements": 80,

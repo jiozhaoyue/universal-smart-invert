@@ -2,7 +2,7 @@
 
 ## 1. Partial / per-pixel inversion approaches (user's "部分反色 / 扣像 / 指定颜色")
 
-Reference pool: Dark Reader dynamic mode (per-element CSS generation, v2.0 already adopted for
+Reference pool: 第三方主题插件dynamic mode (per-element CSS generation, v2.0 already adopted for
 backgrounds); image-editor chroma-key/matting; video.js shader plugins; "image effect" extensions
 that overlay canvases on `<img>`.
 

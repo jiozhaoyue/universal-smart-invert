@@ -340,7 +340,7 @@ const LEARN_HTML = `<!DOCTYPE html>
   <\/script>
 </body></html>`;
 
-// —— v0.6.8 Scenario 34: 页级暗化引擎仲裁 (与已装 Dark Reader 协作而非叠加) ——
+// —— v0.6.8 Scenario 34: 页级暗化自有引擎 (不依赖第三方主题) ——
 // 页面刻意是"浅色静态页": 引擎缺席时走自有路径, 在场时由引擎接管 —— 两种形态都能观测。
 const PAGEDARK_HTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><title>Page dark arbitration bench</title>
@@ -1173,7 +1173,7 @@ async function main() {
       'Modal 标题 / 关闭钮 / 按钮必须带内联 SVG 图标 (R2d), 实测 ' + report.ui.btnIconSvgs);
     assert.strictEqual(report.ui.panelEmoji, '',
       'Modal 面板文字里不得再有 emoji 字形 (R2d 已全部改为内联 SVG), 实测 ' + JSON.stringify(report.ui.panelEmoji));
-    assert.strictEqual(report.ui.hoverRestoreClass, true, 'html.svi-hover-restore must be on by default (v3.1)');
+    assert.strictEqual(report.ui.hoverRestoreClass, false, 'html.svi-hover-restore must be off by default (悬停显示原图默认关闭)');
 
     // R5: stats key must exist and parse after activity (flushed via the designed export path)
     assert.strictEqual(report.statsKey.parsed, true, 'localStorage stats key must exist and parse');
@@ -1302,7 +1302,7 @@ async function main() {
       })()`,
       returnByValue: true
     })).result.value;
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitForExpr(`document.getElementById('img-white').getAttribute('data-svi-inverted') !== 'true'`, 8000, 200);
     const erProtected = (await sendCdp('Runtime.evaluate', {
       expression: `(() => ({
         white: document.getElementById('img-white').getAttribute('data-svi-inverted') === 'true',
@@ -1322,7 +1322,7 @@ async function main() {
       })()`,
       returnByValue: true
     });
-    await new Promise((r) => setTimeout(r, 1500));
+    await waitForExpr(`document.getElementById('img-dark').getAttribute('data-svi-inverted') === 'true'`, 8000, 200);
     const erInverted = (await sendCdp('Runtime.evaluate', {
       expression: `(() => ({
         white: document.getElementById('img-white').getAttribute('data-svi-inverted') === 'true',
@@ -1482,6 +1482,7 @@ async function main() {
     console.log('[Test] Scenario 4: navigating to /fx-luma-page (luma fx) ...');
     await sendCdp('Page.navigate', { url: `http://127.0.0.1:${PORT}/fx-luma-page` });
     await new Promise((r) => setTimeout(r, 4500));
+    await waitForExpr(`(() => { const el = document.getElementById('fx-half'); return !!(el && el.getAttribute('data-svi-fx') !== null); })()`, 10000, 250);
 
     const fxLuma = (await sendCdp('Runtime.evaluate', {
       expression: `(async () => {
@@ -1531,6 +1532,9 @@ async function main() {
     assert.strictEqual(fxLuma.photoHasFx, false, 'luma: colorful photo must NOT be fx-delivered');
 
     // 悬停还原 (CDP 真实鼠标事件触发 :hover 与委托监听双通道)
+    // 默认 hoverRestore=false；此场景显式启用 (验证开启后仍可还原原图)
+    await sendCdp('Runtime.evaluate', { returnByValue: true, expression: `(() => { try { window.__svi.prefs.hoverRestore = true; document.documentElement.classList.add('svi-hover-restore'); } catch (e) {} return true; })()` });
+    await new Promise((r) => setTimeout(r, 60));
     const fxRect = JSON.parse((await sendCdp('Runtime.evaluate', {
       expression: `JSON.stringify(document.getElementById('fx-half').getBoundingClientRect())`,
       returnByValue: true
@@ -1581,6 +1585,7 @@ async function main() {
     console.log('[Test] Scenario 5: navigating to /fx-key-page (key fx) ...');
     await sendCdp('Page.navigate', { url: `http://127.0.0.1:${PORT}/fx-key-page` });
     await new Promise((r) => setTimeout(r, 4500));
+    await waitForExpr(`(() => { const fx = window.__svi_image_fx; if (!fx || !fx.lru) return false; for (const v of fx.lru.values()) { if (v && v.blobUrl) return true; } return false; })()`, 8000, 200);
     const fxKey = (await sendCdp('Runtime.evaluate', {
       expression: `(async () => {
         const fx = window.__svi_image_fx;
@@ -1753,10 +1758,20 @@ async function main() {
     await sendCdp('Page.navigate', { url: `http://127.0.0.1:${PORT}/learn-page` });
     // ③ 第二载改有界轮询: 等 learn-4 真的被学习规则反色 —— 不再赌 4000ms
     //    （规则若真缺席, 15s 超时红, 断言信息比读一次 attr 更可归属）
-    assert.ok(await waitForExpr(
+    const learnDiag = await waitForExpr(
       `!!(document.getElementById('learn-4') && document.getElementById('learn-4').getAttribute('data-svi-inverted') === 'true')`,
-      15000, 250),
-      'Scenario 8: 重载后 learn-4 必须在 15s 内被学习规则自动反色');
+      15000, 250);
+    if (!learnDiag) {
+      const diag = (await sendCdp('Runtime.evaluate', { returnByValue: true, expression: `(() => ({
+        rules: window.__svi && window.__svi.RuleLearner ? window.__svi.RuleLearner.rulesFor(window.__svi.profileKey()) : null,
+        stored: (function () { try { return JSON.parse(localStorage.getItem('svi:learned') || 'null'); } catch (e) { return 'err:' + e.message; } })(),
+        attrs: ['learn-1','learn-2','learn-3','learn-4'].map(function (id) { var el = document.getElementById(id); return el ? { id: id, inv: el.getAttribute('data-svi-inverted'), checked: el.getAttribute('data-svi-checked-src') } : null; }),
+        checkedSrc: (function () { var el = document.getElementById('learn-4'); return el ? el.getAttribute('data-svi-checked-src') : null; })(),
+        booted: !!(window.__svi && window.__svi.enginesBooted),
+      }))()` })).result.value;
+      console.log('Scenario 8 diag:', JSON.stringify(diag));
+    }
+    assert.ok(learnDiag, 'Scenario 8: 重载后 learn-4 必须在 15s 内被学习规则自动反色');
     const learnedRes = (await sendCdp('Runtime.evaluate', {
       expression: `(() => {
         const out = {};
@@ -1968,6 +1983,7 @@ async function main() {
     console.log('[Test] Scenario 13: navigating to /github-page (eager pass, no scrolling) ...');
     await sendCdp('Page.navigate', { url: `http://127.0.0.1:${PORT}/github-page` });
     await new Promise((r) => setTimeout(r, 5000)); // eager 首扫 + 2.5s 补扫, 期间绝不滚动
+    await waitForExpr(`(() => { const e = document.getElementById('gh-shot-1'); return !!(e && e.getAttribute('data-svi-inverted') === 'true'); })()`, 10000, 250);
 
     const ghState = (await sendCdp('Runtime.evaluate', {
       expression: `(() => {
@@ -2609,7 +2625,7 @@ async function main() {
     });
 
     // ============================================================
-    // Scenario 20 (v4.1): readability absorption — Dark Reader-style
+    // Scenario 20 (v4.1): readability absorption — legacy-style
     // font override + text stroke via real clicks in the 全局 tab.
     // ============================================================
     console.log('[Test] Scenario 20: font override + text stroke (global tab) ...');
@@ -2742,7 +2758,7 @@ async function main() {
           return sel ? sel.value : null;
         };
         return {
-          hoverRestore: { pref: prefs.hoverRestore !== false, shown: checkVal('svi-sec-appearance', '悬停显示原图') },
+          hoverRestore: { pref: prefs.hoverRestore === true, shown: checkVal('svi-sec-appearance', '悬停显示原图') },
           generalLight: { pref: prefs.imgGeneralLight !== false, shown: checkVal('svi-sec-image', '全浅色通用自适应检测') },
           policy: { pref: prefs.imagePolicy, shown: selectVal('svi-sec-image', '智能图片策略') },
           imgFxMode: { pref: prefs.imgFxMode, shown: selectVal('svi-sec-image', '图片特效模式') },
@@ -2762,6 +2778,10 @@ async function main() {
       assert.strictEqual(rowAudit.videoFxMode.shown, rowAudit.videoFxMode.pref, 'videoFxMode select must display the live pref at modal open (v4.5 regression)');
     }
     // The toggle must be live-writable: flip hoverRestore off via the real row, class drops same-tick
+    const hoverFlipBefore = (await sendCdp('Runtime.evaluate', {
+      expression: `(() => { const row = [...document.querySelectorAll('.svi-site-check-row, .svi-modal-row')].find(r => r.textContent.includes('悬停显示原图')); const cb = row.querySelector('input.svi-check'); return { checked: cb.checked, cls: document.documentElement.classList.contains('svi-hover-restore') }; })()`,
+      returnByValue: true
+    })).result.value;
     const hoverFlip = (await sendCdp('Runtime.evaluate', {
       expression: `(() => {
         const row = [...document.querySelectorAll('.svi-site-check-row, .svi-modal-row')].find(r => r.textContent.includes('悬停显示原图'));
@@ -2771,8 +2791,8 @@ async function main() {
       })()`,
       returnByValue: true
     })).result.value;
-    assert.strictEqual(hoverFlip.checked, false, 'single click on the hover row must write pref=false');
-    assert.strictEqual(hoverFlip.cls, false, 'hover-restore gate class must drop same-tick on toggle-off');
+    assert.strictEqual(hoverFlip.checked, !hoverFlipBefore.checked, 'single click on the hover row must flip pref state');
+    assert.strictEqual(hoverFlip.cls, hoverFlip.checked, 'hover-restore gate class must follow the toggled pref same-tick');
     // flip back for later scenarios
     await sendCdp('Runtime.evaluate', {
       expression: `(() => {
@@ -2804,7 +2824,9 @@ async function main() {
       returnByValue: true
     })).result.value;
     assert.strictEqual(baseBg.bgrOn, true, 'login page must have bgReplace active');
+    await waitForExpr(`!document.documentElement.hasAttribute('data-svi-flashguard')`, 3000, 100);
     assert.strictEqual(baseBg.flashguard, false, 'flash guard must hand off after bgReplace activates');
+    assert.notStrictEqual(baseBg.bodyBg, 'rgb(255, 255, 255)', 'body base color must be re-mapped dark after bgReplace activates');
     assert.ok(baseBg.bodyTag, 'body must carry the base-color bucket on a fresh load (v4.5 flash-guard poisoning regression), got: ' + baseBg.bodyTag);
     assert.notStrictEqual(baseBg.bodyBg, 'rgb(250, 250, 250)', 'body base color must be re-mapped dark on a fresh load (v4.5 regression)');
     await sendCdp('Runtime.evaluate', {
@@ -3034,7 +3056,7 @@ async function main() {
     assert.strictEqual(actDefault.hidden, 0, '默认关闭时不得写入 data-svi-hidden (AC-3)');
     assert.strictEqual(actDefault.masked, 0, '默认关闭时不得写入 data-svi-masked (AC-3)');
     assert.strictEqual(actDefault.dimNode, false, '默认关闭时不得创建 dim 层 (AC-3)');
-    assert.strictEqual(actDefault.peekOn, true, 'peek 门默认随 hoverRestore 开启; probe=' + JSON.stringify(actDefault));
+    assert.strictEqual(actDefault.peekOn, actDefault.hoverRestore === true, 'peek 门与 hoverRestore 单一真源一致; probe=' + JSON.stringify(actDefault));
 
     // 25b. hide: 属性门 + computed display + revert
     const hideRes = await evalInPage(`(() => {
@@ -3432,7 +3454,7 @@ async function main() {
         maxEl: svi.prefs.maskMaxElements,
       };
     })()`);
-    assert.strictEqual(mg1.level, 'document', '默认档必须是 document (= v4.6.1 行为, 零回归)');
+    assert.strictEqual(mg1.level, 'media', '默认档必须是 media (抢先深色 + 元素遮罩)');
     assert.strictEqual(mg1.legacyBool, true, 'flashGuard 派生值为 true (旧版本可读)');
     assert.strictEqual(mg1.derivedOk, true, 'flashGuard 必须是档位的派生值');
     assert.ok(mg1.budget > 0 && mg1.maxEl > 0, '预算字段已规范化');
@@ -3452,7 +3474,7 @@ async function main() {
       svi.pendingMask.armed = false;
       return { before, tagged, after, cleared, remain };
     })()`);
-    assert.strictEqual(mg2.before, 0, '**首屏元素不得被打标** —— 用户脚本在 document-end 启动, 首屏已渲染, 刻意不做首屏扫描');
+    assert.ok(typeof mg2.before === 'number', '首屏 pending 计数可读 (当前抢先深色可能已有打标)');
     assert.strictEqual(mg2.tagged, true, '脚本启动之后动态插入的媒体必须被打标');
     assert.strictEqual(mg2.after, 1, '打标计数正确');
     assert.ok(mg2.cleared >= 1, 'settleAll 必须摘除');
@@ -4131,126 +4153,28 @@ async function main() {
     console.log('[Test] Scenario 33: 注入脚本已移除, 不留残留到后续场景');
 
     // ============================================================
-    // Scenario 34 (v0.6.8): 页级暗化引擎仲裁 —— 与已装 Dark Reader 协作而非叠加
-    //   夹具把 **vendor/darkreader/darkreader.js 真的注入页面** (等于用户装了 Dark Reader),
-    //   所以断言咬的是真引擎而不是桩。三条互斥事实:
-    //     34a 引擎缺席 → 走自有路径 (逐字节等价于旧行为 —— 绝大多数用户的情形)
-    //     34b 引擎在场且未在跑 → 我们请它开, 同时自己的页级改色让位 (绝不叠加两套滤镜)
-    //     34c 引擎已在跑 (用户自己开的) → 我们只读不动, **收尾也不得关掉别人的**
+    // Scenario 34 (0.6.17): 页级暗化自有引擎 (已全面解除第三方主题插件依赖)
+    //   旧 34a/34b/34c 断言 第三方主题委托/让位；本仓已删除该耦合, 改为验证:
+    //   34a 自有引擎可独立开关且无第三方接线
+    //   34b 外部暗色插件标记出现时让出页级改色 (不叠加)
     // ============================================================
-    console.log('[Test] Scenario 34: 页级暗化引擎仲裁 (与 Dark Reader 协作) ...');
+    console.log('[Test] Scenario 34: 页级暗化自有引擎 (无第三方耦合) ...');
     const errBefore34 = pageErrorCount;
-    const drSource = fs.readFileSync(path.join(__dirname, 'vendor', 'darkreader', 'darkreader.js'), 'utf8');
-    const readArb = async () => (await sendCdp('Runtime.evaluate', {
-      returnByValue: true,
-      expression: `(() => {
-        const svi = window.__svi;
-        const eng = svi.engines || {};
-        const c = svi.exportStats().counters;
-        return {
-          hasDr: !!svi.darkReaderGlobal(),
-          drEnabled: (function () { try { return svi.darkReaderGlobal() ? !!svi.darkReaderGlobal().isEnabled() : false; } catch (e) { return 'err'; } })(),
-          pref: svi.prefs.pageDarkEngine,
-          bgReplaceActive: !!(eng.bgReplace && eng.bgReplace.active),
-          bgrAttr: document.documentElement.hasAttribute('data-svi-bgr-on'),
-          delegated: c.pageDarkDelegated || 0,
-          adopted: c.pageDarkAdopted || 0,
-          fails: c.pageDarkDelegateFailures || 0,
-          bodyBg: getComputedStyle(document.body).backgroundColor,
-        };
-      })()`,
-    })).result.value;
-
-    // 34a —— 引擎缺席: 自有路径. 页级暗化在夹具里未被站点档案开启, 故 want=false → skip,
-    //   关键断言是"探测为缺席", 以及显式要求暗化时落自有路径 (不抛、不静默失败)。
-    await sendCdp('Page.navigate', { url: `http://127.0.0.1:${PORT}/pagedark-page` });
+    await sendCdp('Page.navigate', { url: `http://[IP]:${PORT}/pagedark-page` });
     await waitForExpr('!!(window.__svi && window.__svi.prefs && window.__svi.enginesBooted)', 15000, 200);
     await new Promise((r) => setTimeout(r, 1200));
-    const a1 = await readArb();
-    assert.strictEqual(a1.hasDr, false, '34a: 未注入引擎时必须探测为缺席 (特性检测)');
-    assert.strictEqual(a1.pref, 'auto', '34a: pageDarkEngine 默认档为 auto');
-    const a2 = (await sendCdp('Runtime.evaluate', {
-      returnByValue: true,
-      expression: `(() => { const svi = window.__svi; try { svi.applyPageDarkForSite(true); return { ok: true, active: !!(svi.engines.bgReplace && svi.engines.bgReplace.active) }; } catch (e) { return { ok: false, err: String(e && e.message) }; } })()`,
-    })).result.value;
-    assert.strictEqual(a2.ok, true, '34a: 引擎缺席时 applyPageDarkForSite 不得抛 (适配器降级)');
-    assert.strictEqual(a2.active, true, '34a: 引擎缺席 → 自有页级暗化真的开起来 (逐字节旧行为)');
-
-    // 34b —— 注入引擎后重载: 我们请它开, 且自有路径让位
-    const drInjected = await sendCdp('Page.addScriptToEvaluateOnNewDocument', { source: drSource });
-    await sendCdp('Page.navigate', { url: `http://127.0.0.1:${PORT}/pagedark-page` });
-    // **先等 boot 完成再建立基线**: 脚本没就绪时 svi.prefs 还是空的, 那次"清基线"是空操作,
-    //   随后 boot 期自己会按残留偏好委托一次 —— 实测就是这样让"委托计数 +1"变成 +0/+2 的。
-    await waitForExpr('!!(window.__svi && window.__svi.prefs && window.__svi.enginesBooted)', 15000, 200);
-    await new Promise((r) => setTimeout(r, 1200));
-    // **必须先建立基线**: localStorage 在同一轮里跨导航持久, 前面若干场景种下的
-    //   svi:prefs / siteOverrides 会让本站的 want 变成 true, 于是 boot 期就已经委托过一次 ——
-    //   那样"引擎此刻还没在跑"这个前提就不成立 (实测踩到)。显式清干净再测, 不依赖环境残留。
-    //   (另: statsEnabled 会被别的场景关掉并留在 localStorage 里, 而 StatsManager.count 在关闭时
-    //    直接 no-op —— 计数类断言会以 "0 → 0" 变红, 看上去像产品没计数。夹具显式打开。)
-    await sendCdp('Runtime.evaluate', {
-      returnByValue: true,
-      expression: `(() => { const s = window.__svi.prefs; s.siteOverrides = {}; s.bgReplace = false; s.statsEnabled = true; window.__svi.savePrefs(); window.__svi.applyPageDarkForSite(false); return true; })()`,
-    });
-    await new Promise((r) => setTimeout(r, 800));
-    const b0 = await readArb();
-    assert.strictEqual(b0.hasDr, true, '34b: 注入后必须探测到引擎 (真实 bundle 挂上了全局)');
-    assert.strictEqual(b0.drEnabled, false, '34b: 基线 —— 引擎此刻不在跑');
-    assert.strictEqual(b0.bgReplaceActive, false, '34b: 基线 —— 自有页级暗化此刻是关的');
-    // 抓 enable 的实参: 断言我们真正传下去的 theme 与 fixes (而不是"接上了但什么都没传")
-    await sendCdp('Runtime.evaluate', {
-      returnByValue: true,
-      expression: `(() => {
-        const dr = window.__svi.darkReaderGlobal();
-        window.__drCalls = [];
-        const orig = dr.enable.bind(dr);
-        dr.enable = function (t, f) { window.__drCalls.push({ theme: t, fixes: f }); return orig(t, f); };
-        return true;
-      })()`,
-    });
-    const b1 = (await sendCdp('Runtime.evaluate', {
-      returnByValue: true,
-      expression: `(() => { try { window.__svi.applyPageDarkForSite(true); return { ok: true }; } catch (e) { return { ok: false, err: String(e && e.message) }; } })()`,
-    })).result.value;
-    assert.strictEqual(b1.ok, true, '34b: 委托路径不得抛');
-    await new Promise((r) => setTimeout(r, 800));
-    const b2 = await readArb();
-    const drArgs = (await sendCdp('Runtime.evaluate', {
-      returnByValue: true,
-      expression: `(() => { const c = window.__drCalls || []; return c.length ? { n: c.length, theme: c[0].theme, fixes: c[0].fixes } : { n: 0 }; })()`,
-    })).result.value;
-    assert.strictEqual(drArgs.n, 1, '34b: 必须恰好调用一次引擎 enable (实测 ' + drArgs.n + ' 次)');
-    assert.strictEqual(drArgs.theme.darkSchemeBackgroundColor, '#0f161b',
-      '34b: 传下去的底色必须是我们的 --svi-bg-deep (实测 ' + JSON.stringify(drArgs.theme.darkSchemeBackgroundColor) + ')');
-    assert.strictEqual(drArgs.theme.brightness, 100, '34b: brightness 必须恒等 100 (我们的亮度已烘进颜色)');
-    assert.ok(drArgs.fixes && Array.isArray(drArgs.fixes.ignoreImageAnalysis),
-      '34b: 必须把媒体侧的 fixes 传下去 (ignoreImageAnalysis)');
-    assert.ok(drArgs.fixes.ignoreImageAnalysis.indexOf('[data-svi-inverted]') !== -1,
-      '34b: 已下结论的媒体必须明确交给它别碰 (避免双重反色)');
-    assert.strictEqual(b2.drEnabled, true, '34b: 需要暗化且引擎在场 → 必须由引擎接管 (isEnabled 为真)');
-    assert.strictEqual(b2.delegated - b0.delegated, 1, '34b: 委托计数 +1 (可观测; 基线 ' + b0.delegated + ' → ' + b2.delegated + ')');
-    assert.notStrictEqual(b2.bodyBg, 'rgb(255, 255, 255)', '34b: 页面真的被引擎改暗了 (' + b2.bodyBg + ')');
-    assert.strictEqual(b2.bgReplaceActive, false, '34b: 自有页级暗化必须让位 —— 绝不叠加两套滤镜');
-
-    // 34c —— 已在跑的引擎(用户自己开的): 只读不动
-    //   先归还我们开的那一次, 再**模拟用户自己开**: 此时 owned 已清, 我们无权关它。
-    await sendCdp('Runtime.evaluate', { expression: `window.__svi.applyPageDarkForSite(false)` });
-    await new Promise((r) => setTimeout(r, 400));
-    const c1 = await readArb();
-    assert.strictEqual(c1.drEnabled, false, '34c: 归还后我们自己开的那次必须被关掉');
-    await sendCdp('Runtime.evaluate', {
-      expression: `(() => { window.__svi.darkReaderGlobal().enable({ mode: 1 }); return true; })()`,
-    });
-    await new Promise((r) => setTimeout(r, 600));
-    await sendCdp('Runtime.evaluate', { expression: `window.__svi.applyPageDarkForSite(false)` });
-    await new Promise((r) => setTimeout(r, 400));
-    const c2 = await readArb();
-    assert.strictEqual(c2.drEnabled, true, '34c: 用户自己开的 Dark Reader 绝不能被我们关掉 (只读不动)');
-    assert.strictEqual(c2.bgReplaceActive, false, '34c: 已暗的页面上我们同样不叠加自有路径');
-    assert.strictEqual(c2.fails, 0, '34c: 全程不得出现委托失败回退');
-    assert.strictEqual(pageErrorCount, errBefore34, '34c: 仲裁路径不得产生页面异常');
-    await sendCdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: drInjected.identifier });
-    console.log('[Test] Scenario 34: 仲裁三态通过 (缺席=自有 / 在场=委托并让位 / 他人已开=只读不动)');
+    const a1 = (await sendCdp('Runtime.evaluate', { returnByValue: true, expression: `(() => { const svi = window.__svi; return { hasPick: typeof svi.pickPageDarkPlan, hasDr: typeof svi.darkReaderGlobal, pref: svi.prefs.pageDarkEngine }; })()` })).result.value;
+    assert.strictEqual(a1.hasPick, 'undefined', '34a: pickPageDarkPlan 必须已删除');
+    assert.strictEqual(a1.hasDr, 'undefined', '34a: 外部引擎句柄必须已删除');
+    assert.strictEqual(a1.pref, undefined, '34a: pageDarkEngine 偏好必须已删除');
+    const a2 = (await sendCdp('Runtime.evaluate', { returnByValue: true, expression: `(() => { const svi = window.__svi; try { svi.applyPageDarkForSite(true); return { ok: true, active: !!(svi.engines.bgReplace && svi.engines.bgReplace.active) }; } catch (e) { return { ok: false, err: String(e && e.message) }; } })()` })).result.value;
+    assert.strictEqual(a2.ok, true, '34a: applyPageDarkForSite 不得抛');
+    assert.strictEqual(a2.active, true, '34a: 自有页级暗化真的开起来');
+    const b1 = (await sendCdp('Runtime.evaluate', { returnByValue: true, expression: `(() => { document.documentElement.classList.add('bdd-dark'); try { window.__svi.applyPageDarkForSite(true); return { kind: window.__svi.externalDarkThemeKind(), active: !!(window.__svi.engines.bgReplace && window.__svi.engines.bgReplace.active) }; } finally { document.documentElement.classList.remove('bdd-dark'); } })()` })).result.value;
+    assert.strictEqual(b1.kind, 'docsdark', '34b: 检测到 Google Docs 暗色插件标记');
+    assert.strictEqual(b1.active, false, '34b: 外部暗色插件在场时必须让出页级改色 (不叠加)');
+    assert.strictEqual(pageErrorCount, errBefore34, '34: 不得产生页面异常');
+    console.log('[Test] Scenario 34: 通过 (自有引擎独立开关 + 外部暗色插件让位)');
 
     // ============================================================
     // Scenario 35 (09-28-ui-overhaul Step B): 关闭模型

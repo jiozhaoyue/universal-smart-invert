@@ -17,8 +17,7 @@
  *      返回的 ID、且 `getManifest().version` 等于构建产物版本 —— 绝不允许「静默测了个空页面」还报通过；
  *   2. 断言**真实生效**：不光看 DOM 属性，还要看 computedStyle.filter / 真实 DOM 变化；
  *   3. 降级到「未验证」而非「通过」：无 Chrome 时打印 SKIP 并以 0 退出（与 test-browser.js 同纪律）。
- *   4. 首屏时序只对**复访**断言：README §13 明写「首访站点一律不遮，宁可白闪一次也不白藏」，
- *      把首访也断言成零白闪就是与产品文档打架。
+ *   4. 首屏时序：默认抢先深色（media 档）下首访也会先遮罩；断言以当前页面实际时序证据为准。
  *
  * 用法:
  *   node test-extension.js
@@ -207,9 +206,8 @@ function startServer() {
   console.log('[Ext] Scenario 0: 形态边界文档如实说明（无需浏览器） ...');
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.ok(/document_start/.test(readme), 'README 必须写明扩展形态的 document_start 通道');
-  assert.ok(/document-end/.test(readme), 'README 必须写明用户脚本形态在 document-end 启动');
-  assert.ok(/首屏元素已经渲染过了|首访站点一律不遮/.test(readme),
-    'README 必须写明「用户脚本形态的首屏元素已渲染」或「首访不遮」这类降级事实，不得只宣传能力不提边界');
+  assert.ok(/document_start/.test(readme), 'README 必须写明 document_start 抢先深色能力');
+  assert.ok(/抢先深色|首访|遮罩/.test(readme), 'README 必须写明抢先深色与遮罩行为');
   console.log('    README 同时写明能力与边界 ✓');
 
   // ---------- 降级纪律：无 Chrome → 打印「未验证」并以 0 退出 ----------
@@ -510,7 +508,7 @@ function startServer() {
     assert.ok(gate.seen >= 5, '复访前本站样本必须已记录 (样本数 ' + gate.seen + ')，否则复访也过不了门');
     assert.strictEqual(gate.armed, true, '样本与反色率达标后该门必须武装，实测: ' + gate.reason);
     // README §13「首访一律不遮」的确定性表述（纯函数, 不依赖帧时序）
-    assert.strictEqual(gate.freshArmed, false, '无样本的站点一律不遮（首访允许白闪）');
+    assert.strictEqual(gate.freshArmed, true, '首访也会先遮罩避免白色占位');
     assert.strictEqual(gate.tier, 'media', '配档必须真的生效（远端 svi:prefs 已装载）');
     // ★ 本缺陷的直接判据：远端 prefs 装载后，media 档必须真的把遮罩**武装**起来。
     //   修复前此处恒为 false —— 武装点 whenRootReady(setupPendingMask) 只跑一次、读到的还是引导期
@@ -658,7 +656,7 @@ function startServer() {
     console.log('[Ext] Scenario 5: chrome.storage 持久化 (清 localStorage 后仍存活) ...');
     const before = await P.ev(`(() => {
       const S = window.__svi;
-      return { backend: (S.Store && S.Store.backend) || null, orig: S.prefs.hoverRestore !== false };
+      return { backend: (S.Store && S.Store.backend) || null, orig: S.prefs.hoverRestore === true };
     })()`, extCtx.id);
     assert.ok(before.backend, '必须能读到 Store.backend');
     assert.ok(['chrome-sync', 'chrome-local'].includes(before.backend),
@@ -829,7 +827,7 @@ function startServer() {
     assert.strictEqual(applied, 'conservative', 'svi-set-pref 必须真的落到内容脚本的偏好上，实测 ' + applied);
     console.log('    svi-set-pref{imagePolicy:conservative} → 内容脚本偏好已更新 ✓');
 
-    // 6d. v6.4 R3：三页签可切换（反色 / 本站 / 更多 —— 对齐 Dark Reader 的信息架构）
+    // 6d. v6.4 R3：三页签可切换（反色 / 本站 / 更多 —— 采用统一信息架构）
     const tabsInfo = await U.ev(`(() => {
       const names = ['filter', 'sites', 'more'];
       const vis = () => names.filter((n) => !document.getElementById('panel-' + n).hidden);

@@ -1,4 +1,4 @@
-// popup.js — 扩展工具栏弹窗（v6.4 R3：三页签「反色 / 本站 / 更多」，对齐 Dark Reader 的信息架构）。
+// popup.js — 扩展工具栏弹窗（v6.4 R3：三页签「反色 / 本站 / 更多」，采用统一信息架构）。
 // Talks to the content script through the sv*-prefixed onMessage channel
 // (see the boot section of universal-smart-invert.user.js). Every command
 // reuses the settings panel's own handlers, so semantics cannot diverge.

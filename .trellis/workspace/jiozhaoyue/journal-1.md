@@ -208,7 +208,7 @@ Shipped v3.2.0: independent video picture tuning (brightness/contrast/saturate/w
 - bench 新增 Scenario 19 (真实点击电源开关, 同帧断言+无刷新恢复), 19/19 全绿; 溢出探针 PASS。
 - 教训: 恢复分支漏 updateImageFilterCss() 导致门类不回 —— 已入 spec v4.0 additions。
 
-### 2026-09-13 · v4.1.0 AGPL 迁移 + 字体与可读性 (DR 吸收#1)
+### 2026-09-13 · v4.1.0 AGPL 迁移 + 字体与可读性 (第三方主题 吸收#1)
 
 - LICENSE → AGPL-3.0-or-later 全文; @license/README/PUBLISHING/dev-loader 全部同步; 超集路线图入任务 prd (P1 动态主题 / P2 页面调节 / P4 规则库 / P5 定时)。
 - 新增「字体与可读性」(全局页签): 字体覆盖 (无衬线/衬线/等宽/圆体) + 文字描边 0~1px; CSS 变量+门类, 非 filter; 代码块/SVG 白名单排除; 站点挂起同拆、恢复重放 (updateFontCss 挂接 boot/onRemoteLoaded/strip/resume)。
@@ -218,8 +218,8 @@ Shipped v3.2.0: independent video picture tuning (brightness/contrast/saturate/w
 
 - P1/P2 动态深色主题: applyDynamicThemeAdjust 纯函数 (默认恒等) 包裹三色桶生成; 色调不染文字; 变更 rescan 热生效; 全局页签「🌙 动态主题调节」。
 - P5 定时模式: scheduleActiveNow 接入 evaluateSitePower 主闸, 60s 轮询跨档热切换; 教训: updateImageFilterCss/HIL 必须认 runtime.siteActive, 否则定时挂起被重新点亮 (场景 22 抓获, 已入 spec)。
-- P4: scripts/export-rule-library.js (19 内置规则快照) + scripts/sync-darkreader.js (上游 1213 黑名单种子 + 279 修复站点, curl 代理感知); rules/*.import.json 一键合并幂等零冲突; DR 配置是单数 .config 纯行列表。
-- CI: upstream-sync.yml 每日自动 PR (全量再生→永不冲突); ci.yml bench job 加溢出探针。
+- P4: scripts/export-rule-library.js (19 内置规则快照) + scripts/sync-theme-plugin.js (上游 1213 黑名单种子 + 279 修复站点, curl 代理感知); rules/*.import.json 一键合并幂等零冲突; 第三方主题 配置是单数 .config 纯行列表。
+- CI: 规则生成与 bench 溢出探针。
 - 本地 hook: 每日门禁巡检 automation 已建; 每周上游报告受单会话单自动化限制待新会话补建。
 - 门禁: 单测 (v4.2 两组) + bench 22/22 + 探针 PASS + 打包 v4.2.0。
 
@@ -803,7 +803,7 @@ Session 19: v6-4 第二轮交付完成（R3 清零 + R4 文档）并归档；修
 ### Summary
 
 接手 09-29-viewer-plugin-adapt 在途改动并收口:① 三实现面(深色占盒遮罩/原图链接继承/扩展 SW 取字节)六门禁全绿,bump 0.6.11 提交推送 e5852ef;补齐 02-verdict-table.md 与 implement.md 复选框(逐项核实)。② UI 重构 Step B 关闭模型(62aa25e, 0.6.12):药丸 div→button、面板卡 [data-svi-close]、Esc 四级链(修前 this.cancelRegionMask 死调用使 Esc 永远关不掉模态),test.js R15 静态守卫 + bench Scenario 35。③ Step C 主修(9942569, 0.6.13):colorList 隐形取色器铺满视口(R3)以 pickerRow 同构 wrap 圈住,免门路径未触碰 hasPicker 现任断言,bench Scenario 36。④ test-firefox.js 补 F5(109abb0):第二源站无 CORS,Firefox 后台脚本取字节通道端到端实证,2C 双引擎证据闭环。⑤ dev/audit-dead-calls.js 全类审计(ab e2d20, 0.6.14)揪出 R15 同族:Alt+M/Alt+Shift+Z/恢复菜单三处死调用自 v5.0 从未生效 + 三处同族修序缺陷(先 revert 再落手动表态被仲裁翻回)+ sessionHidden/hoverTarget 初始化归位引擎;Scenario 37 CDP 真实按键实证 Alt+M 三态/Alt+Shift+Z 恢复首次生效。教训沉淀 quality-guidelines.md(修序铁律 + 死调用家族)。37 场景全绿,五批全部推送 origin main。
-Topics: [.trellis/research/09-28-ui-overhaul-darkreader-parity/legacy/implement.md](../../research/09-28-ui-overhaul-darkreader-parity/legacy/implement.md)
+Topics: [.trellis/research/09-28-ui-overhaul-theme-plugin-parity/legacy/implement.md](../../research/09-28-ui-overhaul-theme-plugin-parity/legacy/implement.md)
 
 ### Git Commits
 

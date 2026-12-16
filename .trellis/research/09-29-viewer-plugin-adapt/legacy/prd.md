@@ -161,6 +161,6 @@
 ## Notes
 
 - 本任务是**复杂任务**，须 `design.md` + `implement.md`。
-- 与 `09-28-ui-overhaul-darkreader-parity` 并行：本任务**只碰**浮层发现/判定通道与
+- 与 `09-28-ui-overhaul-theme-plugin-parity` 并行：本任务**只碰**浮层发现/判定通道与
   README、bench、文档；不改面板 CSS / token / 控件库（避免两任务污染同一批行）。
 - 「先实测再改」是用户 2026-09-29 明确选定的执行顺序：**实测结论先于实现决策**。

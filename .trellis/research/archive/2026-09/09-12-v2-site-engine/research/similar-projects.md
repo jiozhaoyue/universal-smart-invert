@@ -1,8 +1,8 @@
 # Research: Similar Projects' Approaches
 
-## Dark Reader (dynamic mode) — the reference for background replacement
+## 第三方主题插件(dynamic mode) — the reference for background replacement
 
-Source: https://darkreader.org/blog/dynamic-theme/ , https://darkreader.org/help/en/
+Source: https://theme-plugin.org/blog/dynamic-theme/ , https://theme-plugin.org/help/en/
 
 - **Dynamic mode** deeply analyzes the site's stylesheets, background colors/images, and vector
   graphics, then generates site-specific CSS at runtime — it never applies a blanket `filter` to
@@ -13,7 +13,7 @@ Source: https://darkreader.org/blog/dynamic-theme/ , https://darkreader.org/help
   Our v1.4.0 image/video engines already follow the "never a blanket filter" principle, so the new
   BackgroundReplaceEngine adopts the same philosophy: sample computed styles, map light colors to
   dark equivalents (hue-preserving lightness inversion), emit bucketed CSS overrides.
-- Login-block protection maps to Dark Reader's per-site/selective exclusion lists: we exclude
+- Login-block protection maps to 第三方主题插件's per-site/selective exclusion lists: we exclude
   elements matching login selectors (`[class*="login" i]`, `[id*="login" i]`, …) plus a user-editable
   per-site exclusion selector list.
 

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "kind": "svi-rule-library",
-  "generatedAt": "2026-09-13T10:32:26.456Z",
-  "version": "4.2.0",
-  "count": 19,
+  "generatedAt": "2026-12-16T14:39:31.920Z",
+  "version": "0.6.17",
+  "count": 20,
   "builtinRules": [
     {
       "pattern": "bilibili.com",
@@ -51,6 +51,22 @@
       "bgImageSelectors": [],
       "disableVideoAuto": false,
       "bgReplace": false
+    },
+    {
+      "pattern": "docs.google.com",
+      "name": "Google Docs",
+      "protect": [
+        ".kix-appview-editor",
+        ".kix-page",
+        ".kix-canvas-tile-content",
+        ".kix-toolbar",
+        ".docs-titlebar"
+      ],
+      "forceInvert": [],
+      "bgImageSelectors": [],
+      "disableVideoAuto": true,
+      "bgReplace": false,
+      "noPageDark": true
     },
     {
       "pattern": "163.com",

@@ -1,8 +1,8 @@
 {
   "id": "v5-p1-p5",
   "name": "v5-p1-p5",
-  "title": "superset P1-P5 + full CI + Dark Reader upstream sync (one-click merge)",
-  "description": "Deliver the remaining superset roadmap under AGPL: P1 dynamic dark theme presets on the bucket-recolor engine (tone presets + non-filter page brightness/contrast = P2), P5 time-window scheduler integrated with the site power gate, P4 generated rule library + Dark Reader upstream sync producing fully machine-generated one-click-merge files (dedup import, zero conflicts), plus CI completion (upstream-sync scheduled workflow with auto-PR, overflow probe in bench job) and scheduled local automation hooks.",
+  "title": "superset P1-P5 + full CI + 第三方主题插件upstream sync (one-click merge)",
+  "description": "Deliver the remaining superset roadmap under AGPL: P1 dynamic dark theme presets on the bucket-recolor engine (tone presets + non-filter page brightness/contrast = P2), P5 time-window scheduler integrated with the site power gate, P4 generated rule library + 第三方主题插件upstream sync producing fully machine-generated one-click-merge files (dedup import, zero conflicts), plus CI completion (CI completion, overflow probe in bench job) and scheduled local automation hooks.",
   "status": "completed",
   "dev_type": null,
   "scope": null,

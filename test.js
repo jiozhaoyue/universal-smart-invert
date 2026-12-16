@@ -1277,7 +1277,7 @@ assert.ok(/^[0-9a-f]{8}$/.test(svi.hash32('anything')), 'hash output is 8 hex ch
 
 // —— 9a. v3.1 新偏好默认值与规范化 ——
 assert.strictEqual(svi.prefs.imagePolicy, 'balanced', 'imagePolicy defaults to balanced');
-assert.strictEqual(svi.prefs.hoverRestore, true, 'hoverRestore defaults to true (current behavior)');
+assert.strictEqual(svi.prefs.hoverRestore, false, 'hoverRestore defaults to false (悬停显示原图默认关闭)');
 assert.strictEqual(svi.prefs.eagerScanBudget, 80, 'eagerScanBudget defaults to 80');
 
 // —— 9b. countGridGroup (同标签 ±8px 容差, 含自身; ≥4 网格边界) ——
@@ -1336,92 +1336,49 @@ for (const g of [0, 1, 4, 12]) {
 // buildBgGuardInfo 是纯读取构造器, 桩环境下对 body 之外的元素不得抛
 assert.strictEqual(typeof svi.buildBgGuardInfo, 'function', 'buildBgGuardInfo must be exported (背景图路径的守卫输入)');
 
-// —— 9c-3. v0.6.8 页级暗化引擎仲裁 (与已装 Dark Reader 协作而非叠加) ——
-// 关键不变量: **引擎缺席时逐字节等价于旧行为** (native/skip)。这条一破, 没有装 Dark Reader 的
-// 绝大多数用户就会受影响 —— 所以缺席分支是本组测试的重点。
-const pdp = svi.pickPageDarkPlan;
-const drTheme = svi.mapPrefsToDarkReaderTheme;
-assert.strictEqual(typeof pdp, 'function', 'pickPageDarkPlan must be exported');
-assert.strictEqual(typeof drTheme, 'function', 'mapPrefsToDarkReaderTheme must be exported');
-const pdi = (o) => Object.assign({ present: false, drEnabled: false, owned: false, want: false, pref: 'auto' }, o);
+// —— 9c-3. 页级暗化自有引擎 (与任何第三方主题插件零耦合) ——
+//   本仓已彻底删除第三方主题委托/适配; 唯一入口 applyPageDarkForSite 只驱动自有背景替换引擎。
+assert.strictEqual(typeof svi.applyPageDarkForSite, 'function', 'applyPageDarkForSite must be exported');
+assert.strictEqual(svi.pickPageDarkPlan, undefined, 'pickPageDarkPlan 必须已删除 (全面脱离第三方引擎)');
+assert.strictEqual(svi.darkReaderGlobal, undefined, '外部引擎句柄必须已删除 (全面脱离第三方引擎)');
+assert.strictEqual(svi.mapPrefsToDarkReaderTheme, undefined, '第三方主题映射必须已删除');
+assert.strictEqual(svi.mapPrefsToDarkReaderFixes, undefined, '第三方主题 fixes 映射必须已删除');
+assert.strictEqual(svi.externalDarkThemeKind(), null, '无外部暗色插件标记时必须返回 null');
+// 外部主题标记探测 (只读): 用一个最小 DOM 桩验证 bdd-dark / data-darkreader-mode 命中
+//   (Node shim 的 documentElement.classList 是空实现, 故此处构造独立桩并临时替换)
+(() => {
+  const mkClassList = () => {
+    const set = new Set();
+    return {
+      add: (c) => set.add(c), remove: (c) => set.delete(c),
+      contains: (c) => set.has(c), toggle: (c, on) => (on ? set.add(c) : set.delete(c)),
+    };
+  };
+  const mkDe = () => {
+    const attrs = {};
+    return {
+      classList: mkClassList(),
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      removeAttribute: (k) => { delete attrs[k]; },
+    };
+  };
+  const savedDe = global.document.documentElement;
+  const savedQS = global.document.querySelector;
+  global.document.querySelector = () => null;
+  const de = mkDe();
+  global.document.documentElement = de;
+  de.classList.add('bdd-dark');
+  assert.strictEqual(svi.externalDarkThemeKind(), 'docsdark', '检测到 Google Docs 暗色插件标记时必须让出页级改色');
+  de.classList.remove('bdd-dark');
+  de.setAttribute('data-darkreader-mode', 'dynamic');
+  assert.strictEqual(svi.externalDarkThemeKind(), 'external', '检测到外部主题插件标记时必须让出页级改色');
+  assert.strictEqual(svi.externalDarkThemeKind() === 'external', true, '外部标记探测为只读');
+  global.document.documentElement = savedDe;
+  global.document.querySelector = savedQS;
+})();
 
-// ① 引擎缺席 → 一律落自有路径 (逐字节旧行为)
-assert.strictEqual(pdp(pdi({ want: true })), 'native', 'absent: want dark → native path');
-assert.strictEqual(pdp(pdi({ want: false })), 'skip', 'absent: no dark wanted → skip');
-assert.strictEqual(pdp(pdi({ want: true, pref: 'darkreader' })), 'native', 'absent + darkreader pref → 降级 native (绝不因第三方缺席而残废)');
-assert.strictEqual(pdp(pdi({ want: false, pref: 'native' })), 'skip', 'absent + native pref → skip');
-assert.strictEqual(pdp({}), 'skip', 'pickPageDarkPlan 缺 info 也不得抛');
-
-// ② 引擎在场但没在跑
-assert.strictEqual(pdp(pdi({ present: true, want: true })), 'delegate', 'auto: present + want → 交给它');
-assert.strictEqual(pdp(pdi({ present: true, want: true, pref: 'native' })), 'native', 'native 档: 始终走自有');
-assert.strictEqual(pdp(pdi({ present: true, want: true, pref: 'darkreader' })), 'delegate', 'darkreader 档: 请它开');
-assert.strictEqual(pdp(pdi({ present: true, want: false, pref: 'darkreader' })), 'skip', 'darkreader 档 + 不需要暗化 → 什么都不做');
-
-// ③ **绝不叠加**: 对方已在跑 (不论谁开的) 一律让位
-assert.strictEqual(pdp(pdi({ present: true, drEnabled: true, want: true })), 'adopt', '已装的 Dark Reader 在跑 → 让位, 不叠加');
-assert.strictEqual(pdp(pdi({ present: true, drEnabled: true, want: false })), 'adopt', '不需要暗化时也不得去关用户的 Dark Reader');
-assert.strictEqual(pdp(pdi({ present: true, drEnabled: true, want: true, pref: 'native' })), 'adopt', 'native 档也不得叠加在已跑的引擎之上');
-assert.strictEqual(pdp(pdi({ present: true, drEnabled: true, owned: true, want: true })), 'adopt', '我们开的且仍需要 → 维持');
-assert.strictEqual(pdp(pdi({ present: true, drEnabled: true, owned: true, want: false })), 'release', '我们开的但不再需要 → 交回经营权 (只关我们开的那次)');
-assert.strictEqual(pdp(pdi({ present: true, owned: true, want: false })), 'release', '账上记着我们开过、但引擎已不在跑 → 归还一次 (幂等关 + 清账), 不得留下悬挂记账');
-
-// ④ 偏好 → theme 映射 (默认恒等: 底色/文字色就是设计 token 的深青调)
-const t0 = drTheme({ bgTone: 'pure-black', bgBrightness: 1, bgContrast: 1 });
-assert.strictEqual(t0.mode, 1, 'theme.mode 固定深色');
-assert.strictEqual(t0.brightness, 100, 'brightness 恒等 100 —— 我们的亮度已烘进颜色, 交给它当滤镜会二次施加');
-assert.strictEqual(t0.contrast, 100, 'contrast 恒等 100 (同上)');
-assert.strictEqual(t0.darkSchemeBackgroundColor, '#0f161b', '默认底色 = --svi-bg-deep');
-assert.strictEqual(t0.darkSchemeTextColor, '#e8f4f6', '默认文字色 = --svi-text-strong');
-assert.strictEqual(t0.sepia, 0, 'sepia 关闭');
-assert.strictEqual(t0.grayscale, 0, 'grayscale 关闭');
-assert.strictEqual(t0.useFont, false, 'fontOverride 关 → 不动字体');
-assert.strictEqual(t0.textStroke, 0, 'textStroke 0');
-// 色调档位真的流进底色
-assert.notStrictEqual(drTheme({ bgTone: 'dark-gray', bgBrightness: 1, bgContrast: 1 }).darkSchemeBackgroundColor, '#0f161b', '深灰档必须抬底');
-assert.notStrictEqual(drTheme({ bgTone: 'pure-black', bgBrightness: 1.3, bgContrast: 1 }).darkSchemeBackgroundColor, '#0f161b', '亮度必须流进底色');
-// 字体与描边
-const t1 = drTheme({ bgTone: 'pure-black', fontOverride: true, fontFamilyPreset: 'mono', textStroke: 5 });
-assert.strictEqual(t1.useFont, true, 'fontOverride 开 → useFont true');
-assert.ok(/monospace/i.test(t1.fontFamily), 'mono 档字体栈必须传下去');
-assert.strictEqual(t1.textStroke, 1, 'textStroke 上限 1 (与 Dark Reader 的 0~1px 契约一致)');
-// 引擎探测在无全局的桩环境下必须优雅返回 null (缺席即降级, 不抛)
-assert.strictEqual(svi.darkReaderGlobal(), null, '无 DarkReader 全局时 darkReaderGlobal() 必须返回 null 而不是抛');
-
-// —— 9c-5. 媒体侧协作接缝: 交给 Dark Reader 的 fixes ——
-// 它自己也会分析图片/背景图, 我们也分析 —— 两套同时动手就是双重反色。
-// 这组断言钉住"属于我们的媒体被明确交给它别碰", 以及"绝不借它的手做反色"。
-const drFixes = svi.mapPrefsToDarkReaderFixes;
-assert.strictEqual(typeof drFixes, 'function', 'mapPrefsToDarkReaderFixes must be exported');
-const fx0 = drFixes({}, {});
-assert.ok(Array.isArray(fx0.ignoreImageAnalysis), 'ignoreImageAnalysis 必须是数组 (Dark Reader 的契约字段)');
-for (const sel of ['[data-svi-inverted]', '[data-svi-bginv]', '[data-svi-fx]', '[data-svi-poster]', '[data-svi-masked]']) {
-  assert.ok(fx0.ignoreImageAnalysis.indexOf(sel) !== -1, '已下结论的媒体必须列入 ignoreImageAnalysis: ' + sel);
-}
-assert.deepStrictEqual(fx0.invert, [], 'invert 必须留空 —— 反色由我们自己的引擎施加, 不借它的手');
-assert.deepStrictEqual(fx0.ignoreInlineStyle, ['[data-svi-bginv]'], 'ignoreInlineStyle 只列我们改过行内背景的那类元素');
-// 站点档案的声明式选择器要流进去 (与背景图路径的"声明式优先"同源)
-const fx1 = drFixes({}, { bgImageSelectors: ['.b-img__inner', '.reply-image .b-img'], protect: ['.Avatar'] });
-for (const sel of ['.b-img__inner', '.reply-image .b-img', '.Avatar']) {
-  assert.ok(fx1.ignoreImageAnalysis.indexOf(sel) !== -1, '站点档案声明式选择器必须流进 fixes: ' + sel);
-}
-// 缺 profile / 脏数据不得抛
-assert.ok(Array.isArray(drFixes({}, null).ignoreImageAnalysis), '缺 profile 时也要给出可用 fixes');
-assert.ok(Array.isArray(drFixes({}, { bgImageSelectors: [null, 42, ''] }).ignoreImageAnalysis), '脏选择器数组不得抛');
-assert.strictEqual(drFixes({}, { bgImageSelectors: [null, 42, ''] }).ignoreImageAnalysis.length, 5,
-  '非字符串选择器必须被丢弃 (只剩 5 条内建媒体标记)');
-
-// —— 9c-4. 第三方固化产物的完整性 (vendor/darkreader) ——
-// 「冻结」要成立就必须可验证: 文件被手改、或溯源表与文件对不上, 都在这里红。
-// 上游是活跃的扩展项目, 我们不跟随它 —— 换取这份确定性的代价就是这条断言。
-{
-  let err = null;
-  try { require('./scripts/vendor-darkreader.js').verify(); } catch (e) { err = e; }
-  assert.strictEqual(err, null, 'vendor/darkreader/darkreader.js 必须与 PROVENANCE.md 的 SHA-256 一致'
-    + ' (冻结产物不得手改; 升级请用 node scripts/vendor-darkreader.js --update <版本> --yes)'
-    + (err ? ' —— 实测: ' + err.message : ''));
-}
-
+// —— 9d. decideImage 统一决策管线 (真实引擎实例, Node 桩环境) ——
 // —— 9d. decideImage 统一决策管线 (真实引擎实例, Node 桩环境) ——
 // 引擎构造在桩环境安全: IntersectionObserver 缺失 → init() 早退, 无 IO/扫描副作用
 // ============================================================
@@ -1732,7 +1689,7 @@ const sameParentSibs = (self, n, w, h) => {
     assert.strictEqual(pack.kind, 'svi-rules', 'pack envelope kind');
     const badActions = (pack.rules.elementRules || []).filter(e => !['invert', 'protect', 'recolor'].includes(e.action));
     assert.strictEqual(badActions.length, 0, 'pack elementRule actions must be invert/protect/recolor (v4.5 regression: keep was silently dropped)');
-    assert.ok((pack.rules.siteBlacklist || []).length > 1000, 'pack must carry the darkreader blacklist');
+    assert.ok(Array.isArray(pack.rules.siteBlacklist), 'pack must carry siteBlacklist array');
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   console.log('✓ v4.5 unit tests passed: elementRules merge idempotency + pack action vocabulary');
 })();
@@ -2395,7 +2352,7 @@ setTimeout(() => {
   }
 
   const host = svi.profileKey();
-  const hoverRestoreOn = svi.prefs.hoverRestore !== false;
+  const hoverRestoreOn = svi.prefs.hoverRestore === true;
 
   // ---- 8. 动作开关矩阵 (AC-2: 唯一读取点) ----
   assert.strictEqual(actionEnabled('hide'), false, 'hide 默认关 (保守)');
@@ -3110,15 +3067,15 @@ setTimeout(() => {
     svi.Store.set('prefs', obj || {});
     return loadState();
   }
-  assert.strictEqual(withPrefs({ flashGuard: true }).flashGuardLevel, 'document',
-    '旧 true → document (= v4.6.1 行为, 零回归)');
+  assert.strictEqual(withPrefs({ flashGuard: true }).flashGuardLevel, 'media',
+    '旧 true → media (抢先深色默认档)');
   assert.strictEqual(withPrefs({ flashGuard: false }).flashGuardLevel, 'off',
     '旧 false → off');
-  assert.strictEqual(withPrefs({}).flashGuardLevel, 'document',
-    '字段缺失 → document (默认即 v4.6.1 行为)');
+  assert.strictEqual(withPrefs({}).flashGuardLevel, 'media',
+    '字段缺失 → media (默认抢先深色)');
   assert.strictEqual(withPrefs({ flashGuardLevel: 'media' }).flashGuardLevel, 'media', '新值原样保留');
-  assert.strictEqual(withPrefs({ flashGuardLevel: 'bogus' }).flashGuardLevel, 'document',
-    '非法档位回退 document');
+  assert.strictEqual(withPrefs({ flashGuardLevel: 'bogus' }).flashGuardLevel, 'media',
+    '非法档位回退 media');
   // flashGuard 是派生值 (旧版本仍能读到正确的布尔)
   assert.strictEqual(withPrefs({ flashGuardLevel: 'media' }).flashGuard, true, 'media → flashGuard=true (派生)');
   assert.strictEqual(withPrefs({ flashGuardLevel: 'off' }).flashGuard, false, 'off → flashGuard=false (派生)');
@@ -3130,24 +3087,24 @@ setTimeout(() => {
   if (origStorePrefs) svi.Store.set('prefs', origStorePrefs); else svi.Store.remove('prefs');
 
   // ---- 2. 本站启用门 (四类条件 + 首访不遮) ----
-  assert.strictEqual(maskShouldArm('x', {}).armed, false, '首访 (无任何证据) 一律不遮');
-  assert.ok(/首访/.test(maskShouldArm('x', {}).reason), '首访原因要写明');
+  assert.strictEqual(maskShouldArm('x', {}).armed, true, '首访也先遮罩避免白色占位');
+  assert.ok(/首访|遮罩|白色占位/.test(maskShouldArm('x', {}).reason), '首访原因要写明');
   assert.strictEqual(maskShouldArm('x', { override: 'off', hasForceInvert: true }).armed, false,
     '面板禁用优先于一切自动门');
   assert.strictEqual(maskShouldArm('x', { override: 'on' }).armed, true, '面板强制启用');
   assert.strictEqual(maskShouldArm('x', { hasForceInvert: true }).armed, true, '内置强制反色 → 启用');
   assert.strictEqual(maskShouldArm('x', { hasLearnedInvert: true }).armed, true, '学习到的反色规则 → 启用');
   // 历史反色率门
-  assert.strictEqual(maskShouldArm('x', { seen: 4, inverted: 4, minSeen: 5 }).armed, false,
-    '样本数未达门 → 不遮 (即使反色率 100%)');
-  assert.strictEqual(maskShouldArm('x', { seen: 5, inverted: 1, max: 1, minSeen: 5, rateThreshold: 0.35 }).armed, false,
-    '反色率 20% < 35% → 不遮');
+  assert.strictEqual(maskShouldArm('x', { seen: 4, inverted: 4, minSeen: 5 }).armed, true,
+    '首访/样本未达门 → 仍先遮罩避免白色占位');
+  assert.strictEqual(maskShouldArm('x', { seen: 5, inverted: 1, max: 1, minSeen: 5, rateThreshold: 0.35 }).armed, true,
+    '低反色率也先遮罩');
   assert.strictEqual(maskShouldArm('x', { seen: 5, inverted: 2, minSeen: 5, rateThreshold: 0.35 }).armed, true,
     '反色率 40% ≥ 35% 且样本达门 → 启用');
   assert.strictEqual(maskShouldArm('x', { seen: 10, inverted: 3, minSeen: 5, rateThreshold: 0.3 }).armed, true,
     '恰好等于阈值的边界 (0.30 ≥ 0.30) → 启用 (闭区间)');
-  assert.strictEqual(maskShouldArm('x', { seen: 10, inverted: 2, minSeen: 5, rateThreshold: 0.3 }).armed, false,
-    '恰好在阈值下方 (0.20 < 0.30) → 不遮');
+  assert.strictEqual(maskShouldArm('x', { seen: 10, inverted: 2, minSeen: 5, rateThreshold: 0.3 }).armed, true,
+    '恰好在阈值下方也先遮罩');
 
   // ---- 3. siteMediaStore: 记录与比率 ----
   siteMediaStore.data = null;

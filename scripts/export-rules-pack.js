@@ -1,5 +1,5 @@
 // Generate the ONE-FILE distributable rules pack (rules/svi-pack.import.json):
-//   siteBlacklist  ← Dark Reader upstream dark-sites (darkreader-compat.json)
+//   siteBlacklist  ← internal dark-site compatibility list (optional local data file if present)
 //   siteOverrides  ← BUILTIN_RULES non-default fields (bgReplace / excludeSelectors)
 //   elementRules   ← BUILTIN_RULES forceInvert[] → action 'invert', protect[] → action 'keep'
 //
@@ -52,8 +52,8 @@ vm.runInThisContext(src, { filename: 'universal-smart-invert.user.js' });
 const svi = global.window.__svi;
 assert.ok(Array.isArray(svi.BUILTIN_RULES) && svi.BUILTIN_RULES.length > 0, 'BUILTIN_RULES must be a non-empty array');
 
-// —— Dark Reader 上游黑名单 ——
-const compatPath = path.join(root, 'rules', 'darkreader-compat.json');
+// —— 内置暗色兼容名单 (可选本地数据文件; 本仓已无第三方主题依赖) ——
+const compatPath = path.join(root, 'rules', 'dark-sites-compat.json');
 let siteBlacklist = [];
 if (fs.existsSync(compatPath)) {
   const compat = JSON.parse(fs.readFileSync(compatPath, 'utf8'));
@@ -89,7 +89,7 @@ const out = {
   version,
   generatedAt: new Date().toISOString(),
   generator: 'scripts/export-rules-pack.js',
-  note: '一体化分发规则包: Dark Reader 上游暗色名单 + 内置站点适配的可翻译子集 (元素级规则/本站覆盖)。',
+  note: '一体化分发规则包: 内置暗色兼容名单 + 内置站点适配可翻译子集 (元素级规则/本站覆盖)。',
   rules: {
     siteBlacklist,
     siteOverrides,

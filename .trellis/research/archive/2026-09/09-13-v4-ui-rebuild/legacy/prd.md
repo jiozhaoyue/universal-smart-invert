@@ -2,7 +2,7 @@
 
 ## Goal
 
-Rebuild the settings page/UI from scratch with a Dark Reader-class IA (site power switch in header, site/global tabs, tri-state inherit-override model, mode cards, zero redundancy) and make the per-site disable toggle hot: instantly tear down every engine side effect on the page and restore without reload on re-enable.
+Rebuild the settings page/UI from scratch with a 第三方主题插件-class IA (site power switch in header, site/global tabs, tri-state inherit-override model, mode cards, zero redundancy) and make the per-site disable toggle hot: instantly tear down every engine side effect on the page and restore without reload on re-enable.
 
 ## Requirements
 

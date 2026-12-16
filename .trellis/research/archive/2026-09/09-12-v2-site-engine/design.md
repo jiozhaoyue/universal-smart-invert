@@ -110,7 +110,7 @@ Record `taintFallbacks` stat. Network failure → leave image unchecked (no repe
 
 ## 6. BackgroundReplaceEngine (R1 — 163 etc.)
 
-Dark Reader dynamic-mode-inspired, element-tagging bucket approach:
+第三方主题插件dynamic-mode-inspired, element-tagging bucket approach:
 
 - Enabled when effective profile `bgReplace === true` (user override) — builtin rule may default
   it on for 163.

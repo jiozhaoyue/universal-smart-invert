@@ -4,10 +4,10 @@
 // @name:en      Universal Smart Video & Image Invert
 // @name:ext     全网通用智能视频与图片反色 (Universal Smart Invert)
 // @namespace    https://github.com/jiozhaoyue/universal-smart-invert
-// @version      0.6.16
-// @description  全网通用智能视频与图片反色脚本 (0.6.16, AGPL-3.0 开源)。视频/图片/背景图/Canvas 智能反色, 判定以连通区域为单位; 0.6 线新增区域反色 (按连通区域自动判定, 默认关闭)、界面全量同源重构与扩展形态。 保留v5.0页面媒体治理层(统一元素动作表 invert/keep/hide/mask/dim/peek、元素屏蔽 Alt+Shift+点击、遮罩 Alt+M 三档风格可调、全页压暗、悬停复原通用门, 全部默认关闭且可开关)与v4.6全部能力(本地优先判定/Alt+点击一次生效/暗色遮罩感知)。
-// @description:zh-CN 全网通用智能视频与图片反色脚本 (0.6.16, AGPL-3.0 开源)。新增: 区域反色 (按连通区域自动判定, 默认关闭)、界面全量同源重构、扩展形态与发版流水线; 保留 v5.0 页面媒体治理层与 v4.6 全部能力。
-// @description:en Universal smart video and image invert userscript (0.6.16, AGPL-3.0 licensed). Smart inversion for video, images, background images and canvas, decided at connected-region granularity. The 0.6 line adds region inversion (per connected region, off by default), a fully unified UI rebuild, and the browser-extension form with its release pipeline. Retains the v5.0 page-media governance layer (unified element-action table invert/keep/hide/mask/dim/peek, element blocking Alt+Shift+click, masks Alt+M with three adjustable styles, whole-page dimming, generic hover-restore gate — all off by default and individually switchable) and every v4.6 capability (local-first decisions, once-per-click Alt+click, dark-veil awareness).
+// @version      0.6.17
+// @description  全网通用智能视频与图片反色脚本 (0.6.17, AGPL-3.0 开源)。视频/图片/背景图/Canvas 智能反色, 判定以连通区域为单位; 0.6 线新增区域反色 (按连通区域自动判定, 默认关闭)、界面全量同源重构与扩展形态。 保留v5.0页面媒体治理层(统一元素动作表 invert/keep/hide/mask/dim/peek、元素屏蔽 Alt+Shift+点击、遮罩 Alt+M 三档风格可调、全页压暗、悬停复原通用门, 全部默认关闭且可开关)与v4.6全部能力(本地优先判定/Alt+点击一次生效/暗色遮罩感知)。
+// @description:zh-CN 全网通用智能视频与图片反色脚本 (0.6.17, AGPL-3.0 开源)。新增: 区域反色 (按连通区域自动判定, 默认关闭)、界面全量同源重构、扩展形态与发版流水线; 保留 v5.0 页面媒体治理层与 v4.6 全部能力。
+// @description:en Universal smart video and image invert userscript (0.6.17, AGPL-3.0 licensed). Smart inversion for video, images, background images and canvas, decided at connected-region granularity. The 0.6 line adds region inversion (per connected region, off by default), a fully unified UI rebuild, and the browser-extension form with its release pipeline. Retains the v5.0 page-media governance layer (unified element-action table invert/keep/hide/mask/dim/peek, element blocking Alt+Shift+click, masks Alt+M with three adjustable styles, whole-page dimming, generic hover-restore gate — all off by default and individually switchable) and every v4.6 capability (local-first decisions, once-per-click Alt+click, dark-veil awareness).
 // @author       jiozhaoyue
 // @license      AGPL-3.0-or-later
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2246%22 fill=%22%23141e24%22 stroke=%22%2353a1b3%22 stroke-width=%228%22/><path d=%22M50 4 A46 46 0 0 1 50 96 Z%22 fill=%22%2353a1b3%22/></svg>
@@ -27,7 +27,7 @@
 // @connect 注释: 唯一保留的联网能力 = (1) 数据与备份面板的规则包链接导入 (仅手动用户动作);
 //               (2) 跨域图片像素采样失败时的 blob 回退 (gmFetchBlob, 仅取图片自身数据)。
 //               启动/扫描/统计等路径零自动联网 (v4.6 R5: 运行时零自动遥测)。
-// @run-at       document-end
+// @run-at       document-start
 // @compatible   chrome
 // @compatible   edge
 // @compatible   firefox
@@ -41,7 +41,7 @@
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  const SCRIPT_VERSION = '0.6.16';
+  const SCRIPT_VERSION = '0.6.17';
   const PREFS_KEY = 'universal_smart_invert_v4';   // v2.0 遗留偏好键 (迁移源, 迁移后原样保留以便回滚)
   const LEGACY_KEY = 'universal_smart_invert_v3';  // v1.x 旧键 (仅读取迁移, 保留不删以便回滚)
   const STATS_KEY = 'universal_smart_invert_stats_v1'; // v2.0 遗留统计键 (保留写入以兼容回滚)
@@ -157,7 +157,7 @@
     shieldColors: [],          // 全局原色屏蔽列表 ('#rrggbb')
     manualOverrides: {},       // Alt+点击手动覆盖记忆: { '<host>|<src>': 'invert' | 'restore' | {rect} } (FIFO 上限 400; 落盘至 svi:overrides)
     statsEnabled: true,        // 本地数据统计开关
-    bgReplace: false,          // 背景替换全局默认 (站点覆盖优先)
+    bgReplace: true,           // 页级暗化全局默认: 全网浅色站点自动暗化 (站点覆盖可关)
     bgExcludeSelectors: [],    // 背景替换全局排除选择器 (登录块等)
 
     // ===== v3.0 新增偏好 (schema 3) =====
@@ -175,20 +175,15 @@
 
     // ===== v3.1 新增偏好 =====
     imagePolicy: 'balanced',   // 图片反色策略 (R4): 'balanced'(默认) | 'conservative' | 'aggressive'(=v3.0 仅尺寸门)
-    hoverRestore: true,        // 悬停显示原图 (R5): false 时悬停已反色图片保持反色视图
+    hoverRestore: false,       // 悬停显示原图 (默认关闭: 悬停保持反色视图)
     eagerScanBudget: 80,       // eager 初始处理预算 (R1): 启动时已加载完成的图片不等待视口交叉, 最多处理 N 张
 
-    // ===== v4.1 新增偏好: 字体覆盖与文字描边 (Dark Reader 吸收项) =====
+    // ===== v4.1 新增偏好: 字体覆盖与文字描边 =====
     fontOverride: false,       // 字体覆盖总开关: 关闭时零开销
     fontFamilyPreset: 'sans',  // 'sans' | 'serif' | 'mono' | 'rounded'
     textStroke: 0,             // 文字描边粗细 px (0 = 关闭, 0 ~ 1)
 
     // ===== v4.2 新增偏好: 动态深色主题调节 (P1/P2) + 定时模式 (P5) =====
-    // ===== v0.6.8 新增偏好: 页级暗化的执行引擎 (与已装 Dark Reader 协作而非叠加) =====
-    //   'auto'        引擎在场就让位给它, 缺席走自有路径 (默认)
-    //   'native'      一律用自有页级暗化 (已装 Dark Reader 时也照旧 —— 会叠加, 慎用)
-    //   'darkreader'  只用引擎, 缺席则降级回自有路径
-    pageDarkEngine: 'auto',
     bgTone: 'pure-black',      // 动态主题色调: 'pure-black' | 'dark-gray' | 'warm-black'
     bgBrightness: 1.0,         // 页面亮度倍率 (0.6 ~ 1.4, 仅动态主题生成路径, 非 filter)
     bgContrast: 1.0,           // 页面对比度倍率 (0.7 ~ 1.5, 仅动态主题生成路径)
@@ -265,7 +260,7 @@
     // ===== v5.5 新增偏好: 加载前遮罩 (任务 v5-5) =====
     // 三档取代原布尔 flashGuard (旧值由 loadState 无损迁移: true=document / false=off)。
     // 默认 document = v4.6.1 行为, 故默认零回归。
-    flashGuardLevel: 'document', // off | document(文档级黑底) | media(+ 元素 pending 遮罩)
+    flashGuardLevel: 'media',    // off | document(文档级黑底) | media(+ 元素 pending 遮罩, 默认: 抢先深色)
     maskPending: true,           // media 档下是否启用元素 pending 遮罩
     maskBudgetMs: 1200,          // 遮罩总时长预算 (超限全部摘罩放行)
     maskMaxElements: 80,         // 同时遮罩的元素数上限 (超出部分不打标)
@@ -1006,10 +1001,6 @@
   try { Store.migrateLegacy(); } catch (e) { /* ignore */ }
   try { Store.applyBackendPref(); } catch (e) { /* ignore */ }
 
-  // v0.6.8 页级暗化委托的记账 (定义在此处而非适配器函数旁: 适配器被 boot 期的早期调用点引用,
-  //   常量必须早于任何调用者完成初始化, 否则会踩 TDZ)。
-  const pageDarkState = { owned: false, engine: 'native' };
-
   function loadState() {
     const defaults = JSON.parse(JSON.stringify(DEFAULT_PREFS));
     let stored = null;
@@ -1073,7 +1064,7 @@
     if (merged.storeBackend !== 'local' && merged.storeBackend !== 'auto') merged.storeBackend = 'auto';
     // v3.1 字段规范化
     if (['balanced', 'conservative', 'aggressive'].indexOf(merged.imagePolicy) === -1) merged.imagePolicy = 'balanced';
-    merged.hoverRestore = merged.hoverRestore !== false;
+    merged.hoverRestore = merged.hoverRestore === true;
     merged.eagerScanBudget = Math.round(clampNumber(merged.eagerScanBudget, 10, 500, 80));
     // v4.6 字段规范化: 本地优先判定开关 (布尔; 损坏数据回退默认开)
     merged.localFirstDecide = merged.localFirstDecide !== false;
@@ -1098,7 +1089,6 @@
     }
     // v4.2 字段规范化: 动态主题与定时模式
     if (['pure-black', 'dark-gray', 'warm-black'].indexOf(merged.bgTone) === -1) merged.bgTone = 'pure-black';
-    if (['auto', 'native', 'darkreader'].indexOf(merged.pageDarkEngine) === -1) merged.pageDarkEngine = 'auto';
     merged.bgBrightness = clampNumber(merged.bgBrightness, 0.6, 1.4, 1.0);
     merged.bgContrast = clampNumber(merged.bgContrast, 0.7, 1.5, 1.0);
     merged.scheduleEnabled = merged.scheduleEnabled === true;
@@ -1157,7 +1147,7 @@
     //   merged 永远拿到合法值, 那样迁移分支永远不执行 (初版就是这个错, 被单测抓到)。
     const rawLevel = (safeStored && typeof safeStored === 'object') ? safeStored.flashGuardLevel : undefined;
     if (['off', 'document', 'media'].indexOf(rawLevel) === -1) {
-      merged.flashGuardLevel = (merged.flashGuard === false) ? 'off' : 'document';
+      merged.flashGuardLevel = (merged.flashGuard === false) ? 'off' : 'media';
     } else {
       merged.flashGuardLevel = rawLevel;
     }
@@ -1320,7 +1310,7 @@
       rootEl.style.setProperty('--svi-img-transition', t);
       rootEl.classList.toggle('svi-img-invert-on', imgOn);
       // v3.1 R5: 悬停还原开关门类 (关闭后 :hover 还原规则不再命中, 悬停保持反色视图)
-      rootEl.classList.toggle('svi-hover-restore', state.hoverRestore !== false);
+      rootEl.classList.toggle('svi-hover-restore', state.hoverRestore === true);
     }
     const bodyEl = document.body;
     if (bodyEl && bodyEl.classList) {
@@ -1469,7 +1459,7 @@
     applySitePower(on);
   }
 
-  // ===== v4.1: 字体覆盖与文字描边 (Dark Reader 吸收项) =====
+  // ===== v4.1: 字体覆盖与文字描边 =====
   // CSS 变量 + html 门类 (非 filter, 不触碰"禁止 html/body 滤镜"硬规则); 站点挂起即灭。
   function updateFontCss() {
     if (!document.documentElement) return;
@@ -2284,7 +2274,7 @@
     try {
       // peek 的单一真源是既有 hoverRestore 偏好 (键名与语义不变) —— 刻意不新增开关,
       // 避免"两个开关控制同一件事"互相打架 (v3.1 R5 已有该偏好的行与回显契约)
-      if (id === 'peek') return state.hoverRestore !== false;
+      if (id === 'peek') return state.hoverRestore === true;
       // invert 家族是现状主路径, 恒由 actionEnabled 返回 true;
       // 其真实开关是 imageInvert / profile.imageInvert (现有语义, 不在此表重复控制)
       if (id === 'invert' || id === 'bgInvert' || id === 'keep') return true;
@@ -3017,11 +3007,12 @@
       const rate = seen > 0 ? (Number(o.inverted) || 0) / seen : 0;
       const th = typeof o.rateThreshold === 'number' ? o.rateThreshold : 0.35;
       const pct = Math.round(rate * 100);
+      // 抢先深色 / 零白色占位: 首访也武装, 判定结果或预算兜底后立即放行
       if (seen >= minSeen && rate >= th) {
         return { armed: true, reason: '上次本站反色率 ' + pct + '%（≥' + Math.round(th * 100) + '%）' };
       }
-      if (seen > 0) return { armed: false, reason: '上次本站反色率 ' + pct + '% 未达门' };
-      return { armed: false, reason: '本站尚无历史记录（首访不遮，宁可白闪一次也不白藏）' };
+      if (seen > 0) return { armed: true, reason: '上次本站反色率 ' + pct + '% 未达门，但为避免白色占位仍先遮罩' };
+      return { armed: true, reason: '本站尚无历史记录，先遮罩避免白色占位' };
     } catch (e) {
       return { armed: false, reason: '门判定失败' };
     }
@@ -3505,6 +3496,16 @@
       bgReplace: false,
     },
     {
+      pattern: 'docs.google.com',
+      name: 'Google Docs',
+      protect: ['.kix-appview-editor', '.kix-page', '.kix-canvas-tile-content', '.kix-toolbar', '.docs-titlebar'],
+      forceInvert: [],
+      bgImageSelectors: [],
+      disableVideoAuto: true,
+      bgReplace: false,
+      noPageDark: true,
+    },
+    {
       pattern: '163.com',
       name: '网易 163 (邮箱/门户/博客)',
       protect: [],
@@ -3701,6 +3702,8 @@
     }
 
     if (rule && rule.bgReplace) profile.bgReplace = true;
+    // 特定站点 (如 Google Docs) 由页面自身或专用暗色插件负责编辑器画布, 本插件不做页级改色避免双重处理
+    if (rule && rule.noPageDark === true) profile.bgReplace = false;
     if (rule && Array.isArray(rule.excludeSelectors)) profile.excludeSelectors.push(...rule.excludeSelectors);
 
     // 站点管理模式 (黑名单/白名单) —— 粗粒度门控, 先于本站覆盖应用:
@@ -3910,11 +3913,11 @@
 
         /* v6.4-TOKENS-START */
         /* ==========================================
-           v6.4 设计 token —— **全仓唯一真源**（用户 2026-09-26 裁决: 照搬 Dark Reader 深青调）
+           v6.4 设计 token —— **全仓唯一真源**（用户 2026-09-26 裁决: 深青调）
            三处消费点: 用户脚本内嵌面板 / 扩展 popup / 扩展 options 页。
            后两者由 scripts/build-extension.js 在构建时把本块**逐字注入** HTML 产物,
            三处一致性由 test.js 的逐字节校验把关 —— 受"单文件真源"约束, 这是唯一可行的同源机制。
-           取色来源: PRD v6-4 R7 的 Dark Reader theme.less 实读表 (逐值照搬, 未自行调色)。
+           取色来源: PRD v6-4 R7 的深青主题实读表 (逐值照搬, 未自行调色)。
            禁止在别处再定义颜色字面量: 面板 CSS 里出现任何 #hex / rgba(...) 都视为契约漂移
            (test.js 有断言把关)。
            ========================================== */
@@ -3927,7 +3930,7 @@
         --svi-input-fg: #53a1b3;        /* 输入前景 */
         --svi-input-active: #ffffff;    /* 输入激活前景 */
         --svi-input-ph: #316e7d;        /* 输入占位 */
-        /* 注意：本表唯一一处**故意偏离 Dark Reader** 的颜色（其余颜色逐值照搬）：
+        /* 注意：本表唯一一处**故意偏离** 基准深青主题 的颜色（其余颜色逐值照搬）：
            DR 的 @color-border 取值为 #316e7d，对面板底 #141e24 仅 2.947:1，低于 WCAG 1.4.11 的 3:1 下限，
            故照搬不足以达标（验收 AC3）。#35798a 是同色系里偏离 DR 最小的达标值：
            对面板底 #141e24 = 3.428:1、对 popup 底 #0f161b = 3.696:1 —— 单一描边色即可覆盖三处界面。
@@ -5549,12 +5552,16 @@
         cursor: pointer;
         box-shadow: 0 6px 18px rgba(var(--svi-black-rgb), 0.45);
       }
-      .svi-capsule-root.svi-site-off .svi-trigger-pill,
+      /* 侧边按钮始终出现: 停用态只隐藏面板卡与旧徽标, 药丸入口保持可见 (点击可热恢复) */
       .svi-capsule-root.svi-site-off .svi-panel-card {
         display: none !important;
       }
+      .svi-capsule-root.svi-site-off .svi-trigger-pill {
+        display: flex !important;
+        opacity: 0.85;
+      }
       .svi-capsule-root.svi-site-off .svi-off-badge {
-        display: inline-flex;
+        display: none !important;
       }
 
       /* ==========================================
@@ -9699,7 +9706,7 @@
       this.hoverBound = true;
       document.addEventListener('mouseover', (e) => {
         try {
-          if (state.hoverRestore === false) return;
+          if (state.hoverRestore !== true) return;
           const t = e.target && e.target.closest ? e.target.closest('img[data-svi-fx]') : null;
           if (t) t.classList.add('svi-fx-hover');
         } catch (err) { /* ignore */ }
@@ -10768,12 +10775,17 @@
     // 空闲分片全量扫描: 每片 400 元素, 整页预算 4000, 隐藏时暂停
     startScan() {
       if (!document.body) return;
-      // v4.5: 防闪光守卫 (html/body 黑底 !important) 尚在时采样会误判 body 为深色,
-      // 推迟到守卫交接后再扫, 否则页面底色桶永久缺失 (白底泄漏)
-      if (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.sviFlashguard) {
-        setTimeout(() => { if (this.active) this.startScan(); }, 300);
-        return;
-      }
+      // 防闪光守卫 (html/body 黑底 !important) 在场时采样会误判 body 为深色。
+      // 先同步摘掉守卫并立即完成首片采样 + applyCss (同一任务内无白闪窗口),
+      // 否则会与守卫的"等底色桶就绪才交接"互相等待死锁 2.5~8s。
+      try {
+        const de0 = document.documentElement;
+        if (de0 && de0.dataset && de0.dataset.sviFlashguard) {
+          const g = document.getElementById('svi-flashguard');
+          if (g && g.parentNode) g.parentNode.removeChild(g);
+          delete de0.dataset.sviFlashguard;
+        }
+      } catch (e) { /* ignore */ }
       if (mediaDominanceActive()) {
         // 媒体主导时推迟整页扫描
         setTimeout(() => { if (this.active) this.startScan(); }, 3000);
@@ -10924,153 +10936,45 @@
   }
 
   // ==========================================
-  // 19.5 v0.6.8 页级暗化引擎仲裁 (与已装 Dark Reader 协作而非叠加)
+  // 19.5 页级暗化 (自有引擎唯一入口, 不依赖任何第三方主题插件)
   //
-  //   本插件的主场是**媒体**(视频/图片/背景图/Canvas 的智能反色)与 Dark Reader 做不到的效果;
-  //   "整页变暗"这件事它的引擎为此而生, 做得比我们好。因此当它**在场**(用户已装 Dark Reader,
-  //   或本仓固化的 vendor/darkreader 被注入)时, 我们把页级暗化交给它, 自己不介入 ——
-  //   避免双重滤镜把页面压成灰。
-  //
-  //   **绝不劫持用户的 Dark Reader**: 它已在跑时我们什么都不做 (不 enable 也不 disable);
-  //   只有"本插件请它开的"那一次才由我们负责关掉 (pageDarkState.owned 记账)。
-  //
-  //   引擎缺席时逐字节等价于旧行为 (pickPageDarkPlan 返回 native/skip, 直接落原路径) ——
-  //   特性检测 + 静默降级, 绝不因第三方缺席而残废 (适配器模式)。
+  //   叶级背景替换完全由 BackgroundReplaceEngine 执行: 只映射浅色背景/深色文字/浅色边框,
+  //   深色站点原样不动。不做任何第三方引擎探测, 也不与其它主题扩展共享状态或委托;
+  //   需要与其他主题插件配合时, 本插件只操作自己负责的元素与自有样式。
   // ==========================================
-  const PAGE_DARK_PREF_DEFAULT = 'auto';   // 'auto' | 'native' | 'darkreader'
-
-  // 引擎句柄探测: 只认官方公开 API 面 (enable/disable/isEnabled), 不碰内部结构
-  function darkReaderGlobal() {
+  // 外部暗色主题插件探测 (仅读 DOM 标记, 不触碰对方全局 API 或配置):
+  // Better Darker Docs (Google Docs/Sheets/Slides 专用暗色插件) 在 :root 挂 bdd-dark 类;
+  // 其它通用主题扩展可能挂 data-darkreader-* / style.darkreader 等标记。命中时本插件让出
+  // 页级改色, 只负责自己的媒体反色, 避免两套主题叠加。
+  function externalDarkThemeKind() {
     try {
-      const dr = (typeof DarkReader !== 'undefined' && DarkReader)
-        ? DarkReader
-        : (typeof window !== 'undefined' && window.DarkReader ? window.DarkReader : null);
-      if (!dr || typeof dr.enable !== 'function' || typeof dr.disable !== 'function') return null;
-      return dr;
+      if (typeof document === 'undefined' || !document.documentElement) return null;
+      const de = document.documentElement;
+      if (de.getAttribute('data-darkreader-scheme') || de.getAttribute('data-darkreader-mode')) return 'external';
+      if (document.querySelector('style.darkreader, style.darkreader--sync, style.darkreader--fallback')) return 'external';
+      if (document.querySelector('meta[name="darkreader-lock"]')) return 'external';
+      // Better Darker Docs (Google Docs/Sheets/Slides) 在 :root 挂 bdd-dark 类
+      if (de.classList && (de.classList.contains('bdd-dark') || de.classList.contains('docs-dark-mode') || de.classList.contains('dark-mode-active'))) return 'docsdark';
+      if (de.hasAttribute('data-docs-dark') || de.hasAttribute('data-docs-dark-mode')) return 'docsdark';
+      // Google Docs 自身/插件常见深色标记
+      if (document.querySelector('style#dark-docs-style, style#bdd-dark-style')) return 'docsdark';
+      return null;
     } catch (e) { return null; }
   }
 
-  function darkReaderEnabledOnPage() {
-    const dr = darkReaderGlobal();
-    if (!dr) return false;
-    try { return typeof dr.isEnabled === 'function' ? !!dr.isEnabled() : false; } catch (e) { return false; }
-  }
-
-  // 纯函数 (单测契约): 页级暗化这一轮由谁执行
-  //   present / drEnabled / owned / want / pref
-  // 返回 'adopt' | 'delegate' | 'native' | 'skip' | 'release'
-  function pickPageDarkPlan(info) {
-    const i = info || {};
-    const pref = i.pref || PAGE_DARK_PREF_DEFAULT;
-    const present = !!i.present;
-    const want = !!i.want;
-    // ① 对方已在跑 (不论谁开的) → 一律让位: **绝不叠加**。若那正是我们上轮开的而本轮不再需要,
-    //    交回经营权 (release), 由调用方关掉我们开的那一次。
-    if (present && i.drEnabled && !i.owned) return 'adopt';
-    if (present && i.drEnabled && i.owned) return want ? 'adopt' : 'release';
-    // ② 没有在跑的引擎 → 按偏好决定
-    if (pref === 'native') return want ? 'native' : (i.owned ? 'release' : 'skip');
-    if (pref === 'darkreader') return present ? (want ? 'delegate' : (i.owned ? 'release' : 'skip')) : (want ? 'native' : 'skip');
-    // auto: 需要暗化且引擎在场 → 请它开; 否则走自己
-    if (!want) return i.owned ? 'release' : 'skip';
-    return present ? 'delegate' : 'native';
-  }
-
-  // 纯函数 (单测契约): 我们的偏好 → Dark Reader theme。
-  //   刻意把 brightness/contrast 固定为 100 (恒等): 我们的 bgBrightness/bgContrast 已经**烘进**
-  //   底色与文字色 (applyDynamicThemeAdjust), 再交给它当 CSS 滤镜会二次施加同一调整。
-  function mapPrefsToDarkReaderTheme(prefs) {
-    const p = prefs || {};
-    const tone = p.bgTone || 'pure-black';
-    const b = Number(p.bgBrightness);
-    const c = Number(p.bgContrast);
-    const br = isNaN(b) ? 1 : b;
-    const ct = isNaN(c) ? 1 : c;
-    const base = applyDynamicThemeAdjust([0x0f, 0x16, 0x1b], tone, br, ct);
-    const fg = applyDynamicThemeAdjust([0xe8, 0xf4, 0xf6], 'pure-black', br, ct);
-    const stroke = Number(p.textStroke);
-    return {
-      mode: 1,
-      brightness: 100,
-      contrast: 100,
-      sepia: 0,
-      grayscale: 0,
-      useFont: !!p.fontOverride,
-      fontFamily: p.fontOverride ? (FONT_STACKS[p.fontFamilyPreset] || FONT_STACKS.sans) : '',
-      textStroke: (!isNaN(stroke) && stroke > 0) ? Math.min(1, stroke) : 0,
-      darkSchemeBackgroundColor: rgbToHex(base),
-      darkSchemeTextColor: rgbToHex(fg),
-      styleSystemControls: true,
-    };
-  }
-
-  // 纯函数 (单测契约): 交给 Dark Reader 的 fixes —— **媒体侧的协作接缝**。
-  //   它自己也会分析图片/背景图来决定要不要反色, 而我们的媒体引擎同样在做这件事 ——
-  //   两套同时动手就是双重反色。这里把"属于我们的媒体"明确交给它别碰:
-  //     ① 站点档案里**显式声明**的 bgImageSelectors / protect (声明式意图, 与背景图路径的
-  //        "声明式优先"同源 —— 用户/内置档案说这些图归我们管);
-  //     ② 我们已下过结论的元素 (data-svi-* 标记) —— 兜底, 覆盖"判定先于它分析"的时序。
-  //   invert 刻意留空: 该字段是"这些选择器要额外反色", 我们的反色由自己的引擎施加, 不借它的手。
-  function mapPrefsToDarkReaderFixes(prefs, profile) {
-    const ignore = [];
-    try {
-      const p = profile || {};
-      const push = (arr) => {
-        if (!Array.isArray(arr)) return;
-        for (const s of arr) if (typeof s === 'string' && s) ignore.push(s);
-      };
-      push(p.bgImageSelectors);
-      push(p.protect);
-    } catch (e) { /* ignore */ }
-    ignore.push('[data-svi-inverted]', '[data-svi-bginv]', '[data-svi-fx]', '[data-svi-poster]', '[data-svi-masked]');
-    return {
-      invert: [],
-      css: '',
-      // 只把"我们改过行内背景的那类元素"列进来; 其余媒体靠 ignoreImageAnalysis 覆盖即可
-      ignoreInlineStyle: ['[data-svi-bginv]'],
-      ignoreImageAnalysis: ignore,
-      disableStyleSheetsProxy: false,
-      ignoreCSSUrl: [],
-    };
-  }
-
-  // 站点级页级暗化的**唯一入口** (取代原先各调用点直呼 applyBackgroundReplace)
+  // 站点级页级暗化的唯一入口 (取代原先各调用点直呼 applyBackgroundReplace)
   function applyPageDarkForSite(want) {
-    const dr = darkReaderGlobal();
-    const plan = pickPageDarkPlan({
-      present: !!dr,
-      drEnabled: darkReaderEnabledOnPage(),
-      owned: pageDarkState.owned,
-      want: !!want,
-      pref: state.pageDarkEngine || PAGE_DARK_PREF_DEFAULT,
-    });
-    pageDarkState.engine = plan;
+    let active = !!want;
     try {
-      if (plan === 'delegate') {
-        dr.enable(mapPrefsToDarkReaderTheme(state), mapPrefsToDarkReaderFixes(state, getSiteProfile()));
-        pageDarkState.owned = true;
-        applyBackgroundReplace(false);       // 让位: 关掉自己的页级改色, 绝不同时跑两套
-        StatsManager.count('pageDarkDelegated');
-      } else if (plan === 'adopt') {
-        applyBackgroundReplace(false);       // 对方已在跑 → 我们完全不介入页级暗化
-        StatsManager.count('pageDarkAdopted');
-      } else if (plan === 'release') {
-        if (pageDarkState.owned) { try { dr.disable(); } catch (e) { /* ignore */ } }
-        pageDarkState.owned = false;
-        applyBackgroundReplace(false);
-      } else if (plan === 'native') {
-        pageDarkState.owned = false;
-        applyBackgroundReplace(true);
-      } else {                               // skip
-        applyBackgroundReplace(false);
+      if (active && externalDarkThemeKind()) {
+        active = false;
+        try { StatsManager.count('pageDarkExternalYield'); } catch (e) { /* ignore */ }
       }
+    } catch (e) { /* ignore */ }
+    try {
+      applyBackgroundReplace(active);
     } catch (e) {
-      // 适配器绝不因第三方异常而残废: 出错即回退到自己的路径, 并留可观测痕迹
-      console.warn('[SmartInvert] 页级暗化委托失败, 回退自有路径:', e);
-      StatsManager.count('pageDarkDelegateFailures');
-      pageDarkState.engine = 'native';
-      pageDarkState.owned = false;
-      try { applyBackgroundReplace(!!want); } catch (e2) { /* ignore */ }
+      console.warn('[SmartInvert] 页级暗化切换失败:', e);
     }
   }
 
@@ -12514,14 +12418,11 @@
         bgCoverGuarded: 0,
         // v0.6.7: 视频海报被"封面/骨架豁免"拦下的次数 (列表页里 <video poster> 即封面)
         posterCoverGuarded: 0,
-        // v0.6.8: 页级暗化交给 Dark Reader 引擎的次数 / 让位次数 / 委托失败回退次数
-        pageDarkDelegated: 0,
-        pageDarkAdopted: 0,
-        pageDarkDelegateFailures: 0,
         taintFallbacks: 0,
         overlayInherits: 0,   // 09-29: 「原图链接」视觉同一性继承命中次数 (viewer-plugin-adapt R3.2)
         videoAutoActivations: 0,
         bgReplacePages: 0,
+        pageDarkExternalYield: 0,
         imgFxTransforms: 0,
         canvasesAnalyzed: 0,
         postersInverted: 0,
@@ -12760,15 +12661,14 @@
       { key: "siteWhitelist", kind: "text", label: "白名单域名", hint: "每行一个", rows: 3 },
     ] },
     { id: "theme", title: "动态主题调节", items: [
-      { key: "flashGuardLevel", kind: "select", label: "加载前保护（防白闪）", hint: "深色站点加载前先铺黑底消除白闪；「元素遮罩」档另加元素级 pending 遮罩（见下）。注意：元素级遮罩只有扩展形态能做到真正的\"首帧前\"—— 用户脚本在 document-end 启动，首屏元素已渲染，因此只覆盖后续动态插入的元素，首屏由黑底兜底", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底（与 v4.6 行为一致，默认）。"], ["media", "文档黑底 + 元素遮罩", "另对\"本站已知会反色\"时的元素做 pending 遮罩。"]] },
+      { key: "flashGuardLevel", kind: "select", label: "加载前保护（防白闪）", hint: "页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底。"], ["media", "文档黑底 + 元素遮罩", "另对新插入的媒体先深色占位，判定后放行（默认）。"]] },
       { key: "maskPending", kind: "toggle", label: "元素遮罩（pending 遮罩）", hint: "media 档下对\"本站已知会反色\"的新插入媒体先用深色占住它的位置（不是把它藏起来——藏起来只会露出背后的白底），等判定出结果再放行。临时结论不算数，只有权威结论（或预算兜底）才摘罩；判定失败立即放行原图。三层预算兜底：总时长 / 元素数 / 单元素超时。按 Esc（有东西被遮住时）或点下方按钮可一次性显示全部并暂停本会话" },
       { key: "maskBudgetMs", kind: "slider", label: "遮罩总时长预算", hint: "超过即全部摘罩放行（防\"页面一直白/一直黑\"）", min: 200, max: 5000, step: 100, unit: "ms" },
       { key: "maskMaxElements", kind: "slider", label: "遮罩元素数上限", hint: "同时最多遮住多少个元素（超出部分不打标）", min: 1, max: 500, step: 1, unit: "个" },
-      { key: "siteInvertRate", kind: "slider", label: "本站启用门 · 历史反色率", hint: "上次在本站的反色率超过此值才启用元素遮罩（首访站点一律不遮）", min: 0.05, max: 0.95, step: 0.05, unit: "" },
+      { key: "siteInvertRate", kind: "slider", label: "本站启用门 · 历史反色率", hint: "上次在本站的反色率超过此值判定为高反色率站点（首访也会先遮罩避免白色占位）", min: 0.05, max: 0.95, step: 0.05, unit: "" },
       { key: "bgTone", kind: "select", label: "色调", hint: "背景与边框的主题基调", options: [["pure-black", "纯黑", "默认基调，纯黑背景，对比最强。"], ["dark-gray", "深灰", "纯黑抬升为深灰底，长时间阅读更柔和。"], ["warm-black", "暖黑", "低色温暖底，夜间护眼。"]] },
       { key: "bgBrightness", kind: "slider", label: "页面亮度", hint: "动态主题生成配色的整体亮度倍率", min: 0.6, max: 1.4, step: 0.05, unit: "倍" },
       { key: "bgContrast", kind: "slider", label: "页面对比度", hint: "动态主题生成配色的整体对比度倍率", min: 0.7, max: 1.5, step: 0.05, unit: "倍" },
-      { key: "pageDarkEngine", kind: "select", label: "页级暗化引擎", hint: "整页变暗由谁执行；检测到 Dark Reader 时默认让它接管，避免两套滤镜叠加把页面压灰", options: [["auto", "自动", "检测到 Dark Reader 就让位给它，本插件专注媒体反色；未检测到则走内置路径。"], ["native", "内置", "始终用本插件自己的页级暗化；已装 Dark Reader 时会叠加，可能压暗过度。"], ["darkreader", "Dark Reader", "只用 Dark Reader 引擎；未检测到则自动降级回内置路径。"]] },
     ] },
     { id: "readability", title: "字体与可读性", items: [
       { key: "fontOverride", kind: "toggle", label: "字体覆盖", hint: "全站强制使用所选字体，代码块与图标不受影响" },
@@ -13526,7 +13426,7 @@
       this.invertBtn.textContent = '视频:关';
       this.invertBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.stateMachine.onUserToggleInvert();
+        if (this.stateMachine) this.stateMachine.onUserToggleInvert();
       });
 
       this.autoBtn = document.createElement('button');
@@ -13534,7 +13434,7 @@
       this.autoBtn.textContent = '智能:开';
       this.autoBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.stateMachine.onUserToggleAuto();
+        if (this.stateMachine) this.stateMachine.onUserToggleAuto();
       });
 
       this.imgBtn = document.createElement('button');
@@ -13582,7 +13482,7 @@
         btn.textContent = p.name;
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.stateMachine.onUserSelectPreset(p.id);
+          if (this.stateMachine) this.stateMachine.onUserSelectPreset(p.id);
         });
         this.presetBtns[p.id] = btn;
         presetRow.appendChild(btn);
@@ -13606,10 +13506,21 @@
 
       this.panel.append(header, btnRow, presetRow, modalBtn, footer);
       this.root.append(this.pill, this.panel, this.offBadge);
-      document.body.appendChild(this.root);
+      // 侧边按钮始终出现: 根节点可用即挂载 (document-start 时 body 可能尚未创建, 先挂 html;
+      // body 就绪后移到 body 下, 保证 UI 从不缺席)
+      try {
+        const host = document.body || document.documentElement;
+        if (host) host.appendChild(this.root);
+        whenBodyReady(() => {
+          try {
+            if (this.root && document.body && this.root.parentNode !== document.body) document.body.appendChild(this.root);
+          } catch (e) { /* ignore */ }
+        });
+      } catch (e) { /* ignore */ }
 
       this.pill.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (this.siteOff) { this.setSitePower(true); return; }
         this.togglePanel();
       });
 
@@ -13938,10 +13849,10 @@
 
       // v0.6.15 (design.md D4): 这一行与 v5.0 的「悬停复原 (peek)」行是**同一个偏好键**（单一真源
       //   是既有 hoverRestore，刻意不新增开关）—— 两行互指，避免同键双行被误判成手误。
-      const hoverRow = SviControls.toggleRow('悬停显示原图', '悬停已反色图片时临时显示原图，移出后恢复反色视图（与动作区的「悬停复原 (peek)」是同一个开关）',
-        () => state.hoverRestore !== false,
+      const hoverRow = SviControls.toggleRow('悬停显示原图', '默认关闭。开启后悬停已反色图片时临时显示原图，移出后恢复反色视图（与动作区的「悬停复原 (peek)」是同一个开关）',
+        () => state.hoverRestore === true,
         (v) => {
-          state.hoverRestore = v;
+          state.hoverRestore = v === true;
           savePrefs();
           updateImageFilterCss();
         });
@@ -14745,7 +14656,7 @@
         '通用门：被遮罩的元素与图片反色在鼠标移入时临时还原。与「图片反色 · 悬停显示原图」是同一个开关。作用域：全页 · 生效时机：立即',
         () => actionEnabled('peek'),
         (on) => {
-          state.hoverRestore = !!on; // 单一真源: 既有偏好键名与语义不变
+          state.hoverRestore = on === true; // 单一真源: 既有偏好键名与语义不变
           savePrefs();
           try { document.documentElement.classList.toggle('svi-hover-restore', !!on); } catch (e) { /* ignore */ }
           ACTIONS.peek[on ? 'apply' : 'revert']();
@@ -16221,6 +16132,12 @@
     setSiteOffState(off) {
       this.siteOff = off;
       if (this.root) this.root.classList.toggle('svi-site-off', off);
+      try {
+        if (this.pill) {
+          this.pill.title = off ? '本站反色已停用，点击恢复' : '反色控制面板';
+          this.pill.setAttribute('aria-label', off ? '本站反色已停用，点击恢复' : '反色控制面板开关');
+        }
+      } catch (e) { /* ignore */ }
     }
 
     refreshPowerUi() {
@@ -16378,7 +16295,7 @@
       }
     }
 
-    // v4.1: 全局页签的字体与可读性 (Dark Reader 吸收项; 全部热生效)
+    // v4.1: 全局页签的字体与可读性 (全部热生效)
     buildReadabilitySection() {
       const sec = document.createElement('div');
       sec.className = 'svi-modal-section';
@@ -16437,15 +16354,13 @@
 
       // v5.5: 布尔 → 三档选择器 (旧值已由 loadState 无损迁移)
       const fgRow = SviControls.selectRow('加载前保护（防白闪）',
-        '深色站点加载前先铺黑底消除白闪；「元素遮罩」档另加元素级 pending 遮罩（见下）。'
-        + '注意：元素级遮罩只有扩展形态能做到真正的"首帧前"—— 用户脚本在 document-end 启动，'
-        + '首屏元素已渲染，因此只覆盖后续动态插入的元素，首屏由黑底兜底',
+        '页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动',
         [
           { v: 'off', label: '关闭', describe: '不做任何加载前介入。' },
-          { v: 'document', label: '文档黑底', describe: '仅文档级黑底（与 v4.6 行为一致，默认）。' },
-          { v: 'media', label: '文档黑底 + 元素遮罩', describe: '另对"本站已知会反色"时的元素做 pending 遮罩。' },
+          { v: 'document', label: '文档黑底', describe: '仅文档级黑底。' },
+          { v: 'media', label: '文档黑底 + 元素遮罩', describe: '另对新插入的媒体先深色占位，判定后放行（默认）。' },
         ],
-        () => state.flashGuardLevel || 'document',
+        () => state.flashGuardLevel || 'media',
         (v) => {
           state.flashGuardLevel = v;
           state.flashGuard = v !== 'off'; // 派生值 (旧版本可读)
@@ -16497,7 +16412,7 @@
       sec.appendChild(maskMaxRow.row);
       this.rowSyncs.push(() => maskMaxRow.sync());
 
-      const rateRow = SviControls.sliderRow('本站启用门 · 历史反色率', '上次在本站的反色率超过此值才启用元素遮罩（首访站点一律不遮）',
+      const rateRow = SviControls.sliderRow('本站启用门 · 历史反色率', '上次在本站的反色率超过此值判定为高反色率站点（首访也会先遮罩避免白色占位）',
         () => state.siteInvertRate, (v) => { state.siteInvertRate = v; savePrefs(); },
         0.05, 0.95, 0.05, '');
       sec.appendChild(rateRow.row);
@@ -16563,22 +16478,6 @@
         }, 0.7, 1.5, 0.05, '倍');
       sec.appendChild(contrastRow.row);
       this.rowSyncs.push(contrastRow.sync);
-
-      // v0.6.8: 页级暗化的执行引擎 —— 与已装 Dark Reader 协作而非叠加
-      const pageEngineRow = SviControls.selectRow('页级暗化引擎', '整页变暗由谁执行；检测到 Dark Reader 时默认让它接管，避免两套滤镜叠加把页面压灰',
-        [
-          { v: 'auto', label: '自动', describe: '检测到 Dark Reader 就让位给它，本插件专注媒体反色；未检测到则走内置路径。' },
-          { v: 'native', label: '内置', describe: '始终用本插件自己的页级暗化；已装 Dark Reader 时会叠加，可能压暗过度。' },
-          { v: 'darkreader', label: 'Dark Reader', describe: '只用 Dark Reader 引擎；未检测到则自动降级回内置路径。' },
-        ],
-        () => state.pageDarkEngine || 'auto',
-        (v) => {
-          state.pageDarkEngine = v;
-          savePrefs();
-          applyPageDarkForSite(getSiteProfile().bgReplace === true); // 立刻按新档位重算
-        });
-      sec.appendChild(pageEngineRow.row);
-      this.rowSyncs.push(pageEngineRow.sync);
 
       return sec;
     }
@@ -16717,10 +16616,10 @@
 
         if (e.altKey && (e.key === 'i' || e.key === 'I')) {
           e.preventDefault();
-          this.stateMachine.onUserToggleInvert();
+          if (this.stateMachine) this.stateMachine.onUserToggleInvert();
         } else if (e.altKey && (e.key === 'a' || e.key === 'A')) {
           e.preventDefault();
-          this.stateMachine.onUserToggleAuto();
+          if (this.stateMachine) this.stateMachine.onUserToggleAuto();
         } else if (e.altKey && !e.shiftKey && (e.key === 'm' || e.key === 'M')) {
           // v5.0: Alt+M = 给「最近悬停元素」加/取消遮罩
           e.preventDefault();
@@ -16761,7 +16660,8 @@
           document.webkitFullscreenElement ||
           document.mozFullScreenElement
         );
-        this.root.classList.toggle('svi-hidden-fullscreen', isFullscreen);
+        // 侧边按钮始终可见: 全屏只收合面板/弹窗, 不隐藏胶囊入口
+        this.root.classList.toggle('svi-hidden-fullscreen', false);
         if (isFullscreen) {
           this.panel.classList.remove('show');
           this.closeSettingsModal();
@@ -16857,22 +16757,25 @@
     try {
       if (state.flashGuardLevel === 'off') return; // v5.5: 三档取代布尔 (旧 false 迁移为 'off')
       const de = document.documentElement;
-      if (!de || de.dataset.sviFlashguard) return;
+      if (!de) return;
       const prof = getSiteProfile();
-      if (prof.enabled === false || prof.bgReplace !== true) return;
-      de.dataset.sviFlashguard = '1';
-      const st = document.createElement('style');
-      st.id = 'svi-flashguard';
-      st.textContent = 'html[data-svi-flashguard],html[data-svi-flashguard] body{background:#000!important}';
-      (document.head || de).appendChild(st);
+      if (prof.enabled === false) return;
+      if (!de.dataset.sviFlashguard) {
+        de.dataset.sviFlashguard = '1';
+        // 文档起步即深色: 同时覆盖 html/body 与常见的白色画布容器, 绝不留下白色占位
+        const st = document.createElement('style');
+        st.id = 'svi-flashguard';
+        st.textContent = 'html[data-svi-flashguard],html[data-svi-flashguard] body,html[data-svi-flashguard] #main,html[data-svi-flashguard] #content,html[data-svi-flashguard] #app{background:#000!important;color-scheme:dark!important}';
+        (document.head || de).appendChild(st);
+      }
+      const st = document.getElementById('svi-flashguard');
       let done = false;
       const t0 = Date.now();
       const iv = setInterval(() => {
-        // v4.5: 零白交接 —— bgr-on 且 body 底色桶已就绪才撤黑 (2.5s 兜底防卡黑);
-        // 过早撤黑会在延迟扫描打标前露出原始白底
+        // 零白交接: bgr 激活且底色桶就绪即撤; 硬兜底 8s 防卡黑
         if (!de.hasAttribute('data-svi-bgr-on')) return;
-        if ((document.body && document.body.hasAttribute('data-svi-bgr-bg')) || Date.now() - t0 > 2500) off();
-      }, 100);
+        if ((document.body && document.body.hasAttribute('data-svi-bgr-bg')) || Date.now() - t0 > 8000) off();
+      }, 50);
       const off = () => {
         if (done) return;
         done = true;
@@ -16891,10 +16794,10 @@
       // load 兜底: 本站不会走深色 (bgr-on 缺席) → 立即撤; 走深色 → 仍等底色桶就绪
       if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('load', () => {
-          if (!de.hasAttribute('data-svi-bgr-on') || (document.body && document.body.hasAttribute('data-svi-bgr-bg')) || Date.now() - t0 > 2500) off();
+          if (!de.hasAttribute('data-svi-bgr-on') || (document.body && document.body.hasAttribute('data-svi-bgr-bg')) || Date.now() - t0 > 8000) off();
         }, { once: true });
       }
-      setTimeout(off, 5000);
+      setTimeout(off, 10000);
     } catch (e) { /* ignore */ }
   }
   // v6.6: 防闪光守卫同样**依赖根节点** (写 documentElement.dataset + 挂一条样式); 无根时原写法静默返回
@@ -16924,7 +16827,9 @@
       if (state.flashGuardLevel !== 'media' || state.maskPending === false) return;
       if (runtime.maskPaused) return;
       const de = document.documentElement;
-      if (!de || de.hasAttribute('data-svi-masking')) return;
+      if (!de) return;
+      // 幂等: 已处于武装态才早退; escape() 摘罩后属性可能仍在, armed=false 时须允许重新武装
+      if (de.hasAttribute('data-svi-masking') && pendingMask.armed) return;
       const gate = pendingMaskGate();
       if (!gate.armed) {
         runtime.pendingMaskReason = gate.reason;
@@ -16934,6 +16839,13 @@
       de.setAttribute('data-svi-masking', '1');
       pendingMask.armed = true;
       StatsManager.count('maskArmed');
+      // 首屏已有媒体也立即打标 (document-start 下后续由 observer 追加; 已渲染页则补遮当前 DOM)
+      try {
+        if (document.documentElement) {
+          const cur = document.documentElement.querySelectorAll ? document.documentElement.querySelectorAll('img, video[poster]') : [];
+          for (const el of cur) pendingMask.tag(el);
+        }
+      } catch (e) { /* ignore */ }
       try {
         const mo = new MutationObserver((records) => {
           for (const m of records) {
@@ -17079,12 +16991,9 @@
     // v0.6.7 两条判定路径共用的封面/骨架豁免 (单测契约; <img> 与 background-image 同源)
     passesCoverGuard,
     buildBgGuardInfo,
-    // v0.6.8 页级暗化引擎仲裁 (单测契约; 第三方引擎缺席时逐字节等价于旧行为)
-    pickPageDarkPlan,
-    mapPrefsToDarkReaderTheme,
-    mapPrefsToDarkReaderFixes,
-    darkReaderGlobal,
+    // 页级暗化唯一入口 (自有引擎; 无第三方委托)
     applyPageDarkForSite,
+    externalDarkThemeKind,
     // v4.5 纯函数导出 (单测契约): 上下文命中忽略文档根
     closestContextHit,
     // v4.6 纯函数导出 (单测契约): 暗色遮罩上下文检测 (任务 v4.6-4)
@@ -17323,6 +17232,12 @@
 
   const uiController = new UIController();
   window.__svi.ui = uiController; // 调试句柄: UI 控制器实例
+  // 侧边按钮始终出现: 根节点一出现即构建胶囊 (不等引擎启动), 引擎就绪后 bindStateMachine 复用同一实例
+  if (IS_TOP_FRAME) {
+    whenRootReady(() => {
+      try { if (!uiController.root) uiController.buildUI(); } catch (e) { /* ignore */ }
+    });
+  }
 
   // ===== v4.5: 工具栏弹出面板消息通道 (仅插件形态; 用户脚本环境无 chrome.runtime.onMessage) =====
   // 快照给弹窗渲染当前站状态; 命令复用设置面板同一批入口 (setSitePower / 行处理器), 语义零分歧。
@@ -17350,7 +17265,7 @@
               // v0.6.16 (D8 作用域徽标): 本站 imageInvert 覆盖在场时 popup 勾选旁亮「本站」徽标 ——
               //   作用域感知写 (setImagesEffective) 的开合此刻落在站点作用域, 必须让用户看得见。
               imageInvertScoped: !!(profile.override && profile.override.imageInvert !== undefined),
-              hoverRestore: state.hoverRestore !== false,
+              hoverRestore: state.hoverRestore === true,
               counts: {
                 img: document.images ? document.images.length : 0,
                 inverted: document.querySelectorAll('[data-svi-inverted="true"]').length,
@@ -17385,7 +17300,7 @@
                 uiController.stateMachine && uiController.stateMachine.onUserSelectPreset(v);
               } catch (e) { state.presetId = v; savePrefs(); updateImageFilterCss(); }
             } else if (key === 'hoverRestore') {
-              state.hoverRestore = v !== false;
+              state.hoverRestore = v === true;
               savePrefs();
               updateImageFilterCss();
             } else if (key === 'imageInvert') {

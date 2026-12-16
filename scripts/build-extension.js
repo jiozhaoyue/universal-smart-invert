@@ -253,7 +253,7 @@ function main() {
     version: version,
     description: clip(meta.description, MAX_DESCRIPTION),
     icons: {},
-    // v4.5: Dark Reader 式工具栏弹出面板 (与页面内设置面板语义一致的消息通道)
+    // v4.5: 工具栏弹出面板 (与页面内设置面板语义一致的消息通道)
     action: {
       default_popup: 'popup.html',
       default_title: extName,

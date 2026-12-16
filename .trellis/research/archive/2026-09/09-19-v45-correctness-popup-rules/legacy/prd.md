@@ -2,7 +2,7 @@
 
 ## Goal
 
-Fix wrong inversions and broken hover-preview-off toggle; add document-start takeover, distributable site-rule packs, DarkReader-style toolbar popup, data-driven improvement loop, responsive/mobile UI; run 5h+ visual browser test cycles
+Fix wrong inversions and broken hover-preview-off toggle; add document-start takeover, distributable site-rule packs, ThemePlugin-style toolbar popup, data-driven improvement loop, responsive/mobile UI; run 5h+ visual browser test cycles
 
 ## Requirements
 
@@ -30,7 +30,7 @@ Fix wrong inversions and broken hover-preview-off toggle; add document-start tak
 1. **高优先级接管**：任何情况下脚本先于页面渲染介入，防止加载出任何白色（flash guard 强化，
    不再依赖"幸运的 mutation 补打"）。✅ 零白交接：守卫等 body 底色桶就绪才撤黑（2.5s 兜底）
 2. **站点规则导入/分发**：✅ 从链接导入 + 导出学习成果 + `rules/svi-pack.import.json` 一体化包
-3. **扩展工具栏弹出面板**：✅ Dark Reader 式 popup（电源/预设/策略/特效/悬停/统计），
+3. **扩展工具栏弹出面板**：✅ 第三方主题插件式 popup（电源/预设/策略/特效/悬停/统计），
    onMessage 通道复用设置面板处理器，单测 + 冒烟断言覆盖
 4. **数据驱动改进**：✅ 学习成果包导出/合并链路（隐私安全只含特征/命中数）+ rules/README 记录
    维护者转正流程

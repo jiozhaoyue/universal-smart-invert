@@ -186,8 +186,8 @@ rules below are battle-tested conventions from v1.4.0 → v2.0.0; follow them fo
   The 60s poll is safe because `applySitePower` early-returns on unchanged state.
 - **`rules/` artifacts are machine-generated and wholesale-regenerated — never hand-edited**;
   that is the one-click-merge-no-conflicts contract. `*.import.json` uses the `svi-rules`
-  envelope consumed by 导入并合并 (array dedup = idempotent). `sync-darkreader.js` shells out
-  to curl (proxy-aware, CI-safe); Dark Reader config files are SINGULAR (`.config`, not
+  envelope consumed by 导入并合并 (array dedup = idempotent). `sync-theme-plugin.js` shells out
+  to curl (proxy-aware, CI-safe); 第三方主题插件config files are SINGULAR (`.config`, not
   `.configs`) and are newline-separated host lists.
 
 
@@ -974,7 +974,7 @@ pollUntil(                                          // 条件成立即走; 超�
 
 ### 2. 与"同功能第三方引擎"共存时：协作而非叠加，且**绝不劫持**
 
-页面上可能已经存在做同一件事的第三方（如用户自己装的 Dark Reader）。纪律：
+页面上可能已经存在做同一件事的第三方（如用户自己装的 第三方主题插件）。纪律：
 
 - **让位优先**：对方已在跑 ⇒ 本插件**完全不介入**该能力（不 enable 也不 disable）。
   两套滤镜叠加的观感损伤比"少管一件事"严重得多。

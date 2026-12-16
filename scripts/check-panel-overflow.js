@@ -80,7 +80,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 0.6.15 (01-VERIFY P8「去硬编码」): statsCells 期望数从 statEntries() 真源派生, 不再写死。
   //   真源漂移（v5-3 加条目 11→12）后, 硬编码值就是一颗预存在红 —— 处方见
-  //   .trellis/research/09-28-ui-overhaul-darkreader-parity/legacy/implement.md §实现期发现 5。
+  //   .trellis/research/09-28-ui-overhaul-ui-overhaul/legacy/implement.md §实现期发现 5。
   const expectedStats = await evalJson(`window.__svi.statEntries().length`);
   if (!expectedStats) { console.error('statEntries handle missing — userscript too old?'); process.exit(1); }
   console.log(`statsCells expectation derived from statEntries() source: ${expectedStats}`);
