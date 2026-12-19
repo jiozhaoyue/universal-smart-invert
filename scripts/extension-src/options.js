@@ -411,8 +411,8 @@
       });
       if (!items.length) continue;
 
-      const defaultOpen = !!q || viewTier === 'basic';
-      const card = C.collapsible(group.title, items.length + ' / ' + group.items.length + ' 项', defaultOpen);
+      const startCollapsed = !q && viewTier === 'all';
+      const card = C.collapsible(group.title, items.length + ' / ' + group.items.length + ' 项', startCollapsed);
       card.el.id = 'opt-group-' + group.id;
       for (const item of items) {
         card.add(buildItem(item));

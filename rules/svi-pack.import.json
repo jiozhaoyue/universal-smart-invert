@@ -1,8 +1,8 @@
 {
   "kind": "svi-rules",
   "schema": 1,
-  "version": "0.7.0",
-  "generatedAt": "2026-12-19T19:27:14.355Z",
+  "version": "0.7.1",
+  "generatedAt": "2026-12-19T19:38:11.750Z",
   "generator": "scripts/export-rules-pack.js",
   "note": "一体化分发规则包: 内置暗色兼容名单 + 内置站点适配可翻译子集 (元素级规则/本站覆盖)。",
   "rules": {

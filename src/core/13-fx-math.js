@@ -1,0 +1,245 @@
+  // ==========================================
+  // 13. 纯效果变换数学 (R1/R2/R3/R4 —— 全部纯函数, 导出 window.__svi 供单测)
+  // ==========================================
+
+  // 单像素变换: 返回 [r,g,b] 或 null (null = 保留原像素)
+  // mode: 'invert-full' | 'luma' | 'key' | 'rect' | 'grayscale' | 'sepia' | 'brightness' | 'custom'
+  // rect 模式: 坐标边界由循环控制, 命中循环的像素一律全反色
+  function transformPixel(r, g, b, mode, params) {
+    params = params || {};
+    switch (mode) {
+      case 'invert-full':
+      case 'rect':
+        return [255 - r, 255 - g, 255 - b];
+      case 'luma': {
+        const lum = relLuminance(r, g, b);
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const sat = mx === 0 ? 0 : (mx - mn) / mx;
+        const lumCutoff = params.lumCutoff != null ? params.lumCutoff : 190;
+        const satCutoff = params.satCutoff != null ? params.satCutoff : 0.30;
+        if (lum >= lumCutoff && sat <= satCutoff) return [255 - r, 255 - g, 255 - b];
+        return null;
+      }
+      case 'key': {
+        let keyRgb = params.keyRgb;
+        if (!keyRgb && params.keyColor) keyRgb = hexToRgb(params.keyColor);
+        if (!keyRgb) keyRgb = [255, 255, 255];
+        const tol = params.keyTol != null ? params.keyTol : 60;
+        const tol2 = params.tol2 != null ? params.tol2 : tol * tol;
+        const d2 = (r - keyRgb[0]) * (r - keyRgb[0]) + (g - keyRgb[1]) * (g - keyRgb[1]) + (b - keyRgb[2]) * (b - keyRgb[2]);
+        if (d2 <= tol2) return [255 - r, 255 - g, 255 - b];
+        return null;
+      }
+      case 'grayscale': {
+        const l = relLuminance(r, g, b);
+        return [l, l, l];
+      }
+      case 'sepia': {
+        return [
+          Math.min(255, Math.round(0.393 * r + 0.769 * g + 0.189 * b)),
+          Math.min(255, Math.round(0.349 * r + 0.686 * g + 0.168 * b)),
+          Math.min(255, Math.round(0.272 * r + 0.534 * g + 0.131 * b)),
+        ];
+      }
+      case 'brightness': {
+        const f = params.brightness != null ? params.brightness : 1.0;
+        return [
+          Math.max(0, Math.min(255, Math.round(r * f))),
+          Math.max(0, Math.min(255, Math.round(g * f))),
+          Math.max(0, Math.min(255, Math.round(b * f))),
+        ];
+      }
+      case 'custom': {
+        // 复用偏好中的亮度/对比度/饱和度 (与 CSS 滤镜链同序: brightness → contrast → saturate)
+        const br = params.brightness != null ? params.brightness : 1.0;
+        const co = params.contrast != null ? params.contrast : 1.0;
+        const sa = params.saturate != null ? params.saturate : 1.0;
+        const lum = relLuminance(r, g, b);
+        let rr = r * br;
+        let gg = g * br;
+        let bb = b * br;
+        rr = (rr - 128) * co + 128;
+        gg = (gg - 128) * co + 128;
+        bb = (bb - 128) * co + 128;
+        rr = lum + (rr - lum) * sa;
+        gg = lum + (gg - lum) * sa;
+        bb = lum + (bb - lum) * sa;
+        return [
+          Math.max(0, Math.min(255, Math.round(rr))),
+          Math.max(0, Math.min(255, Math.round(gg))),
+          Math.max(0, Math.min(255, Math.round(bb))),
+        ];
+      }
+      default:
+        return null;
+    }
+  }
+
+  // 时间线片段归并: 排序后相邻 (间隔 ≤ gapMs) 或重叠片段合并; 纯函数不改入参
+  function mergeSegments(segs, gapMs) {
+    const gap = gapMs == null ? 2000 : gapMs;
+    const list = (Array.isArray(segs) ? segs : [])
+      .filter((s) => Array.isArray(s) && isFinite(s[0]) && isFinite(s[1]) && s[1] >= s[0])
+      .map((s) => [Number(s[0]), Number(s[1])])
+      .sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+    const out = [];
+    for (const s of list) {
+      const last = out[out.length - 1];
+      if (last && s[0] - last[1] <= gap) {
+        if (s[1] > last[1]) last[1] = s[1];
+      } else {
+        out.push([s[0], s[1]]);
+      }
+    }
+    return out;
+  }
+
+  // 时间线查找: 返回包含 t 的片段 [t0,t1] (闭区间) 或 null
+  function lookupSegment(segs, t) {
+    if (!Array.isArray(segs)) return null;
+    for (const s of segs) {
+      if (Array.isArray(s) && t >= s[0] && t <= s[1]) return s;
+    }
+    return null;
+  }
+
+  // 选择器词干: tag + 首个 class (无 class 时回退 #id) —— 自学习规则聚合键
+  // (id 仅在无 class 时参与: id 每元素唯一, 恒加入会使同 class 修正永不聚合)
+  function selectorStem(el) {
+    if (!el) return '';
+    let tag = '';
+    let id = '';
+    let firstClass = '';
+    try {
+      tag = String(el.tagName || el.tagName === 0 ? el.tagName : '').toLowerCase();
+      if (el.className && typeof el.className === 'object' && el.className.baseVal !== undefined) {
+        // SVG 元素: className 为 SVGAnimatedString
+        const cls = String(el.className.baseVal || '').trim().split(/\s+/).filter(Boolean);
+        firstClass = cls[0] || '';
+      } else if (typeof el.className === 'string') {
+        const cls = el.className.trim().split(/\s+/).filter(Boolean);
+        firstClass = cls[0] || '';
+      }
+      id = typeof el.id === 'string' ? el.id : '';
+    } catch (e) { /* ignore */ }
+    if (!tag) return '';
+    if (firstClass) return tag + '.' + firstClass;
+    if (id) return tag + '#' + id;
+    return tag;
+  }
+
+  // 媒体主导视口占比: 视频面积 / 视口面积 (0..1); vw/vh 可注入 (纯度/单测)
+  function mediaDominantViewport(video, vw, vh) {
+    let w = vw;
+    let h = vh;
+    if ((w == null || h == null) && typeof window !== 'undefined') {
+      try {
+        w = w == null ? window.innerWidth : w;
+        h = h == null ? window.innerHeight : h;
+      } catch (e) { /* ignore */ }
+    }
+    if (!w || !h || !video || typeof video.getBoundingClientRect !== 'function') return 0;
+    try {
+      const rect = video.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return 0;
+      const ratio = (rect.width * rect.height) / (w * h);
+      return Math.max(0, Math.min(1, ratio));
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  // ==========================================
+  // 13.5 v5.4 提前判定纯函数 (帧序列 / 动图闸门 / 动图全帧谱)
+  //      design: .trellis/tasks/09-25-v5-preload-decide/design.md §D-1 / §D-3 / §D-4
+  //      三个都是纯函数 (单测契约), 热路径只做"查表 + 复用已有的一次采样", 不引入额外开销。
+  // ==========================================
+
+  // 帧序列判定。单帧判有两个问题:
+  //   (1) 切换滞后 —— 要等帧真的变白才成立, 感知上是"白一下才变暗";
+  //   (2) 转场白闪 —— 转场常有 1~2 帧接近纯白, 单帧判会误触发。
+  // **只加两个门**: 其余情况两个门都返回 false (= 什么都不改), 这是把回归面压到最小的关键。
+  function frameSequenceDecision(win, opts) {
+    const o = opts || {};
+    const threshold = typeof o.threshold === 'number' ? o.threshold : 0.6;
+    const sceneDelta = typeof o.sceneDelta === 'number' ? o.sceneDelta : 0.35;
+    const flashRatio = typeof o.flashRatio === 'number' ? o.flashRatio : 0.5;
+    const earlyTolerance = typeof o.earlyTolerance === 'number' ? o.earlyTolerance : 0.1;
+    const out = { whiteFlash: false, earlySwitch: false, avg: 0, delta: 0, ready: false, whiteCount: 0 };
+    const w = Array.isArray(win) ? win : [];
+    if (w.length < 3) return out; // 至少 3 帧才谈得上"序列"
+    out.ready = true;
+    const last = w[w.length - 1];
+    const prev = w[w.length - 2];
+    out.delta = Math.abs(last - prev);
+    out.avg = w.reduce((a, b) => a + b, 0) / w.length;
+    out.whiteCount = w.filter((x) => x >= threshold).length;
+    // 门 2 (提前切换) **先判** —— 明确的跨阈跃变优先于白闪门。
+    //   否则"暗→白的真实场景切换"会与"转场白闪"撞在同一个窗口形态上被误压掉
+    //   (两者在只看到当前帧时无法区分, 但跃变幅度可以区分)。
+    if (prev < threshold && last >= threshold * (1 - earlyTolerance) && (last - prev) >= sceneDelta) {
+      out.earlySwitch = true;
+    }
+    // 门 1 (转场白闪): 只压**证据薄弱**的白帧 —— 当前帧刚过阈值(落在容忍带内)、窗口内只有它是白的,
+    //   且没发生明确跃变。大跃变的白帧交给门 2 (那是真的场景切换)。
+    if (!out.earlySwitch && out.whiteCount === 1 && (out.whiteCount / w.length) < flashRatio
+      && last >= threshold && last < (threshold + earlyTolerance)) {
+      out.whiteFlash = true;
+    }
+    return out;
+  }
+
+  // 动图闸门 (廉价付费判断)。**保持纯函数**: 多时刻采样的结果由调用方传入,
+  // 本函数不碰 DOM、不采样。
+  const ANIM_EXT_RE = /\.(gif|apng|webp|avif)(\?|#|$)/i;
+
+  function animatedProbe(el, opts) {
+    const o = opts || {};
+    try {
+      if (!el) return { animated: false, reason: 'no-el' };
+      const src = o.src || (typeof getMediaSrc === 'function' ? getMediaSrc(el) : '');
+      if (!src) return { animated: false, reason: 'no-src' };
+      if (/^data:image\/(gif|webp|apng|avif)/i.test(src)) return { animated: true, reason: 'data-uri' };
+      if (ANIM_EXT_RE.test(src)) return { animated: true, reason: 'extension' };
+      const a = o.sampleA;
+      const b = o.sampleB;
+      if (typeof a === 'number' && typeof b === 'number'
+        && Math.abs(a - b) >= (typeof o.deltaThreshold === 'number' ? o.deltaThreshold : 0.15)) {
+        return { animated: true, reason: 'pixel-delta' };
+      }
+      return { animated: false, reason: 'static' };
+    } catch (e) {
+      return { animated: false, reason: 'error' };
+    }
+  }
+
+  // 动图全帧谱三分类 (纯函数)。
+  //   **混合型默认 keep** —— CSS filter / content:url 都无法按时序切换; 要真的逐帧反色得把
+  //   GIF 交给 canvas 逐帧重绘 (成本高、跨域受限)。policy='majority' 时按多数帧近似,
+  //   面板会如实标注"不支持逐帧切换", 不假装能做到。
+  function animatedSpectrum(frames, opts) {
+    const o = opts || {};
+    const threshold = typeof o.threshold === 'number' ? o.threshold : 0.6;
+    const allLight = typeof o.allLightRatio === 'number' ? o.allLightRatio : 0.9;
+    const policy = o.policy === 'majority' ? 'majority' : 'keep';
+    const list = Array.isArray(frames) ? frames : [];
+    const out = { frames: list.length, whiteFrames: 0, ratio: 0, verdict: 'keep', reason: 'animated-mixed' };
+    if (!list.length) { out.reason = 'animated-empty'; return out; }
+    out.whiteFrames = list.filter((x) => x >= threshold).length;
+    out.ratio = out.whiteFrames / list.length;
+    if (out.ratio >= allLight) { out.verdict = 'invert'; out.reason = 'animated-light'; return out; }
+    if (out.ratio <= (1 - allLight)) { out.verdict = 'keep'; out.reason = 'animated-dark'; return out; }
+    out.verdict = (policy === 'majority' && out.ratio >= 0.5) ? 'invert' : 'keep';
+    out.reason = 'animated-mixed';
+    return out;
+  }
+
+  // 分帧采样步长 (纯函数): 帧数超上限时按 stride 抽帧, 而不是只解前 N 帧
+  // (只解前 N 帧会系统性偏向"开头是白底"的 GIF, 但动图的场景切换往往在后面)
+  function animatedStride(frameCount, cap) {
+    const n = Math.max(1, Number(frameCount) || 0);
+    const c = Math.max(1, Number(cap) || 1);
+    return Math.max(1, Math.ceil(n / c));
+  }
+

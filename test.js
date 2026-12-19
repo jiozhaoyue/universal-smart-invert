@@ -5848,5 +5848,21 @@ setTimeout(() => {
   assert.ok(/id="tier-basic"/.test(optHtml) && /id="tier-all"/.test(optHtml) && /id="opt-search"/.test(optHtml),
     '0.7.0: options.html 必须包含基础/全部切换与搜索框');
 
-  console.log('✓ 0.7.0 单测 passed: 真零白占位 / 守卫同步交接 / 三变体 / 通用视觉先验 / 预检硬边界 / LIMITATIONS.md / 分级设置页');
+  // 8) 0.7.1 src/ 模块目录与 compiled userscript 逐字节一致守卫（防止绕过 src/ 手改编译产物）
+  const modIdx = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/modules.json'), 'utf8'));
+  const rebuilt = fs.readFileSync(path.join(ROOT, 'src', modIdx.meta), 'utf8')
+    + modIdx.modules.map((f) => fs.readFileSync(path.join(ROOT, 'src', modIdx.coreDir, f), 'utf8')).join('');
+  assert.strictEqual(rebuilt, src, '0.7.1: universal-smart-invert.user.js 必须与 src/ 编译源逐字节一致（请改 src/ 后跑 npm run build）');
+
+  // 9) 0.7.1 genericMediaPrior 必须已真正接入 ImageInvertEngine.decideImage 主链
+  const decideIdx = src.indexOf('async decideImage(');
+  const decideSlice = src.slice(decideIdx, decideIdx + 4500);
+  assert.ok(decideSlice.indexOf('genericMediaPrior(') > -1, '0.7.1: genericMediaPrior 必须在 decideImage 决策链中真实调用');
+
+  // 10) 0.7.1 manifest.description 完整不超 132 字符且不截断
+  const extMan = JSON.parse(fs.readFileSync(path.join(ROOT, 'extension/manifest.json'), 'utf8'));
+  assert.ok(extMan.description.length <= 132 && extMan.description.endsWith('。'),
+    '0.7.1: manifest.description 须完整以句号结尾且 <=132 字符, 实测 ' + extMan.description);
+
+  console.log('✓ 0.7.1 单测 passed: 真零白占位 / 守卫同步交接 / 三变体 / 通用视觉先验主链 / 预检硬边界 / LIMITATIONS.md / src 同构一致性 / manifest 无截断');
 })();

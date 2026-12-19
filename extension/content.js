@@ -3,7 +3,7 @@
  * universal-smart-invert — browser extension content script
  * GENERATED FILE — DO NOT EDIT.
  * Built by scripts/build-extension.js from universal-smart-invert.user.js
- * Source version: 0.7.0
+ * Source version: 0.7.1
  *
  * Prelude contract (see scripts/build-extension.js header):
  *   - EXT_MODE (wrapper scope)   → core claims coexistence kind 'ext'
@@ -119,7 +119,7 @@
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  const SCRIPT_VERSION = '0.7.0';
+  const SCRIPT_VERSION = '0.7.1';
   // 构建变体门: full(合体版) | image(纯图片专精) | video(纯视频专精)。
   // scripts/build-variants.js 在派生构建时替换本常量；主真源始终为 'full'。
   const SVI_BUILD_VARIANT = /* SVI_VARIANT_START */'full'/* SVI_VARIANT_END */;
@@ -5597,6 +5597,49 @@
         border-color: var(--svi-fg);
         color: var(--svi-text-strong);
       }
+
+      /* 0.7.1 全局页签顶栏: 基础 / 全部 分层切换 + 实时搜索 (纯 token) */
+      .svi4-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--svi-gap-sm);
+        margin-bottom: var(--svi-gap-sm);
+        padding: 6px 8px;
+        background: var(--svi-bg);
+        border: var(--svi-border-w) solid var(--svi-border);
+      }
+      .svi4-tier-group {
+        display: inline-flex;
+        border: var(--svi-border-w) solid var(--svi-border);
+        flex: none;
+      }
+      .svi4-tier-btn {
+        padding: 4px 10px;
+        font-size: var(--svi-fs-sm);
+        color: var(--svi-text-dim);
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+      }
+      .svi4-tier-btn:hover { color: var(--svi-text-strong); background: var(--svi-ctl-hover); }
+      .svi4-tier-btn.active {
+        color: var(--svi-fg);
+        background: rgba(var(--svi-fg-rgb), 0.14);
+        font-weight: 600;
+      }
+      .svi4-search {
+        flex: 1;
+        min-width: 120px;
+        padding: 4px 8px;
+        font-size: var(--svi-fs-sm);
+        color: var(--svi-text-strong);
+        background: var(--svi-bg-deep);
+        border: var(--svi-border-w) solid var(--svi-border);
+        outline: none;
+      }
+      .svi4-search:focus { border-color: var(--svi-fg); }
+      .svi4-search::placeholder { color: var(--svi-input-ph); }
       .svi4-cards {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -5853,11 +5896,17 @@
     applyFilterToCurrent() {
       if (!this.currentVideo) return;
       // v3.0: GPU 覆盖层接管时抑制 CSS 滤镜 (由 VideoFxEngine 渲染, 防止双重处理)
+      // 0.7.1 真·同帧零延迟直通: 开启 videoSameFrameSync 且处于自动模式时，即使 invertActive=false
+      //       也保持 WebGL Canvas 持续接管并由 renderFrame 当帧直通原色 (u_mode=-1)，消除切换首帧延迟
       const vfx = (window.__svi && window.__svi.engines) ? window.__svi.engines.videoFx : null;
+      const keepSameFrame = !!(state.videoSameFrameSync !== false && state.autoDetect && !runtime.userRejectedScene);
       if (vfx && vfx.available && state.videoFxMode !== 'off') {
-        if (runtime.invertActive) {
+        if (runtime.invertActive || keepSameFrame) {
           vfx.sync(this.currentVideo, true);
-          if (vfx.handles(this.currentVideo)) return; // 覆盖层已创建/激活 → CSS 滤镜保持关闭
+          if (vfx.handles(this.currentVideo)) {
+            this.currentVideo.style.removeProperty('filter');
+            return; // 覆盖层已持续接管 → CSS 滤镜保持关闭
+          }
         } else if (vfx.handles(this.currentVideo)) {
           vfx.sync(this.currentVideo, false); // 隐藏覆盖层; CSS 滤镜同样保持移除 (v2.0 未反色语义)
           return;
@@ -6299,6 +6348,12 @@
       this.applyTimeline(video, runtime.userRejectedScene);
       if (!state.autoDetect || profile.disableVideoAuto || (this.detector && this.detector.isCorsRestricted)) return;
       if (!this.detector) return;
+      if (this.detector && !this.detector.isCorsRestricted) {
+        // 0.7.1: 视频就绪且开启同帧直通时，确保 WebGL 覆盖层持续在线
+        if (state.videoFxMode !== 'off' && state.videoSameFrameSync !== false && !runtime.userRejectedScene) {
+          this.probe && this.probe.applyFilterToCurrent();
+        }
+      }
       const result = this.detectSequenced(video); // v5.4: 帧序列判定
       if (!result) return;
       this.applySceneResult(result, true);
@@ -9327,6 +9382,16 @@
       if (verdict.skip) {
         this.applyDecision(img, src, this.recordDecision(src, 'skip', verdict.reason));
         return;
+      }
+
+      // 5.5 0.7.1 通用视觉与语义先验 (零名单: 圆形头像保护 / 标准文档容器内图表与大 SVG 提权)
+      const gPrior = genericMediaPrior(img);
+      if (gPrior.hint === 'protect' && gPrior.reason === 'round-avatar') {
+        this.applyDecision(img, src, this.recordDecision(src, 'skip', 'generic-prior'));
+        return;
+      }
+      if (gPrior.hint === 'diagram' && !info.contentContext) {
+        info.contentContext = true;
       }
 
       // 6. 图片策略门 (R4: balanced 默认 —— 正文/大图反色, 封面网格与页面骨架跳过)
@@ -14069,18 +14134,63 @@
       sitePanel.appendChild(this.buildMediaSection());
 
       // 全局页签: 外观 / 图片 / 区域反色 / 视频 / 元素动作 / 可读性 / 动态主题 / 站点名单 / 定时 / 颜色保护 / 数据与备份 / 技巧
-      globalPanel.appendChild(this.buildAppearanceSection());
-      globalPanel.appendChild(this.buildImageSection());
-      globalPanel.appendChild(this.buildRegionSection()); // v6.6: 区域反色 (自动部分反色内核 v6-1/2/3)
-      globalPanel.appendChild(this.buildVideoSection());
-      globalPanel.appendChild(this.buildActionsSection()); // v5.0: 元素动作
-      globalPanel.appendChild(this.buildReadabilitySection());
-      globalPanel.appendChild(this.buildDynamicThemeSection());
-      globalPanel.appendChild(this.buildSiteListsSection());
-      globalPanel.appendChild(this.buildSchedulerSection());
-      globalPanel.appendChild(this.buildShieldSection());
-      globalPanel.appendChild(this.buildDataSection());
-      globalPanel.appendChild(this.buildTipsBlock());
+      // 0.7.1 内嵌面板也同步支持「基础 / 全部」分层切换与实时搜索（默认全部可见，兼容旧操作习惯与探针）
+      const panelToolbar = document.createElement('div');
+      panelToolbar.className = 'svi4-toolbar';
+      const tierGroup = document.createElement('div');
+      tierGroup.className = 'svi4-tier-group';
+      const tierBasic = document.createElement('button');
+      tierBasic.type = 'button';
+      tierBasic.className = 'svi4-tier-btn';
+      tierBasic.textContent = '基础';
+      const tierAll = document.createElement('button');
+      tierAll.type = 'button';
+      tierAll.className = 'svi4-tier-btn active';
+      tierAll.textContent = '全部';
+      tierGroup.append(tierBasic, tierAll);
+
+      const panelSearch = document.createElement('input');
+      panelSearch.type = 'search';
+      panelSearch.className = 'svi4-search';
+      panelSearch.placeholder = '搜索设置区块或关键词';
+      panelSearch.setAttribute('aria-label', '搜索设置');
+      panelToolbar.append(tierGroup, panelSearch);
+      globalPanel.appendChild(panelToolbar);
+
+      const globalSections = [
+        [this.buildAppearanceSection(), 'basic'],
+        [this.buildImageSection(), 'basic'],
+        [this.buildRegionSection(), 'advanced'], // v6.6: 区域反色 (自动部分反色内核 v6-1/2/3)
+        [this.buildVideoSection(), 'basic'],
+        [this.buildActionsSection(), 'advanced'], // v5.0: 元素动作
+        [this.buildReadabilitySection(), 'advanced'],
+        [this.buildDynamicThemeSection(), 'basic'],
+        [this.buildSiteListsSection(), 'basic'],
+        [this.buildSchedulerSection(), 'advanced'],
+        [this.buildShieldSection(), 'advanced'],
+        [this.buildDataSection(), 'advanced'],
+        [this.buildTipsBlock(), 'basic'],
+      ];
+      for (const [secEl, tier] of globalSections) {
+        if (secEl && secEl.dataset) secEl.dataset.sviPanelTier = tier;
+        globalPanel.appendChild(secEl);
+      }
+
+      let panelTier = 'all';
+      const applyPanelFilter = () => {
+        const q = String(panelSearch.value || '').trim().toLowerCase();
+        tierBasic.classList.toggle('active', panelTier === 'basic');
+        tierAll.classList.toggle('active', panelTier === 'all');
+        for (const [secEl, tier] of globalSections) {
+          if (!secEl) continue;
+          const tierOk = !!q || panelTier === 'all' || tier === 'basic';
+          const textOk = !q || String(secEl.textContent || '').toLowerCase().indexOf(q) !== -1;
+          secEl.style.display = (tierOk && textOk) ? '' : 'none';
+        }
+      };
+      tierBasic.addEventListener('click', () => { panelTier = 'basic'; applyPanelFilter(); });
+      tierAll.addEventListener('click', () => { panelTier = 'all'; applyPanelFilter(); });
+      panelSearch.addEventListener('input', applyPanelFilter);
 
       body.append(tabsBar, sitePanel, globalPanel);
       this.sitePanelEl = sitePanel;

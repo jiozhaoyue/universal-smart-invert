@@ -1,7 +1,7 @@
 # 全网通用智能视频与图片反色 (Universal Smart Invert)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.7.0-blue.svg?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-0.7.1-blue.svg?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-green.svg?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/Tampermonkey-Supported-orange.svg?style=flat-square" alt="Tampermonkey">
   <img src="https://img.shields.io/badge/Extension-MV3%20Chrome%20%7C%20Edge%20%7C%20Firefox-teal.svg?style=flat-square" alt="Extension">
@@ -18,17 +18,18 @@
 
 ---
 
-## 一、三大构建变体（同一真源，按需选用）
+## 一、同构架构与三大构建变体（`src/` → `esbuild`）
 
-从**同一份源码** `universal-smart-invert.user.js` 通过 `node scripts/build-variants.js` 一键构建三种形态：
+项目采用**唯一源码 `src/`（25 个职责模块 + `src/userscript.meta.txt`）→ `esbuild` 同构编译**架构（`npm run build` / `scripts/build.mjs`），**油猴脚本与 MV3 扩展/CRX 均为最终编译产物**，一套代码产出全部目标与变体：
 
-| 变体 | 产物位置 | 适用场景 |
+| 变体 | 编译产物 | 适用场景 |
 | :--- | :--- | :--- |
 | **合体版（默认 `full`）** | `universal-smart-invert.user.js` · `extension/` | 同时需要视频 + 图片智能反色与抢先防白闪兜底 |
 | **纯图片专精（`image`）** | `dist/variants/universal-smart-invert.image.user.js` · `dist/variants/image/` | 只处理白底图表/SVG/背景图/区域反色，**零视频轮询/rVFC 开销** |
 | **纯视频专精（`video`）** | `dist/variants/universal-smart-invert.video.user.js` · `dist/variants/video/` | 只处理视频白底检测/同帧判定/快切冷却/时间线，**零全页图片扫描开销** |
 
-> 变体通过构建常量 `SVI_BUILD_VARIANT` 控制，不会分叉两套仓库；扩展管理页默认合体版保持固定 ID `laldjilafbegbdkjoaamjpcljjmanohe`。
+> 变体通过构建常量 `SVI_BUILD_VARIANT` 控制，不会分叉两套仓库；扩展管理页默认合体版保持固定 ID `laldjilafbegbdkjoaamjpcljjmanohe`。运行 `npm run test:variants` 可自动化验证各变体运行期引擎隔离。
+> 仅修改 `src/` 目录，改动后执行 `npm run build` 同步所有编译产物（`test.js` 强校验 `src/` 与产物逐字节一致）。
 
 ---
 
@@ -120,7 +121,7 @@ node scripts/build-variants.js && node scripts/pack.js
 ## 七、常见问题（FAQ）
 
 **Q：扩展版本号怎么核对？**
-A：扩展 `manifest.json` 的 `version` 与用户脚本头部的 `@version` 一致（当前 **0.7.0**），每次发布由构建脚本与单测强制同步校验。
+A：扩展 `manifest.json` 的 `version` 与用户脚本头部的 `@version` 一致（当前 **0.7.1**），每次发布由构建脚本与单测强制同步校验。
 
 **Q：悬停图片会变回原图吗？**
 A：默认**关闭**悬停显示原图（`hoverRestore: false`），避免鼠标划过时频繁闪烁；如需临时查看原图，可在弹窗或「基础设置」中开启。

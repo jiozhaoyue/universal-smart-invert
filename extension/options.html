@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>智能反色 · 设置</title>
   <style>
     /* 构建时由 scripts/build-extension.js 从用户脚本的 v6.4-TOKENS-START/END 块逐字注入。
@@ -1608,6 +1609,49 @@
         border-color: var(--svi-fg);
         color: var(--svi-text-strong);
       }
+
+      /* 0.7.1 全局页签顶栏: 基础 / 全部 分层切换 + 实时搜索 (纯 token) */
+      .svi4-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--svi-gap-sm);
+        margin-bottom: var(--svi-gap-sm);
+        padding: 6px 8px;
+        background: var(--svi-bg);
+        border: var(--svi-border-w) solid var(--svi-border);
+      }
+      .svi4-tier-group {
+        display: inline-flex;
+        border: var(--svi-border-w) solid var(--svi-border);
+        flex: none;
+      }
+      .svi4-tier-btn {
+        padding: 4px 10px;
+        font-size: var(--svi-fs-sm);
+        color: var(--svi-text-dim);
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+      }
+      .svi4-tier-btn:hover { color: var(--svi-text-strong); background: var(--svi-ctl-hover); }
+      .svi4-tier-btn.active {
+        color: var(--svi-fg);
+        background: rgba(var(--svi-fg-rgb), 0.14);
+        font-weight: 600;
+      }
+      .svi4-search {
+        flex: 1;
+        min-width: 120px;
+        padding: 4px 8px;
+        font-size: var(--svi-fs-sm);
+        color: var(--svi-text-strong);
+        background: var(--svi-bg-deep);
+        border: var(--svi-border-w) solid var(--svi-border);
+        outline: none;
+      }
+      .svi4-search:focus { border-color: var(--svi-fg); }
+      .svi4-search::placeholder { color: var(--svi-input-ph); }
       .svi4-cards {
         display: grid;
         grid-template-columns: repeat(3, 1fr);

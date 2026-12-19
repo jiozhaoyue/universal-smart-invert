@@ -1,7 +1,7 @@
 # Universal Smart Invert
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.7.0-blue.svg?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-0.7.1-blue.svg?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-green.svg?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/Tampermonkey-Supported-orange.svg?style=flat-square" alt="Tampermonkey">
   <img src="https://img.shields.io/badge/Extension-MV3%20Chrome%20%7C%20Edge%20%7C%20Firefox-teal.svg?style=flat-square" alt="Extension">
@@ -17,15 +17,17 @@ An independent, **media-first smart inversion tool** for HTML5 videos, bright di
 
 ---
 
-## Build Variants (Single Source, Three Artifacts)
+## Isomorphic Architecture & Build Variants (`src/` → `esbuild`)
 
-From one canonical source (`universal-smart-invert.user.js`), `node scripts/build-variants.js` emits:
+From **one canonical `src/` tree (25 modular source files + `src/userscript.meta.txt`)**, **`esbuild`** (`npm run build` / `scripts/build.mjs`) compiles both the **Userscript** and the **MV3 Browser Extension / CRX** across 3 variants:
 
 | Variant | Artifacts | Use Case |
 | :--- | :--- | :--- |
 | **Full (default `full`)** | `universal-smart-invert.user.js` · `extension/` | Video + Image smart inversion + flash-guard fallback |
 | **Image-only (`image`)** | `dist/variants/universal-smart-invert.image.user.js` · `dist/variants/image/` | Diagrams/SVGs/background images with zero video polling/rVFC overhead |
 | **Video-only (`video`)** | `dist/variants/universal-smart-invert.video.user.js` · `dist/variants/video/` | Smart video invert, same-frame sync, cooldown, timeline with zero full-page image scanning |
+
+> Always edit `src/` and run `npm run build` (enforced byte-for-byte by `test.js`). Verify runtime engine isolation with `npm run test:variants`.
 
 ---
 

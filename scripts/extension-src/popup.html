@@ -32,6 +32,11 @@
       box-shadow: 0 0 8px rgba(var(--svi-fg-rgb), 0.55);
     }
     header h1 { font-size: 14px; font-weight: 600; }
+    header .variant {
+      font-size: 10px; color: var(--svi-fg);
+      border: var(--svi-border-w) solid var(--svi-fg);
+      padding: 1px 5px;
+    }
     header .ver {
       margin-left: auto; font-size: 10px; color: var(--svi-text-dim);
       border: var(--svi-border-w) solid var(--svi-border); border-radius: 0; padding: 1px 7px;
@@ -138,6 +143,7 @@
   <header>
     <span class="logo"></span>
     <h1>智能反色</h1>
+    <span class="variant" id="variant-badge" hidden>—</span>
     <span class="ver" id="ver">—</span>
   </header>
 
@@ -193,7 +199,9 @@
       <button id="reset-site" class="danger">清除本站覆盖（回到继承）</button>
     </footer>
     <div class="kv"><span class="k">扩展版本</span><span class="v" id="ver-more">—</span></div>
-    <div class="kv"><span class="k">完整设置项</span><span class="v">在设置面板 / 设置页</span></div>
+    <div class="kv"><span class="k">构建变体</span><span class="v" id="variant-more">—</span></div>
+    <div class="kv"><span class="k">完整设置项</span><span class="v">基础 / 全部（含搜索）</span></div>
+    <div class="kv"><span class="k">能力边界</span><span class="v">见仓库 LIMITATIONS.md</span></div>
   </section>
 
   <script src="popup.js"></script>

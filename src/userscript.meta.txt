@@ -1,0 +1,36 @@
+// ==UserScript==
+// @name         全网通用智能视频与图片反色 (Universal Smart Video & Image Invert)
+// @name:zh-CN   全网通用智能视频与图片反色
+// @name:en      Universal Smart Video & Image Invert
+// @name:ext     全网通用智能视频与图片反色 (Universal Smart Invert)
+// @namespace    https://github.com/jiozhaoyue/universal-smart-invert
+// @version      0.7.1
+// @description  全网通用智能视频与图片反色 (0.7.1, AGPL-3.0)。独立媒体反色专精，兼容外部暗色插件，含抢先防白闪、三变体、同帧判定与分级设置。
+// @description:zh-CN 全网通用智能视频与图片反色 (0.7.1, AGPL-3.0)。独立媒体反色专精，兼容外部暗色插件，含抢先防白闪、三变体、同帧判定与分级设置。
+// @description:en Universal smart video & image invert (0.7.1, AGPL-3.0). Media-first inversion with flash guard, 3 variants, same-frame sync & tiered UI.
+// @author       jiozhaoyue
+// @license      AGPL-3.0-or-later
+// @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2246%22 fill=%22%23141e24%22 stroke=%22%2353a1b3%22 stroke-width=%228%22/><path d=%22M50 4 A46 46 0 0 1 50 96 Z%22 fill=%22%2353a1b3%22/></svg>
+// @homepageURL  https://github.com/jiozhaoyue/universal-smart-invert
+// @supportURL   https://github.com/jiozhaoyue/universal-smart-invert/issues
+// @updateURL    https://raw.githubusercontent.com/jiozhaoyue/universal-smart-invert/main/universal-smart-invert.user.js
+// @downloadURL  https://raw.githubusercontent.com/jiozhaoyue/universal-smart-invert/main/universal-smart-invert.user.js
+// @match        *://*/*
+// @match        file:///*
+// @grant        GM_xmlhttpRequest
+// @grant        GM_addStyle
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM.xmlHttpRequest
+// @connect      *
+// @connect 注释: 唯一保留的联网能力 = (1) 数据与备份面板的规则包链接导入 (仅手动用户动作);
+//               (2) 跨域图片像素采样失败时的 blob 回退 (gmFetchBlob, 仅取图片自身数据)。
+//               启动/扫描/统计等路径零自动联网 (v4.6 R5: 运行时零自动遥测)。
+// @run-at       document-start
+// @compatible   chrome
+// @compatible   edge
+// @compatible   firefox
+// @compatible   opera
+// @compatible   safari
+// ==/UserScript==

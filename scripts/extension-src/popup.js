@@ -51,6 +51,9 @@ async function loadSnapshot() {
 
   // 反色页签
   $('ver').textContent = 'v' + (snap.version || '');
+  const variantLabel = { full: '合体', image: '图片', video: '视频' }[snap.variant || 'full'] || (snap.variant || 'full');
+  const vb = $('variant-badge');
+  if (vb) { vb.textContent = variantLabel; vb.hidden = false; }
   $('power').checked = snap.siteActive !== false;
   // v0.6.15 (D5): 回退值引构建期注入的 SVI_DEFAULTS —— 此前这里内联第三份默认值字面量。
   $('policy').value = snap.imagePolicy || SVI_DEFAULTS.imagePolicy;
@@ -80,6 +83,8 @@ async function loadSnapshot() {
 
   // 更多页签
   $('ver-more').textContent = 'v' + (snap.version || '');
+  const vm = $('variant-more');
+  if (vm) vm.textContent = variantLabel + '版 (' + (snap.variant || 'full') + ')';
 }
 
 $('power').addEventListener('change', async (e) => {
