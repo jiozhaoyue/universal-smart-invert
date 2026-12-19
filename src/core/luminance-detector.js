@@ -1,7 +1,10 @@
+import { state } from './state-prefs.js';
+import { getSiteProfile } from './site-rules.js';
+
   // ==========================================
   // 9. 离屏极速采样检测器 (LuminanceDetector - < 5ms 无感优化)
   // ==========================================
-  class LuminanceDetector {
+  export class LuminanceDetector {
     constructor() {
       this.canvas = document.createElement('canvas');
       this.canvas.width = 16;

@@ -1001,10 +1001,10 @@ function startServer() {
     //           ③ 内容脚本重载后读到该值；④ 反向：内容脚本改 → options 重载后也读到（双向同步）
     console.log('[Ext] Scenario 7: 扩展设置页 (options) 端到端 ...');
     const schemaSrc = fs.readFileSync(path.join(ROOT, 'universal-smart-invert.user.js'), 'utf8');
-    const schemaBlock = /\/\* v6\.4-SETTINGS-SCHEMA-START \*\/([\s\S]*?)\/\* v6\.4-SETTINGS-SCHEMA-END \*\//.exec(schemaSrc);
+    const schemaBlock = /\/\*!? v6\.4-SETTINGS-SCHEMA-START \*\/([\s\S]*?)\/\*!? v6\.4-SETTINGS-SCHEMA-END \*\//.exec(schemaSrc);
     assert.ok(schemaBlock, 'options 场景: 必须能从用户脚本抽出设置清单真源');
     const SCHEMA = new Function(schemaBlock[1] + '\nreturn SVI_SETTINGS_SCHEMA;')();
-    const DEF = new Function('return (' + /const DEFAULT_PREFS = (\{[\s\S]*?\n  \});/.exec(schemaSrc)[1] + ')')();
+    const DEF = new Function('return (' + /(?:const|var) DEFAULT_PREFS = (\{[\s\S]*?\n  \});/.exec(schemaSrc)[1] + ')')();
     const wantKeys = SCHEMA.reduce((a, g) => a.concat(g.items.map((it) => it.key)), []);
     const kindCount = (k) => SCHEMA.reduce((n, g) => n + g.items.filter((it) => it.kind === k).length, 0);
 

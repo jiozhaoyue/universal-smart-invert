@@ -1,9 +1,16 @@
+import { CHROME_CONTEXT_SELECTOR, CONTENT_CONTEXT_SELECTOR, IMG_COLOR_PRESETS, META_ICON_RE, closestContextHit, hexToRgb, runtime } from './config-constants.js';
+import { state } from './state-prefs.js';
+import { getMediaSrc, mediaClientSize, parseShieldColors, profileKey } from './utils-actions.js';
+import { getSiteProfile } from './site-rules.js';
+import { selectorStem } from './fx-math.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 12. 图片像素分析与解码链 (star-history/camo 跨域修复核心)
   // ==========================================
   // v4.5: GM 文本拉取 (规则包订阅/分发通道) —— 用户脚本走 GM_xmlhttpRequest 绕开页面 CSP,
   // 插件形态经预置 fetch shim (text 响应), 失败时调用方降级提示。
-  function gmFetchText(url) {
+  export function gmFetchText(url) {
     return new Promise((resolve, reject) => {
       const gmXhr = (typeof GM_xmlhttpRequest === 'function')
         ? GM_xmlhttpRequest
@@ -30,7 +37,7 @@
     });
   }
 
-  function gmFetchBlob(url) {
+  export function gmFetchBlob(url) {
     return new Promise((resolve, reject) => {
       const gmXhr = (typeof GM_xmlhttpRequest === 'function')
         ? GM_xmlhttpRequest
@@ -82,7 +89,7 @@
   //   共用本谓词: 各写一份必然漂移 (.trellis/spec/frontend/quality-guidelines.md v5.4 §2
   //   「两条采样路径必须共用同一判定函数」)。
   //   ctx 预先把色卡 / 容差 / 屏蔽色算好 —— 这些在逐像素循环里重算是纯浪费。
-  function buildLightTestCtx(s) {
+  export function buildLightTestCtx(s) {
     const p = s || state;
     const activePresets = [];
     if (p.imgPresets) {
@@ -104,7 +111,7 @@
   //   1 = 浅色。
   //   -1 与 0 的区别是有意的: 透明像素**不**计入 opaqueCount, 被屏蔽的**计入** ——
   //   这是 evaluateImagePixelStats 的既有语义, 抽取时必须逐字保留 (分母不同会改结论)。
-  function classifyLightPixel(r, g, b, a, ctx) {
+  export function classifyLightPixel(r, g, b, a, ctx) {
     if (a < 64) return -1; // 忽略透明像素
 
     // 原色屏蔽: 命中屏蔽列表的像素永不参与浅色判定 (但仍计入不透明)
@@ -136,7 +143,7 @@
     return 0;
   }
 
-  function evaluateImagePixelStats(data, s = state) {
+  export function evaluateImagePixelStats(data, s = state) {
     const areaThreshold = (s.imgAreaThreshold || 48) / 100;
     const ctx = buildLightTestCtx(s);
 
@@ -157,7 +164,7 @@
   }
 
   // 兼容导出契约 (window.__svi.evaluateImagePixels): 只返回布尔判定
-  function evaluateImagePixels(data, s = state) {
+  export function evaluateImagePixels(data, s = state) {
     return evaluateImagePixelStats(data, s).isLight;
   }
 
@@ -240,7 +247,7 @@
   // 统一解码链: 本地采样 → 跨域污染或空白采样 (SVG/alpha 嫌疑) → blob 回退 (GM/fetch → 嵌套解码)
   // v6.0: 第 4 参 wantGrid —— 区域分割启用时以 regionGridN 采样, 并在返回值上附带逐格判定网格。
   //   缺省 false 时采样尺寸与分母**完全不变** (本地 8 / blob 16), 与 v5.0.0 行为逐字节一致。
-  async function analyzeSrc(src, drawable, prefsState = state, wantGrid = false) {
+  export async function analyzeSrc(src, drawable, prefsState = state, wantGrid = false) {
     // 网格模式下的采样尺寸 (state.regionGridN 已由 loadState 钳制到 8~32)
     const gridN = wantGrid ? Math.max(8, Math.min(32, Math.round(state.regionGridN || 16))) : 0;
     const localSize = gridN || 8;
@@ -297,7 +304,7 @@
 
   // 特效解码: 以图片自然分辨率解码到离屏 canvas (上限 maxDim 4096; 超限缩放), 供逐像素变换
   // 跨域污染时回退 GM blob 全尺寸解码链; 失败返回 null (调用方回退 CSS 全滤镜)
-  async function decodeToCanvas(drawable, src, maxDim) {
+  export async function decodeToCanvas(drawable, src, maxDim) {
     const cap = maxDim || 4096;
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -353,7 +360,7 @@
   }
 
   // 智能小元素屏蔽判定 (p0, 纯函数, 输入为普通对象便于单测)
-  function classifySmallElement(info) {
+  export function classifySmallElement(info) {
     const w = info.w | 0;
     const h = info.h | 0;
     const maxDim = Math.max(w, h);
@@ -384,7 +391,7 @@
   }
 
   // 从真实媒体元素构建 classifySmallElement 的输入 (img / SVG image / input[type=image])
-  function buildClassifyInfo(img, srcCountMap) {
+  export function buildClassifyInfo(img, srcCountMap) {
     const src = getMediaSrc(img);
     let meta = '';
     try {
@@ -439,7 +446,7 @@
   // 用 <img> 渲染会被判"封面→跳过", 用 background-image 渲染却按像素亮暗直接反色 ——
   // 两条路径各写一份策略必然漂移, 那就是"B站收藏夹/播放列表封面被整张反色"的根因
   // (卡片封面、网格缩略图、页面骨架装饰在中文站点普遍用 background-image 渲染)。
-  function passesCoverGuard(info) {
+  export function passesCoverGuard(info) {
     if (!info) return true;
     if (info.contentContext) return true;            // 正文上下文放行 (与 passesImagePolicy 同序)
     if ((info.gridSiblings | 0) >= 4) return false;  // 网格重复贴图
@@ -452,7 +459,7 @@
   // - aggressive  : v3.0 行为 (仅 classifySmallElement 尺寸门, 策略恒通过)
   // - conservative: 正文上下文 OR maxDim ≥ 200
   // - balanced    : 正文上下文 OR (maxDim ≥ 96 且 通过封面/骨架豁免)
-  function passesImagePolicy(info) {
+  export function passesImagePolicy(info) {
     const policy = (info && info.policy) || 'balanced';
     if (policy === 'aggressive') return true;
     if (info.contentContext) return true;
@@ -466,7 +473,7 @@
   // —— 0.7.0 通用视觉与语义先验 (零名单、零网站类名依赖，导出 window.__svi 供单测) ——
   // 替代「手写网站/选择器决策树」：仅凭几何比例、圆角、HTML 标准语义容器与媒体类型给出软先验。
   // 返回 { hint: 'protect' | 'diagram' | 'neutral', score: number, reason: string }
-  function genericMediaPrior(el) {
+  export function genericMediaPrior(el) {
     if (!el || el.nodeType !== 1) return { hint: 'neutral', score: 0, reason: 'no-el' };
     try {
       const tag = String(el.tagName || '').toLowerCase();
@@ -509,7 +516,7 @@
 
   // 网格分组计数 (纯函数, 导出单测): 同父容器内同标签且尺寸 ±8px 的元素分组计数 (含自身);
   // siblings: [{ w, h, tag }] —— ownTag 与 w/h 由 DOM 包装层 (detectGridSiblings) 提供
-  function countGridGroup(ownW, ownH, ownTag, siblings) {
+  export function countGridGroup(ownW, ownH, ownTag, siblings) {
     if (!ownW || !ownH) return 0;
     let count = 1;
     const list = Array.isArray(siblings) ? siblings : [];
@@ -581,7 +588,7 @@
   // 刻意只喂 passesCoverGuard 真正读的字段, **不**复用 classifySmallElement 的全部门 ——
   // tiny / below-min / repeated-small 会改变背景图既有行为 (评论缩略图刻意要反), 属另一件事。
   // meta 并入背景 URL 的路径段: 头像目录 (/face/、/avatar/) 是比 class 更可靠的特征。
-  function buildBgGuardInfo(el, url) {
+  export function buildBgGuardInfo(el, url) {
     let content = false;
     let chrome = false;
     let grid = 0;
@@ -609,7 +616,7 @@
   }
 
   // 跳过原因中文映射 (当前页媒体面板展示用)
-  const SKIP_REASON_ZH = {
+  export const SKIP_REASON_ZH = {
     'meta-icon': '头像/图标',
     'repeated-small': '重复小图',
     'chrome-small': '页面骨架小图',
@@ -622,7 +629,7 @@
   };
 
   // 合并站点级原色屏蔽后的求值偏好快照
-  function getEvalPrefs() {
+  export function getEvalPrefs() {
     const profile = getSiteProfile();
     let out = state;
     if (profile.shieldColors && profile.shieldColors.length) {
@@ -653,7 +660,7 @@
   // ==========================================
 
   // 契约版本 —— 消费方必须校验; 版本不符视为不可用 (降级为整图判定)
-  const REGION_MASK_VERSION = 1;
+  export const REGION_MASK_VERSION = 1;
 
   // 面积门的默认值 —— 同时是**双门阈值的来源**: 抠掉的量连「最小特征块」都不到时,
   //   既不值得进分割, 也不值得挂掩码层。故 双门上界 = 1 - 本值, 双门下界 = 本值。
@@ -662,7 +669,7 @@
   // 区域分割参数默认值 —— **单一真源** (v6-3 的「一键回滚到默认参数」即回滚到本对象)
   //   注意: 这些默认值必须与 DEFAULT_PREFS.region* 及 loadState 的钳制默认一致;
   //   loadState 侧刻意内联字面量以避开 TDZ, 故三处的一致性由 test.js 断言把关。
-  const REGION_DEFAULTS = {
+  export const REGION_DEFAULTS = {
     gridN: 16,            // 降采样网格 N×N (8 ~ 32)
     minAreaRatio: REGION_MIN_AREA_RATIO, // 最小连通域面积门 (D3「保守大块」: 占全图比例)
     kRects: 3,            // 矢量快路径的矩形数上限 K
@@ -694,7 +701,7 @@
   const REGION_SOURCES = { region: 1, whole: 1, none: 1, degraded: 1 };
 
   // data (逐格 0/1) 的 1 占比 —— coverage 的**唯一**算法, 保证不变量 I6
-  function regionCoverage(data) {
+  export function regionCoverage(data) {
     if (!data || !data.length) return 0;
     let n = 0;
     for (let i = 0; i < data.length; i++) { if (data[i]) n++; }
@@ -711,7 +718,7 @@
   //   共用谓词本体才是规范 v5.4 §2 说的「同源」。
   //
   //   返回 { cells, opaque } —— opaque 是**不透明**格数, 与整图口径一致地当分母。
-  function regionCellGrid(data, size, prefsState) {
+  export function regionCellGrid(data, size, prefsState) {
     const ctx = buildLightTestCtx(prefsState || state);
     const cells = new Uint8Array(size * size);
     let opaque = 0;
@@ -727,7 +734,7 @@
 
   // 网格的整图浅色占比 —— 与 evaluateImagePixelStats 的 lightRatio **同口径**
   //   (分母是**不透明**格数, 不是总格数; 用总格数会让含透明区的图系统性偏低)。
-  function regionGridRatio(cells, opaque) {
+  export function regionGridRatio(cells, opaque) {
     if (!opaque || !cells || !cells.length) return 0;
     let light = 0;
     for (let i = 0; i < cells.length; i++) { if (cells[i]) light++; }
@@ -738,7 +745,7 @@
   //   网格只有 8×8 ~ 32×32 量级 (≤1024 格), 直接在小 Uint8Array 上做, 成本可忽略。
   //   邻接度必须与 regionComponents 保持一致 (都用 8 邻域) —— 否则"先开后连"的语义会拧:
   //   开运算按 8 邻域拆掉的东西, 可能按 4 邻域本来就断开, 面积门就会算错。
-  function regionDilate(cells, gw, gh) {
+  export function regionDilate(cells, gw, gh) {
     const out = new Uint8Array(cells.length);
     for (let y = 0; y < gh; y++) {
       for (let x = 0; x < gw; x++) {
@@ -763,7 +770,7 @@
   //   后果是**图片最外一圈永远不被反色** (白底幻灯片会出现一圈白框)。实测抓到, 见
   //   test.js 的形态学断言。掩码语义上图片边缘不是"背景", 边缘格就是边界, 复制是正确的
   //   有限域约定 (等同 scipy.ndimage 的 mode='nearest')。
-  function regionErode(cells, gw, gh) {
+  export function regionErode(cells, gw, gh) {
     const out = new Uint8Array(cells.length);
     for (let y = 0; y < gh; y++) {
       for (let x = 0; x < gw; x++) {
@@ -781,12 +788,12 @@
     return out;
   }
 
-  function regionClose(cells, gw, gh) { return regionErode(regionDilate(cells, gw, gh), gw, gh); }
-  function regionOpen(cells, gw, gh) { return regionDilate(regionErode(cells, gw, gh), gw, gh); }
+  export function regionClose(cells, gw, gh) { return regionErode(regionDilate(cells, gw, gh), gw, gh); }
+  export function regionOpen(cells, gw, gh) { return regionDilate(regionErode(cells, gw, gh), gw, gh); }
 
   // 连通域标记 (8 邻域)。返回 [{ idx: number[], area: number }], 只含值等于 target 的连通域。
   //   用显式队列的迭代 BFS —— 网格上限 1024 格, 递归会爆栈。
-  function regionComponents(cells, target, gw, gh) {
+  export function regionComponents(cells, target, gw, gh) {
     const seen = new Uint8Array(cells.length);
     const queue = new Int32Array(cells.length);
     const comps = [];
@@ -830,7 +837,7 @@
   //
   //   面积门的语义 = 「小块跟随邻域多数」: 面积不足的特征块**不进** big 表, 于是 carve-color 里
   //   它们跟着多数走(被反色), carve-light 里也跟多数走(不被反色)。不需要单独再写一遍跟随逻辑。
-  function regionCarve(cells, gw, gh, opts) {
+  export function regionCarve(cells, gw, gh, opts) {
     const o = opts || REGION_DEFAULTS;
     const ratio = regionCoverage(cells);
     const polarity = ratio > 0.5 ? 'carve-color' : 'carve-light';
@@ -891,7 +898,7 @@
   //   若在枢轴上方 (更早的行) → 整行都在枢轴之前 → 同为已覆盖 → 违反 ②。
   //   故左上角 === 枢轴本身, 候选集只剩「以枢轴为左上、完全落在 set 内的所有矩形」。
   //   深度上限 kMax (默认 3) + 「剩余格数 / 单矩形最大面积」下界剪枝, 网格 ≤1024 格下开销可忽略。
-  function regionRectsExact(set, gw, gh, kMax, budget) {
+  export function regionRectsExact(set, gw, gh, kMax, budget) {
     let remaining = 0;
     for (let i = 0; i < set.length; i++) { if (set[i]) remaining++; }
     if (remaining === 0) return [];
@@ -964,7 +971,7 @@
   //   优先试**少数侧** (覆盖率高 → 洞式 holes; 低 → 孤岛式 islands), 失败再试另一侧;
   //   两侧都铺不出来才落位图。这样「整图反色 + 挖一个洞」与「深底 + 圈一块孤岛」都能走矢量快路径,
   //   消费方不需要分支 (只读 expr.kind)。
-  function deriveRegionExpr(data, gw, gh, opts) {
+  export function deriveRegionExpr(data, gw, gh, opts) {
     const o = opts || REGION_DEFAULTS;
     const gwv = Math.max(1, Math.round(gw || o.gridN));
     const ghv = Math.max(1, Math.round(gh || gwv));
@@ -1005,7 +1012,7 @@
   //     'none'     不反色     → data 全 0
   //     'region'   走完分割   → 必须传入 data, 且 coverage 落在 (0,1) 开区间
   //     'degraded' 读不到像素 → 退化为整图结论 + degrade.reason (必填)
-  function makeRegionMask(opts) {
+  export function makeRegionMask(opts) {
     const o = opts || {};
     const gw = Math.max(1, Math.round(o.gw || REGION_DEFAULTS.gridN));
     const gh = Math.max(1, Math.round(o.gh || gw));
@@ -1041,7 +1048,7 @@
 
   // 契约校验 —— 覆盖 design §3.1 的 I0~I7。返回 { ok, errors[] }。
   //   v6-2 / v6-3 消费任何掩码前必须先过这一道 (防契约漂移), 不通过即按降级处理。
-  function validateRegionMask(m) {
+  export function validateRegionMask(m) {
     const errs = [];
     if (!m || typeof m !== 'object') return { ok: false, errors: ['mask 不是对象'] };
     if (m.v !== REGION_MASK_VERSION) errs.push('I0 契约版本不符: ' + m.v);
@@ -1121,7 +1128,7 @@
   //   已落地: 读不到像素的降级 + 门 1 + 分区判定(形态学/连通域/面积门/默认方向) + 门 2。
   //   TODO(v6-1 阶段 4): 表达选择 —— 把「≤K 个矩形精确表达」的判定补进 deriveRegionExpr,
   //   目前非退化掩码一律落位图 (正确但少一次省解码的机会)。
-  function buildRegionMask(grid, opts) {
+  export function buildRegionMask(grid, opts) {
     const o = Object.assign({}, REGION_DEFAULTS, opts || {});
     const key = String((opts && opts.key) || '');
 
@@ -1177,8 +1184,8 @@
   //   淘汰**不需要 revoke**: 本片不产出 blob URL (位图表达是字节数组, 编码与对象 URL 属 v6-2);
   //   若 v6-2 起缓存里出现 blobUrl, 必须按 design §8 补 pendingRevoke (留待 v6-2)。
   //   失效: 参数/阈值变更经 clearCacheAndRescan 统一清空 (见那里的 regionCacheClear())。
-  const REGION_CACHE_MAX = 200;
-  const regionCache = new Map();   // key → RegionMask (Map 插入序即 LRU 序)
+  export const REGION_CACHE_MAX = 200;
+  export const regionCache = new Map();   // key → RegionMask (Map 插入序即 LRU 序)
   const regionSession = {          // 本会话实时诊断量 (「面板只读诊断行」的数据源)
     segmented: 0,                  // 真正执行了分区判定的次数 (过门 1)
     buildMs: 0,                    // 掩码构建累计耗时 (含门 1 直接退出的廉价情形)
@@ -1190,18 +1197,18 @@
 
   const regionNow = () => ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
 
-  function regionMaskKey(host, stem, nw, nh) {
+  export function regionMaskKey(host, stem, nw, nh) {
     return String(host || '') + '|' + String(stem || '') + '|'
       + Math.round(nw || 0) + 'x' + Math.round(nh || 0);
   }
 
-  function regionCacheClear() {
+  export function regionCacheClear() {
     regionCache.clear();
     regionBySrc.clear();
   }
 
   // 定点失效一个键 (重算调度必须先失效再重算, 否则会命中旧值 —— 那正是"沿用"的语义)
-  function regionCacheDelete(key) {
+  export function regionCacheDelete(key) {
     if (!key) return false;
     return regionCache.delete(String(key));
   }
@@ -1221,7 +1228,7 @@
   //   一切副作用 —— 缓存读写、计数、计时 —— 全部收在这里。
   //   为什么缓存放在这里而不是 buildRegionMask 里面: 纯函数里做缓存会让「同输入同输出」
   //   变成「同输入同输出(首次)」, 破坏 v6-2 依赖的可重放性。
-  function regionMaskTake(grid, opts) {
+  export function regionMaskTake(grid, opts) {
     // 与 buildRegionMask 同一套默认值 —— 门限判定 (下面数 regionSegmented) 必须与内核一致,
     //   否则「过门 1」的判定会用 undefined 比较而恒为 false, 计数静默失效。
     //   用户可调项从这里注入 state (R9: 网格粒度 / 面积门 / 矢量 K 值都可读写):
@@ -1292,7 +1299,7 @@
 
   // 只读诊断快照 (PRD R9 的「面板只读诊断行」数据源; 渲染属 v6-4 的 UI 重建)。
   //   只读、无副作用 —— 面板每次展开现算, 不引入新的持久化字段。
-  function regionDiagnostics() {
+  export function regionDiagnostics() {
     const total = regionSession.hits + regionSession.misses;
     return {
       segmented: regionSession.segmented,
@@ -1310,7 +1317,7 @@
 
   // 区域掩码的键: `${host}|${元素词干}|${固有尺寸}` (design §8)。
   //   元素侧**只读固有尺寸属性**, 不碰 getComputedStyle / 布局查询 —— 区域判定不进热路径。
-  function regionMaskKeyFor(el) {
+  export function regionMaskKeyFor(el) {
     let nw = 0;
     let nh = 0;
     let stem = '';
@@ -1327,13 +1334,13 @@
   //   那时 naturalWidth/Height 还是 0, 键与挂载时机算出来的不同 → 查不到 → 覆盖层静默不挂。
   //   实测踩到 (implement.md 偏离 3): 同一张 SVG 被 object-fit 盒与 transform 祖先包着的那两张
   //   决策为 'region' 却拿不到层。按元素直连就没有这个问题 (WeakMap, 元素消失即自动回收)。
-  const regionByElement = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  export const regionByElement = (typeof WeakMap === 'function') ? new WeakMap() : null;
   // src → 掩码。**为什么还需要这一层**: decideImage 的决策是**按 src 复用**的
   //   (decisionBySrc), 同一张图出现在第二个元素上时直接重放结论、不会再算一次网格,
   //   于是"元素直连"和"按字符串键"都查不到那份掩码 → 第二个元素静默不挂层。
   //   实测踩到 (implement.md 偏离 3): 同一张 SVG 被 object-fit 盒 / transform 祖先包着的两张
   //   决策为 'region' 却没有覆盖层。掩码本身只由**图像内容**决定, 与元素无关, 故按 src 直连是成立的。
-  const regionBySrc = new Map();
+  export const regionBySrc = new Map();
   const REGION_SRC_MAP_MAX = 200;
 
   // 区域结论的 reason 决断 —— 接缝的全部内容。
@@ -1343,7 +1350,7 @@
   //   grid 缺失 (像素结论来自决策缓存) 时**只查表不构建** —— 绝不为了一个标签重算分割,
   //   那会让 decide-once 的缓存快路径凭空变贵。
   //   注意 reason 码不改 SOURCES 表形状: 'region' 只是像素路径内部的一支 (source 仍是 'pixel')。
-  function regionReasonFor(el, grid, src) {
+  export function regionReasonFor(el, grid, src) {
     if (state.regionSegment !== true) return 'pixel';
     const key = regionMaskKeyFor(el);
     const mask = grid ? regionMaskTake(grid, { key: key }) : regionCache.get(key);

@@ -1,18 +1,18 @@
+import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_ENABLED } from '../shared/variant.js';
+
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  const SCRIPT_VERSION = '0.7.1';
+  export const SCRIPT_VERSION = '0.7.1';
   // 构建变体门: full(合体版) | image(纯图片专精) | video(纯视频专精)。
   // scripts/build-variants.js 在派生构建时替换本常量；主真源始终为 'full'。
-  const SVI_BUILD_VARIANT = /* SVI_VARIANT_START */'full'/* SVI_VARIANT_END */;
-  const VARIANT_IMAGE_ENABLED = SVI_BUILD_VARIANT !== 'video';
-  const VARIANT_VIDEO_ENABLED = SVI_BUILD_VARIANT !== 'image';
-  const PREFS_KEY = 'universal_smart_invert_v4';   // v2.0 遗留偏好键 (迁移源, 迁移后原样保留以便回滚)
-  const LEGACY_KEY = 'universal_smart_invert_v3';  // v1.x 旧键 (仅读取迁移, 保留不删以便回滚)
-  const STATS_KEY = 'universal_smart_invert_stats_v1'; // v2.0 遗留统计键 (保留写入以兼容回滚)
-  const SVI_PREFIX = 'svi:';                       // v3.0 统一存储命名空间 (全部经 Store 读写)
+  export { SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_ENABLED };
+  export const PREFS_KEY = 'universal_smart_invert_v4';   // v2.0 遗留偏好键 (迁移源, 迁移后原样保留以便回滚)
+  export const LEGACY_KEY = 'universal_smart_invert_v3';  // v1.x 旧键 (仅读取迁移, 保留不删以便回滚)
+  export const STATS_KEY = 'universal_smart_invert_stats_v1'; // v2.0 遗留统计键 (保留写入以兼容回滚)
+  export const SVI_PREFIX = 'svi:';                       // v3.0 统一存储命名空间 (全部经 Store 读写)
 
-  const PRESETS = {
+  export const PRESETS = {
     'soft-gray': {
       id: 'soft-gray',
       name: '柔和灰',
@@ -35,7 +35,7 @@
     },
   };
 
-  const IMG_COLOR_PRESETS = [
+  export const IMG_COLOR_PRESETS = [
     { id: 'white', name: '标准纯白', color: '#FFFFFF', rgb: [255, 255, 255] },
     { id: 'gray', name: '纸质浅灰', color: '#F5F5F5', rgb: [245, 245, 245] },
     { id: 'cream', name: '米黄暖白', color: '#FAF0E6', rgb: [250, 240, 230] },
@@ -43,7 +43,7 @@
   ];
 
   // v3.3: 图片特效模式清单 (设置页图片区与本站覆盖两处下拉共用; describe 为选中后的动态说明)
-  const IMG_FX_MODES = [
+  export const IMG_FX_MODES = [
     { v: 'full', label: '完整反色', describe: '整图经标准滤镜反色，悬停可查看原图。' },
     { v: 'luma', label: '亮度反色', describe: '仅反色高于明度线且低饱和的浅色像素。' },
     { v: 'key', label: '键色反色', describe: '仅反色接近目标键色的像素。' },
@@ -54,7 +54,7 @@
     { v: 'custom', label: '自定义', describe: '按画面滤镜参数逐像素处理。' },
   ];
 
-  function hexToRgb(hex) {
+  export function hexToRgb(hex) {
     if (!hex || typeof hex !== 'string') return [255, 255, 255];
     const c = hex.replace('#', '').trim();
     if (c.length === 3) {
@@ -74,7 +74,7 @@
     return [255, 255, 255];
   }
 
-  const DEFAULT_PREFS = {
+  export const DEFAULT_PREFS = {
     enabled: true,           // 脚本总使能
     autoDetect: true,        // 视频智能自动反色检测
     imageInvert: true,       // 网页浅色图片智能反色 (总开关)
@@ -259,7 +259,7 @@
   };
 
   // 运行时状态 (仅存于内存, 每个标签页独立, 绝不写入存储 —— 标签页隔离)
-  const runtime = {
+  export const runtime = {
     invertActive: false,          // 视频反色当前是否生效
     currentDetectedScene: 'normal',
     userRejectedScene: null,
@@ -270,14 +270,14 @@
   };
 
   // 智能小元素屏蔽上下文选择器 (p0)
-  const CONTENT_CONTEXT_SELECTOR = '.markdown-body, [class*="article"], [class*="content"], .post-content, .rich-text, .comment-content';
-  const CHROME_CONTEXT_SELECTOR = 'nav, header, footer, aside, [role="banner"], [class*="logo"], [class*="icon"], [aria-hidden="true"]';
-  const META_ICON_RE = /(avatar|user-pic|profile-pic|emoji|emoticon|captcha|\/avatars?\/)/;
+  export const CONTENT_CONTEXT_SELECTOR = '.markdown-body, [class*="article"], [class*="content"], .post-content, .rich-text, .comment-content';
+  export const CHROME_CONTEXT_SELECTOR = 'nav, header, footer, aside, [role="banner"], [class*="logo"], [class*="icon"], [aria-hidden="true"]';
+  export const META_ICON_RE = /(avatar|user-pic|profile-pic|emoji|emoticon|captcha|\/avatars?\/)/;
 
   // v4.5: 上下文命中必须排除 html/body —— 子串选择器 ([class*="content"]) 会命中文档根上的
   // 框架类 (实测: Wikipedia 在 <html> 上挂 vector-feature-limited-width-CONTENT-enabled,
   // 全页图片因此全部误判"正文上下文", 策略门/页头保护整体失效)。
-  function closestContextHit(el, selector) {
+  export function closestContextHit(el, selector) {
     let node = el;
     while (node && node !== document.body && node !== document.documentElement) {
       try {
@@ -289,7 +289,7 @@
   }
 
   // 背景替换内置登录块保护选择器 (绝不覆盖登录区域)
-  const LOGIN_SELECTORS = [
+  export const LOGIN_SELECTORS = [
     '[class*="login" i]',
     '[id*="login" i]',
     '[class*="signin" i]',
@@ -299,5 +299,5 @@
   ];
 
   // 背景替换扫描跳过的媒体/资源标签 (绝不触碰 img/video/svg/canvas/iframe)
-  const BGR_SKIP_TAGS_RE = /^(img|video|svg|canvas|iframe|script|style|link|noscript|meta|template)$/i;
+  export const BGR_SKIP_TAGS_RE = /^(img|video|svg|canvas|iframe|script|style|link|noscript|meta|template)$/i;
 

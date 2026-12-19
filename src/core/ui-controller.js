@@ -1,7 +1,23 @@
+import { IMG_COLOR_PRESETS, IMG_FX_MODES, PRESETS, SCRIPT_VERSION, runtime } from './config-constants.js';
+import { Store } from './store.js';
+import { applyVideoTune, evaluateSitePower, normalizeElementRules, savePrefs, scheduleActiveNow, state, updateFontCss, updateImageFilterCss } from './state-prefs.js';
+import { ACTIONS, REASON_ZH, SHAPE_MAX, actionEnabled, calibrate, corrections, downloadJsonFile, enabledActions, getMediaSrc, hash32, hideActionToast, mediaClientSize, mergeRulesInto, pendingMask, pickJsonFile, processedLog, profileKey, shapeStore, showToast, sourceDistribution, syncMaskVars, undoEntry, undoLast, undoMax, undoStack, whenBodyReady } from './utils-actions.js';
+import { getSiteProfile } from './site-rules.js';
+import { ShadowDomRegistry } from './shadow-dom.js';
+import { timelineLearner } from './timeline-learner.js';
+import { SKIP_REASON_ZH, gmFetchText, regionDiagnostics } from './image-pixels.js';
+import { ruleLearner } from './rule-learner.js';
+import { applyPageDarkForSite } from './bg-replace-engine.js';
+import { RegionCorrection, RegionRenderEngine, regionCalibrateRollback } from './media-coverage-region.js';
+import { StatsManager } from './stats-manager.js';
+import { SviControls } from './ui-controls-schema.js';
+import { pendingMaskGate } from './boot.js';
+import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
+
   // ==========================================
   // 23. 极简悬浮胶囊 UI 控制器与高级设置页 (全部区块经 SviControls 控件库构建)
   // ==========================================
-  class UIController {
+  export class UIController {
     constructor() {
       this.stateMachine = null;
       // ===== v5.0: 元素动作触发器状态 (仅内存, 标签页隔离) =====
@@ -72,8 +88,8 @@
       this.offBadge = document.createElement('button');
       this.offBadge.className = 'svi-off-badge';
       this.offBadge.appendChild(SviControls.icon('power', '', 'svi-btn-icon'));
-      this.offBadge.appendChild(SviControls.h('span', { text: '已停用 · 点击恢复' }));
-      this.offBadge.title = '本站反色已停用，点击立即恢复';
+      this.offBadge.appendChild(SviControls.h('span', { text: t('ui.offBadge', '已停用 · 点击恢复') }));
+      this.offBadge.title = t('ui.offBadgeTitle', '本站反色已停用，点击立即恢复');
       this.offBadge.addEventListener('click', (e) => {
         e.stopPropagation();
         this.setSitePower(true);
@@ -85,7 +101,7 @@
       this.pill = document.createElement('button');
       this.pill.type = 'button';
       this.pill.className = 'svi-trigger-pill';
-      this.pill.setAttribute('aria-label', '反色控制面板开关');
+      this.pill.setAttribute('aria-label', t('ui.pillAria', '反色控制面板开关'));
       this.dot = document.createElement('div');
       this.dot.className = 'svi-status-dot';
       this.pill.appendChild(this.dot);
@@ -98,10 +114,10 @@
       const header = document.createElement('div');
       header.className = 'svi-card-header';
       const title = document.createElement('span');
-      title.textContent = '智能反色控制';
+      title.textContent = t('ui.cardTitle', '智能反色控制');
       this.statusBadge = document.createElement('span');
       this.statusBadge.className = 'svi-card-status-badge';
-      this.statusBadge.textContent = '初始化中';
+      this.statusBadge.textContent = t('ui.statusInit', '初始化中');
       // Step B (09-28-ui-overhaul R1): 面板卡此前**没有任何关闭控件**（research/03 §4：
       //   closeCandidates 为空，唯一路径是 click-outside）。按 design §4 契约落
       //   声明式关闭入口 data-svi-close —— 语义 = click 使最近容器移除 show 类。
@@ -109,7 +125,7 @@
       this.cardCloseBtn.type = 'button';
       this.cardCloseBtn.className = 'svi-card-close';
       this.cardCloseBtn.setAttribute('data-svi-close', '');
-      this.cardCloseBtn.title = '关闭面板';
+      this.cardCloseBtn.title = t('ui.closePanel', '关闭面板');
       this.cardCloseBtn.appendChild(SviControls.icon('close', '', 'svi-close-icon'));
       this.cardCloseBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -126,7 +142,7 @@
 
       this.invertBtn = document.createElement('button');
       this.invertBtn.className = 'svi-action-btn';
-      this.invertBtn.textContent = '视频:关';
+      this.invertBtn.textContent = t('ui.videoOff', '视频:关');
       this.invertBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (this.stateMachine) this.stateMachine.onUserToggleInvert();
@@ -134,7 +150,7 @@
 
       this.autoBtn = document.createElement('button');
       this.autoBtn.className = 'svi-action-btn';
-      this.autoBtn.textContent = '智能:开';
+      this.autoBtn.textContent = t('ui.autoOn', '智能:开');
       this.autoBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (this.stateMachine) this.stateMachine.onUserToggleAuto();
@@ -142,7 +158,7 @@
 
       this.imgBtn = document.createElement('button');
       this.imgBtn.className = 'svi-action-btn';
-      this.imgBtn.textContent = '图片:开';
+      this.imgBtn.textContent = t('ui.imgOn', '图片:开');
       this.imgBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         // v0.6.15 (D1/D8): 展示是合成读，写也必须能达成合成态 —— 否则本站覆盖否决时
@@ -154,7 +170,7 @@
       // 背景替换按钮: 切换当前站点的覆盖开关 (站点级)
       this.bgBtn = document.createElement('button');
       this.bgBtn.className = 'svi-action-btn';
-      this.bgBtn.textContent = '背景:关';
+      this.bgBtn.textContent = t('ui.bgOff', '背景:关');
       this.bgBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.toggleSiteBgReplace();
@@ -166,8 +182,8 @@
       if (typeof document !== 'undefined' && document.pictureInPictureEnabled) {
         this.pipBtn = document.createElement('button');
         this.pipBtn.className = 'svi-pip-btn';
-        this.pipBtn.textContent = '画中画';
-        this.pipBtn.title = '处理后的画面在画中画窗口播放';
+        this.pipBtn.textContent = t('ui.pip', '画中画');
+        this.pipBtn.title = t('ui.pipTitle', '处理后的画面在画中画窗口播放');
         this.pipBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           const vfx = (window.__svi && window.__svi.engines) ? window.__svi.engines.videoFx : null;
@@ -196,7 +212,7 @@
       modalBtn.className = 'svi-open-modal-btn';
       // v6.4 R2d: 图标 + 文字 (与其它按钮同一种构造)
       modalBtn.appendChild(SviControls.icon('gear', '', 'svi-btn-icon'));
-      modalBtn.appendChild(SviControls.h('span', { text: '打开设置面板' }));
+      modalBtn.appendChild(SviControls.h('span', { text: t('ui.openPanel', '打开设置面板') }));
       modalBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.openSettingsModal();
@@ -205,7 +221,11 @@
       // Footer: 快捷键提示
       const footer = document.createElement('div');
       footer.className = 'svi-card-footer';
-      footer.innerHTML = `<span>Alt+I 视频</span><span>Alt+A 智能</span><span>Alt+点击 图片</span>`;
+      footer.append(
+        SviControls.h('span', { text: t('ui.footerVideo', 'Alt+I 视频') }),
+        SviControls.h('span', { text: t('ui.footerAuto', 'Alt+A 智能') }),
+        SviControls.h('span', { text: t('ui.footerImg', 'Alt+点击 图片') }),
+      );
 
       this.panel.append(header, btnRow, presetRow, modalBtn, footer);
       this.root.append(this.pill, this.panel, this.offBadge);
@@ -271,7 +291,7 @@
       try { window.__svi_image_engine && window.__svi_image_engine.clearCacheAndRescan(); } catch (e) { /* ignore */ }
       this.syncVisuals();
       if (this.capCards) this.refreshCapCards();
-      showToast(desiredOn ? '本页图片反色已开启' : '本页图片反色已关闭');
+      showToast(desiredOn ? t('ui.toastImgOn', '本页图片反色已开启') : t('ui.toastImgOff', '本页图片反色已关闭'));
     }
 
     toggleSiteBgReplace() {
@@ -285,7 +305,7 @@
       savePrefs();
       applyPageDarkForSite(ov.bgReplace);
       this.syncVisuals();
-      showToast(ov.bgReplace ? '本站背景替换已开启' : '本站背景替换已关闭');
+      showToast(ov.bgReplace ? t('ui.toastBgOn', '本站背景替换已开启') : t('ui.toastBgOff', '本站背景替换已关闭'));
     }
 
     // ==========================================
@@ -306,14 +326,16 @@
       // v6.4 R2d: 静态骨架里不再有 emoji (骨架仍是常量字符串, 无插值); 图标建好后用 DOM 挂上 ——
       //   图标必须只有一处实现 (SviControls.icon), 不能在模板串里手写 <svg>。
       header.innerHTML = `
-        <div class="svi-modal-title"><span>智能反色</span></div>
-        <button class="svi-modal-close" title="关闭" data-svi-close></button>
+        <div class="svi-modal-title"><span></span></div>
+        <button class="svi-modal-close" data-svi-close></button>
       `;
       try {
         const tSpan = header.querySelector('.svi-modal-title span');
+        if (tSpan) tSpan.textContent = t('app.name', '智能反色');
         const tIcon = SviControls.icon('bolt', '', 'svi-title-icon');
         if (tSpan && tIcon) tSpan.insertBefore(tIcon, tSpan.firstChild);
         const cBtn = header.querySelector('.svi-modal-close');
+        if (cBtn) cBtn.title = t('ui.close', '关闭');
         const cIcon = SviControls.icon('close', '', 'svi-close-icon');
         if (cBtn && cIcon) cBtn.appendChild(cIcon);
       } catch (e) { /* ignore */ }
@@ -324,7 +346,7 @@
         const verEl = document.createElement('span');
         verEl.className = 'svi-modal-ver';
         verEl.textContent = 'v' + SCRIPT_VERSION;
-        verEl.title = '当前运行脚本版本 (与 GreasyFork/GitHub 发布页比对可判断是否旧版)';
+        verEl.title = t('ui.verTitle', '当前运行脚本版本 (与 GreasyFork/GitHub 发布页比对可判断是否旧版)');
         titleEl.appendChild(verEl);
       } catch (e) { /* ignore */ }
       header.querySelector('.svi-modal-close').addEventListener('click', () => {
@@ -335,7 +357,7 @@
       this.layoutBtns = {};
       const layoutSwitch = document.createElement('div');
       layoutSwitch.className = 'svi-layout-switch';
-      for (const [key, label] of [['center', '居中'], ['left', '靠左'], ['right', '靠右']]) {
+      for (const [key, label] of [['center', t('ui.dockCenter', '居中')], ['left', t('ui.dockLeft', '靠左')], ['right', t('ui.dockRight', '靠右')]]) {
         const b = document.createElement('button');
         b.className = 'svi-layout-btn';
         b.textContent = label;
@@ -369,8 +391,8 @@
         this.tabBtns[key] = b;
         tabsBar.appendChild(b);
       };
-      mkTab('site', '本站');
-      mkTab('global', '全局');
+      mkTab('site', t('tab.site', '本站'));
+      mkTab('global', t('tab.global', '全局'));
 
       // 本站页签: 能力卡片(三态热生效) + 本站特效 + 元素级规则 + 学习规则 + 当前页媒体
       sitePanel.appendChild(this.buildSiteSection());
@@ -385,19 +407,38 @@
       const tierBasic = document.createElement('button');
       tierBasic.type = 'button';
       tierBasic.className = 'svi4-tier-btn';
-      tierBasic.textContent = '基础';
+      tierBasic.textContent = t('tier.basicShort', '基础');
       const tierAll = document.createElement('button');
       tierAll.type = 'button';
       tierAll.className = 'svi4-tier-btn active';
-      tierAll.textContent = '全部';
+      tierAll.textContent = t('tier.allShort', '全部');
       tierGroup.append(tierBasic, tierAll);
 
       const panelSearch = document.createElement('input');
       panelSearch.type = 'search';
       panelSearch.className = 'svi4-search';
-      panelSearch.placeholder = '搜索设置区块或关键词';
-      panelSearch.setAttribute('aria-label', '搜索设置');
-      panelToolbar.append(tierGroup, panelSearch);
+      panelSearch.placeholder = t('search.panelPlaceholder', '搜索设置区块或关键词');
+      panelSearch.setAttribute('aria-label', t('search.ariaLabel', '搜索设置'));
+      const langSel = document.createElement('select');
+      langSel.className = 'svi4-lang-select';
+      langSel.setAttribute('aria-label', t('lang.label', '界面语言'));
+      for (const [lv, ll] of [['auto', t('lang.auto', '跟随浏览器')], ['zh-CN', t('lang.zh', '简体中文')], ['en', t('lang.en', 'English')]]) {
+        const opt = document.createElement('option');
+        opt.value = lv;
+        opt.textContent = ll;
+        langSel.appendChild(opt);
+      }
+      langSel.value = getStoredLocalePref();
+      langSel.addEventListener('change', () => {
+        setLocale(langSel.value);
+        try {
+          const oldMask = this.modalMask;
+          if (oldMask && oldMask.parentNode) oldMask.parentNode.removeChild(oldMask);
+          this.modalMask = null;
+          this.openSettingsModal();
+        } catch (e) { /* ignore */ }
+      });
+      panelToolbar.append(tierGroup, panelSearch, langSel);
       globalPanel.appendChild(panelToolbar);
 
       const globalSections = [
@@ -447,23 +488,23 @@
       this.modalPerf = document.createElement('div');
       this.modalPerf.className = 'svi-modal-perf';
       this.modalPerf.appendChild(SviControls.icon('bolt', '', 'svi-btn-icon'));
-      this.modalPerf.appendChild(SviControls.h('span', { text: '探测单次耗时: ~0.003ms' }));
+      this.modalPerf.appendChild(SviControls.h('span', { text: t('ui.perfSample', '探测单次耗时: ~0.003ms') }));
 
       const actions = document.createElement('div');
       actions.className = 'svi-footer-actions';
 
       const resetBtn = document.createElement('button');
       resetBtn.className = 'svi-btn-reset';
-      resetBtn.textContent = '恢复默认值';
+      resetBtn.textContent = t('ui.resetDefaults', '恢复默认值');
       resetBtn.addEventListener('click', () => {
-        if (confirm('确认将所有参数恢复为出厂默认值吗？')) {
+        if (confirm(t('ui.confirmReset', '确认将所有参数恢复为出厂默认值吗？'))) {
           this.stateMachine.resetDefaults();
         }
       });
 
       const doneBtn = document.createElement('button');
       doneBtn.className = 'svi-btn-done';
-      doneBtn.textContent = '完成并关闭';
+      doneBtn.textContent = t('ui.doneClose', '完成并关闭');
       doneBtn.addEventListener('click', () => {
         this.closeSettingsModal();
       });
@@ -547,7 +588,7 @@
           document.removeEventListener('pointermove', onMove);
           document.removeEventListener('pointerup', onUp);
           savePrefs();
-          showToast('面板宽度已记忆');
+          showToast(t('ui.toastWidthSaved', '面板宽度已记忆'));
         };
         document.addEventListener('pointermove', onMove);
         document.addEventListener('pointerup', onUp);
@@ -577,7 +618,7 @@
     // v3.3 模态区块: 外观与画面 (预设 + 悬停还原 + 画面滤镜 + 过渡)
     // ==========================================
     buildAppearanceSection() {
-      const sec = SviControls.section('外观与画面', '整体反色风格与观感微调', 'svi-sec-appearance', 'palette');
+      const sec = SviControls.section(t('ui.secAppearanceTitle', '外观与画面'), t('ui.secAppearanceDesc', '整体反色风格与观感微调'), 'svi-sec-appearance', 'palette');
 
       const presetChipRow = SviControls.chipRow(
         Object.values(PRESETS).map((p) => ({
@@ -639,7 +680,7 @@
     // v3.3 模态区块: 图片反色 (策略 + 浅色检测 + 色图 + 特效参数)
     // ==========================================
     buildImageSection() {
-      const sec = SviControls.section('图片反色', '决定哪些图片反色以及反色方式', 'svi-sec-image', 'image');
+      const sec = SviControls.section(t('ui.secImageTitle', '图片反色'), t('ui.secImageDesc', '决定哪些图片反色以及反色方式'), 'svi-sec-image', 'image');
 
       // 智能图片策略 (v3.3 选项净化: 短名 + 动态说明)
       const policyRow = SviControls.selectRow('智能图片策略', '手动 Alt+点击 与学习规则始终优先',
@@ -791,7 +832,7 @@
         + '此前动图只按一帧判死，换景后会一直错。'
         + (animSupported ? '' : '（当前环境不支持，此项无效）'),
         () => state.animatedDetect !== false,
-        (on) => { state.animatedDetect = !!on; savePrefs(); showToast(on ? '动图谱分析已开启' : '动图谱分析已关闭'); });
+        (on) => { state.animatedDetect = !!on; savePrefs(); showToast(on ? t('ui.toastAnimOn', '动图谱分析已开启') : t('ui.toastAnimOff', '动图谱分析已关闭')); });
       sec.add(animRow);
       this.rowSyncs.push(() => animRow.sync());
 
@@ -833,7 +874,7 @@
     //   「区域纠正」不是绘制工具 (v6-3 D1 已裁决), 故入口是按钮而非任何手势。
     // ==========================================
     buildRegionSection() {
-      const sec = SviControls.section('区域反色（部分反色）', '按连通区域自动判定哪块该反色；默认全关，关闭时与 v5.0.0 行为完全一致', 'svi-sec-region');
+      const sec = SviControls.section(t('ui.secRegionTitle', '区域反色（部分反色）'), t('ui.secRegionDesc', '按连通区域自动判定哪块该反色；默认全关，关闭时与 v5.0.0 行为完全一致'), 'svi-sec-region');
 
       sec.add(SviControls.infoLine('一张图里既有该反色的浅底、又有不该动的彩色内容时，整图反色两边都错。本区块是「按区域自动判定」的全部开关。'));
 
@@ -927,10 +968,10 @@
 
       const enterRow = SviControls.navButton('进入区域纠正模式', '自动挑选当前页最大的一张「已挂上区域层」的图进入纠正', () => {
         const r = this.regionCorrectionEntry();
-        if (r.ok) showToast('已进入区域纠正模式：点一下切换该区域判定，Esc 退出');
-        else if (r.reason === 'switch-off') showToast('先打开「区域纠正模式」开关');
-        else if (r.reason === 'no-layer') showToast('当前页还没有挂上区域层的图（先开内核与渲染层）');
-        else showToast('进入区域纠正模式失败，请重试');
+        if (r.ok) showToast(t('ui.toastRegionCorrectOn', '已进入区域纠正模式：点一下切换该区域判定，Esc 退出'));
+        else if (r.reason === 'switch-off') showToast(t('ui.toastRegionCorrectSwitchOff', '先打开「区域纠正模式」开关'));
+        else if (r.reason === 'no-layer') showToast(t('ui.toastRegionCorrectNoLayer', '当前页还没有挂上区域层的图（先开内核与渲染层）'));
+        else showToast(t('ui.toastRegionCorrectFail', '进入区域纠正模式失败，请重试'));
       });
       sec.add(enterRow);
 
@@ -1004,7 +1045,7 @@
       const clearRow = SviControls.resetButton('清空纠正数据', '清空已累积的纠正样本（当前渲染结果不受影响）', () => {
         try { RegionCorrection.clearSamples(); } catch (e) { /* ignore */ }
         syncDiag();
-        showToast('已清空区域纠正数据');
+        showToast(t('ui.toastRegionCleared', '已清空区域纠正数据'));
       });
       sec.add(clearRow);
 
@@ -1013,7 +1054,7 @@
         syncDiag();
         if (window.__svi_image_engine) window.__svi_image_engine.clearCacheAndRescan();
         try { if (this.modalControls && this.modalControls.syncAll) this.modalControls.syncAll(); } catch (e) { /* ignore */ }
-        showToast('已回滚面积门到默认值');
+        showToast(t('ui.toastRegionRolledBack', '已回滚面积门到默认值'));
       });
       sec.add(rollbackRow);
 
@@ -1049,7 +1090,7 @@
     // v3.3 模态区块: 视频 (特效引擎 + 智能算法 + 画面调节 + 时间线记忆)
     // ==========================================
     buildVideoSection() {
-      const sec = SviControls.section('视频', '视频反色引擎与画面调节', 'svi-sec-video', 'video');
+      const sec = SviControls.section(t('ui.secVideoTitle', '视频'), t('ui.secVideoDesc', '视频反色引擎与画面调节'), 'svi-sec-video', 'video');
 
       // 视频特效引擎 (显卡加速不可用时隐藏选项, 自动走标准滤镜路径)
       const vfx = (window.__svi && window.__svi.engines) ? window.__svi.engines.videoFx : null;
@@ -1149,7 +1190,7 @@
       const seqRow = SviControls.toggleRow('帧序列判定',
         '用最近几帧的滑动窗做判定：① 转场白闪不再误触发反色；② 明确在涨的跨阈帧提前一帧切换（感知上"场景一变颜色就对了"）。关闭则回到单帧判定',
         () => state.frameSequence !== false,
-        (on) => { state.frameSequence = !!on; savePrefs(); showToast(on ? '帧序列判定已开启' : '帧序列判定已关闭（回到单帧判定）'); });
+        (on) => { state.frameSequence = !!on; savePrefs(); showToast(on ? t('ui.toastFrameSeqOn', '帧序列判定已开启') : t('ui.toastFrameSeqOff', '帧序列判定已关闭（回到单帧判定）')); });
       sec.add(seqRow);
       this.rowSyncs.push(() => seqRow.sync());
 
@@ -1168,7 +1209,7 @@
       const flashRow = SviControls.toggleRow('转场白闪不切换',
         '转场常有一两帧接近纯白：窗口内白帧占比不足时判为闪光，不触发反色（避免一闪一闪）',
         () => state.flashWhiteSkip !== false,
-        (on) => { state.flashWhiteSkip = !!on; savePrefs(); showToast(on ? '转场白闪门已开启' : '转场白闪门已关闭'); });
+        (on) => { state.flashWhiteSkip = !!on; savePrefs(); showToast(on ? t('ui.toastFlashWhiteOn', '转场白闪门已开启') : t('ui.toastFlashWhiteOff', '转场白闪门已关闭')); });
       sec.add(flashRow);
       this.rowSyncs.push(() => flashRow.sync());
 
@@ -1176,7 +1217,7 @@
       const sameFrameRow = SviControls.toggleRow('同帧零延迟判定（WebGL）',
         '视频帧像素可读时，在绘制上屏前同步判定并切换反色，消除 1~2 帧白闪延迟；跨域/DRM 视频自动回退 CSS 路径',
         () => state.videoSameFrameSync !== false,
-        (on) => { state.videoSameFrameSync = !!on; savePrefs(); showToast(on ? '已开启同帧零延迟判定' : '已关闭同帧零延迟判定'); });
+        (on) => { state.videoSameFrameSync = !!on; savePrefs(); showToast(on ? t('ui.toastSameFrameOn', '已开启同帧零延迟判定') : t('ui.toastSameFrameOff', '已关闭同帧零延迟判定')); });
       sec.add(sameFrameRow);
       this.rowSyncs.push(() => sameFrameRow.sync());
 
@@ -1191,7 +1232,7 @@
       const seekMaskRow = SviControls.toggleRow('拖动进度条瞬时压暗',
         'seeking 期间临时压暗视频画面，seeked 并完成首帧判定后立即恢复（600ms 硬超时防卡黑）',
         () => state.videoSeekMask !== false,
-        (on) => { state.videoSeekMask = !!on; savePrefs(); showToast(on ? '已开启拖动压暗保护' : '已关闭拖动压暗保护'); });
+        (on) => { state.videoSeekMask = !!on; savePrefs(); showToast(on ? t('ui.toastSeekMaskOn', '已开启拖动压暗保护') : t('ui.toastSeekMaskOff', '已关闭拖动压暗保护')); });
       sec.add(seekMaskRow);
       this.rowSyncs.push(() => seekMaskRow.sync());
 
@@ -1204,7 +1245,7 @@
           if (!on) {
             try { window.__svi && window.__svi.engines && window.__svi.engines.prefetch && window.__svi.engines.prefetch.stop(true); } catch (e) { /* ignore */ }
           }
-          showToast(on ? '已开启后台流式预检（仅限无 DRM/CORS 可读视频）' : '已关闭后台流式预检');
+          showToast(on ? t('ui.toastPrefetchOn', '已开启后台流式预检（仅限无 DRM/CORS 可读视频）') : t('ui.toastPrefetchOff', '已关闭后台流式预检'));
         });
       sec.add(prefetchRow);
       this.rowSyncs.push(() => prefetchRow.sync());
@@ -1316,7 +1357,7 @@
     //   开关的**读取**一律经 actionEnabled(); 此处只负责写入, 不自行推断启用状态。
     // ==========================================
     buildActionsSection() {
-      const sec = SviControls.section('元素动作', '把插件从「反色器」扩成页面媒体治理层；会改动页面观感的新动作默认关闭', 'svi-sec-actions', 'pointer');
+      const sec = SviControls.section(t('ui.secActionsTitle', '元素动作'), t('ui.secActionsDesc', '把插件从「反色器」扩成页面媒体治理层；会改动页面观感的新动作默认关闭'), 'svi-sec-actions', 'pointer');
 
       const refresh = () => {
         try { syncMaskVars(); } catch (e) { /* ignore */ }
@@ -1349,7 +1390,7 @@
           state.actions.hide.enabled = !!on;
           savePrefs();
           if (!on) teardown('hide');
-          showToast(on ? '元素屏蔽已启用' : '元素屏蔽已关闭（本页标记已拆除）');
+          showToast(on ? t('ui.toastHideOn', '元素屏蔽已启用') : t('ui.toastHideOff', '元素屏蔽已关闭（本页标记已拆除）'));
           refresh();
         });
       sec.add(hideRow);
@@ -1366,7 +1407,7 @@
             teardown('mask');
             try { document.querySelectorAll('[data-svi-mask-region]').forEach((n) => n.remove()); } catch (e) { /* ignore */ }
           }
-          showToast(on ? '遮罩已启用' : '遮罩已关闭（本页遮罩已拆除）');
+          showToast(on ? t('ui.toastMaskOn', '遮罩已启用') : t('ui.toastMaskOff', '遮罩已关闭（本页遮罩已拆除）'));
           refresh();
         });
       sec.add(maskRow);
@@ -1411,7 +1452,7 @@
         { label: '清除全部遮罩', onClick: () => {
             teardown('mask');
             try { document.querySelectorAll('[data-svi-mask-region]').forEach((n) => n.remove()); } catch (e) { /* ignore */ }
-            showToast('已清除本页全部遮罩');
+            showToast(t('ui.toastMaskCleared', '已清除本页全部遮罩'));
           } },
       ]));
 
@@ -1423,7 +1464,7 @@
           state.actions.dim.enabled = !!on;
           savePrefs();
           ACTIONS.dim[on ? 'apply' : 'revert']();
-          showToast(on ? '全页压暗已开启' : '全页压暗已关闭');
+          showToast(on ? t('ui.toastDimOn', '全页压暗已开启') : t('ui.toastDimOff', '全页压暗已关闭'));
           refresh();
         });
       sec.add(dimRow);
@@ -1445,7 +1486,7 @@
           savePrefs();
           try { document.documentElement.classList.toggle('svi-hover-restore', !!on); } catch (e) { /* ignore */ }
           ACTIONS.peek[on ? 'apply' : 'revert']();
-          showToast(on ? '悬停复原已开启' : '悬停复原已关闭');
+          showToast(on ? t('ui.toastPeekOn', '悬停复原已开启') : t('ui.toastPeekOff', '悬停复原已关闭'));
           refresh();
         });
       sec.add(peekRow);
@@ -1462,7 +1503,7 @@
             teardown('mask');
             try { document.querySelectorAll('[data-svi-mask-region]').forEach((n) => n.remove()); } catch (e) { /* ignore */ }
             ACTIONS.dim.revert();
-            showToast('安全模式：已关闭全部会改动页面观感的动作');
+            showToast(t('ui.toastSafeMode', '安全模式：已关闭全部会改动页面观感的动作'));
             refresh();
           } },
         // R15 同族修复 (11-07): restoreAllHidden 只在引擎上 —— 旧 this. 死调用让菜单项
@@ -1484,7 +1525,7 @@
           state.undoEnabled = !!on;
           savePrefs();
           if (!on) undoStack.items.length = 0;
-          showToast(on ? '撤销已启用' : '撤销已关闭（撤销栈已清空）');
+          showToast(on ? t('ui.toastUndoOn', '撤销已启用') : t('ui.toastUndoOff', '撤销已关闭（撤销栈已清空）'));
           refresh();
         });
       sec.add(undoRow);
@@ -1504,7 +1545,7 @@
           state.actionToast = !!on;
           savePrefs();
           if (!on) hideActionToast();
-          showToast(on ? '操作提示条已开启' : '操作提示条已关闭');
+          showToast(on ? t('ui.toastActionToastOn', '操作提示条已开启') : t('ui.toastActionToastOff', '操作提示条已关闭'));
         });
       sec.add(toastRow);
       this.rowSyncs.push(() => toastRow.sync());
@@ -1515,7 +1556,7 @@
         (on) => {
           state.errorSentinel = !!on;
           savePrefs();
-          showToast(on ? '误反哨兵已开启' : '误反哨兵已关闭');
+          showToast(on ? t('ui.toastSentinelOn', '误反哨兵已开启') : t('ui.toastSentinelOff', '误反哨兵已关闭'));
         });
       sec.add(sentinelRow);
       this.rowSyncs.push(() => sentinelRow.sync());
@@ -1535,7 +1576,7 @@
           state.learnGrading = !!on;
           savePrefs();
           try { window.__svi_image_engine && window.__svi_image_engine.clearCacheAndRescan(); } catch (e) { /* ignore */ }
-          showToast(on ? 'hits 分级已开启（弱规则不再压过种子规则）' : 'hits 分级已关闭（回到原优先级）');
+          showToast(on ? t('ui.toastLearnGradingOn', 'hits 分级已开启（弱规则不再压过种子规则）') : t('ui.toastLearnGradingOff', 'hits 分级已关闭（回到原优先级）'));
           refresh();
         });
       sec.add(gradingRow);
@@ -1551,7 +1592,7 @@
       const demoteRow = SviControls.toggleRow('负反馈降级',
         '规则命中后若你手动覆盖该元素：该规则命中数归 1；连续 2 次被覆盖则自动禁用（可在 本站规则 列表里点「恢复」）。只减少错误自动化',
         () => state.learnDemote !== false,
-        (on) => { state.learnDemote = !!on; savePrefs(); showToast(on ? '负反馈降级已开启' : '负反馈降级已关闭'); });
+        (on) => { state.learnDemote = !!on; savePrefs(); showToast(on ? t('ui.toastLearnDemoteOn', '负反馈降级已开启') : t('ui.toastLearnDemoteOff', '负反馈降级已关闭')); });
       sec.add(demoteRow);
       this.rowSyncs.push(() => demoteRow.sync());
 
@@ -1562,7 +1603,7 @@
           state.shapePrior = !!on;
           savePrefs();
           try { window.__svi_image_engine && window.__svi_image_engine.clearCacheAndRescan(); } catch (e) { /* ignore */ }
-          showToast(on ? '形状先验已开启' : '形状先验已关闭');
+          showToast(on ? t('ui.toastShapePriorOn', '形状先验已开启') : t('ui.toastShapePriorOff', '形状先验已关闭'));
           refresh();
         });
       sec.add(shapeRow);
@@ -1580,15 +1621,15 @@
       sec.add(SviControls.btnRow([
         { label: '应用校准建议', onClick: () => this.applyCalibration() },
         { label: '恢复本站默认阈值', onClick: () => {
-            if (calibrate.reset(profileKey())) { showToast('已恢复本站默认阈值'); refresh(); }
-            else showToast('本站没有被校准过');
+            if (calibrate.reset(profileKey())) { showToast(t('ui.toastCalResetOk', '已恢复本站默认阈值')); refresh(); }
+            else showToast(t('ui.toastCalResetNone', '本站没有被校准过'));
           } },
       ]));
 
       const calibRow = SviControls.toggleRow('阈值自校准（自动收紧）',
         '按你的手动修正自动收紧本站判定阈值 —— 只会收紧（减少误反）；放松只在面板给建议、需你点按钮。可用上方「恢复本站默认阈值」撤销',
         () => state.calibrateAuto !== false,
-        (on) => { state.calibrateAuto = !!on; savePrefs(); showToast(on ? '已开启自动收紧' : '已关闭自动收紧（仅展示建议）'); });
+        (on) => { state.calibrateAuto = !!on; savePrefs(); showToast(on ? t('ui.toastCalAutoOn', '已开启自动收紧') : t('ui.toastCalAutoOff', '已关闭自动收紧（仅展示建议）')); });
       sec.add(calibRow);
       this.rowSyncs.push(() => calibRow.sync());
 
@@ -1626,15 +1667,15 @@
       try {
         const host = profileKey();
         const s = calibrate.suggest(host);
-        if (!s.direction) { showToast('当前无需校准（' + s.reason + '）'); return; }
+        if (!s.direction) { showToast(t('ui.toastCalNone', '当前无需校准（' + s.reason + '）', { reason: s.reason })); return; }
         if (calibrate.apply(host, s.direction)) {
-          showToast(s.direction === 'tighten' ? '已收紧本站判定阈值' : '已放松本站判定阈值');
+          showToast(s.direction === 'tighten' ? t('ui.toastCalTighten', '已收紧本站判定阈值') : t('ui.toastCalLoosen', '已放松本站判定阈值'));
           if (this.calibDiag) this.calibDiag.setText(this.calibText());
         } else {
-          showToast('校准失败');
+          showToast(t('ui.toastCalFail', '校准失败'));
         }
       } catch (e) {
-        showToast('校准失败');
+        showToast(t('ui.toastCalFail', '校准失败'));
       }
     }
 
@@ -1779,7 +1820,7 @@
       packBtn.textContent = '从链接导入';
       packBtn.addEventListener('click', () => {
         const url = packInput.value.trim();
-        if (!url) { showToast('请先填入规则包链接'); return; }
+        if (!url) { showToast(t('ui.toastRuleUrlRequired', '请先填入规则包链接')); return; }
         this.importRulesFromUrl(url);
       });
       packRow.appendChild(packInput);
@@ -1798,12 +1839,12 @@
           label: '清空本地数据',
           danger: true,
           onClick: () => {
-            if (confirm('确认清空全部本地数据吗？\n(学习规则、时间线记忆与偏好将重置, 早期版本遗留键保留)')) {
+            if (confirm(t('ui.confirmClearAll', '确认清空全部本地数据吗？\n(学习规则、时间线记忆与偏好将重置, 早期版本遗留键保留)'))) {
               Store.clearNamespace();
               ruleLearner.data = {};
               timelineLearner.data = {};
               this.refreshDataSection();
-              showToast('本地数据已清空 (学习数据与时间线已重置)');
+              showToast(t('ui.toastClearAllDone', '本地数据已清空 (学习数据与时间线已重置)'));
             }
           },
         },
@@ -1829,10 +1870,10 @@
           label: '清空统计',
           danger: true,
           onClick: () => {
-            if (confirm('确认清空本地统计数据吗？(偏好设置不受影响)')) {
+            if (confirm(t('ui.confirmClearStats', '确认清空本地统计数据吗？(偏好设置不受影响)'))) {
               StatsManager.clear();
               this.refreshDataSection();
-              showToast('本地统计已清空');
+              showToast(t('ui.toastClearStatsDone', '本地统计已清空'));
             }
           },
         },
@@ -1978,18 +2019,18 @@
     async importRulesFromUrl(url) {
       const target = String(url || '').trim();
       const okUrl = /^(https:\/\/\S+|http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/\S+)/i.test(target);
-      if (!okUrl) { showToast('请填入 https:// 规则包链接（本地调试允许 127.0.0.1/localhost）'); return; }
-      showToast('正在拉取规则包…');
+      if (!okUrl) { showToast(t('ui.toastRuleUrlInvalid', '请填入 https:// 规则包链接（本地调试允许 127.0.0.1/localhost）')); return; }
+      showToast(t('ui.toastRuleFetching', '正在拉取规则包…'));
       try {
         const text = await gmFetchText(target);
         let parsed;
-        try { parsed = JSON.parse(text); } catch (e) { showToast('导入失败: 不是有效 JSON'); return; }
+        try { parsed = JSON.parse(text); } catch (e) { showToast(t('ui.toastRuleBadJson', '导入失败: 不是有效 JSON')); return; }
         const rules = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? (parsed.rules || parsed) : null;
-        if (!rules || typeof rules !== 'object' || Array.isArray(rules)) { showToast('导入失败: 不是有效的规则包'); return; }
+        if (!rules || typeof rules !== 'object' || Array.isArray(rules)) { showToast(t('ui.toastRuleBadPack', '导入失败: 不是有效的规则包')); return; }
         this.applyRulesPayload(rules, false);
-        showToast('规则包已合并导入');
+        showToast(t('ui.toastRuleMerged', '规则包已合并导入'));
       } catch (e) {
-        showToast('导入失败: ' + e.message);
+        showToast(t('ui.toastImportFailMsg', '导入失败: ' + e.message, { msg: e.message }));
       }
     }
 
@@ -2180,9 +2221,9 @@
     exportStorageJson() {
       const payload = { schema: 1, exportedAt: new Date().toISOString(), version: SCRIPT_VERSION, store: Store.exportAll() };
       if (downloadJsonFile('svi-storage-' + new Date().toISOString().slice(0, 10) + '.json', payload)) {
-        showToast('备份文件已开始下载');
+        showToast(t('ui.toastBackupDownloaded', '备份文件已开始下载'));
       } else {
-        showToast('导出失败');
+        showToast(t('ui.toastExportFail', '导出失败'));
       }
     }
 
@@ -2193,11 +2234,11 @@
           const n = Store.importAll(payload);
           Store.flush();
           this.refreshDataSection();
-          showToast('已导入 ' + n + ' 个数据项 (部分需刷新页面后生效)');
+          showToast(t('ui.toastBackupImported', '已导入 ' + n + ' 个数据项 (部分需刷新页面后生效)', { count: n }));
         } catch (e) {
-          showToast('导入失败: 文件内容不是有效的备份数据');
+          showToast(t('ui.toastBackupBad', '导入失败: 文件内容不是有效的备份数据'));
         }
-      }, () => showToast('导入失败: 文件读取或解析错误'));
+      }, () => showToast(t('ui.toastImportReadErr', '导入失败: 文件读取或解析错误')));
     }
 
     // ==========================================
@@ -2342,9 +2383,9 @@
           const engine = window.__svi && window.__svi.engines ? window.__svi.engines.bgReplace : null;
           if (engine && engine.active) {
             engine.rescan();
-            showToast('已重扫本页背景');
+            showToast(t('ui.toastBgRescan', '已重扫本页背景'));
           } else {
-            showToast('背景替换未开启');
+            showToast(t('ui.toastBgNotOn', '背景替换未开启'));
           }
         },
       }]);
@@ -2391,7 +2432,7 @@
     // v2.0 模态区块: 原色屏蔽 (经 SviControls 控件库重建)
     // ==========================================
     buildShieldSection() {
-      const sec = SviControls.section('原色屏蔽', '这些颜色永不转换', 'svi-sec-shield');
+      const sec = SviControls.section(t('ui.secShieldTitle', '原色屏蔽'), t('ui.secShieldDesc', '这些颜色永不转换'), 'svi-sec-shield');
 
       // v6.4 R2b: 由 colorList 控件承载 (此前是本区块手写的色卡列表 + 添加表单两处 DOM)。
       //   增 / 删都交回**整份新列表**, 调用点负责落盘与重扫 —— 控件不碰存储。
@@ -2419,7 +2460,7 @@
     // 列表按需采集 (点击按钮触发, 启动零开销); 行内数据一律 textContent (XSS 加固)
     // ==========================================
     buildMediaSection() {
-      const sec = SviControls.section('当前页媒体 / 已处理', '排查被改动的媒体，并逐项还原或固化规则', 'svi-sec-media', 'layers');
+      const sec = SviControls.section(t('ui.secMediaTitle', '当前页媒体 / 已处理'), t('ui.secMediaDesc', '排查被改动的媒体，并逐项还原或固化规则'), 'svi-sec-media', 'layers');
       this.mediaShownCount = 200;
       this.mediaView = this.mediaView || 'processed'; // v5.2: 默认「已处理」视图
 
@@ -2435,7 +2476,7 @@
           onClick: () => {
             this.mediaShownCount = 200;
             this.refreshMediaSection();
-            showToast(this.mediaView === 'all' ? '已采集当前页媒体' : '已刷新已处理列表');
+            showToast(this.mediaView === 'all' ? t('ui.toastMediaCollected', '已采集当前页媒体') : t('ui.toastMediaRefreshed', '已刷新已处理列表'));
           },
         },
         {
@@ -2444,7 +2485,7 @@
             // v5.2: 撤销栈内全部回退 (不触碰手动结论 —— undoEntry 经仲裁, 手动仍占优)
             const n = undoLast(undoMax());
             this.refreshMediaSection();
-            showToast(n ? ('已还原 ' + n + ' 项') : '没有可还原的记录');
+            showToast(n ? t('ui.toastRestoredCount', '已还原 ' + n + ' 项', { count: n }) : t('ui.toastRestoredNone', '没有可还原的记录'));
           },
         },
         {
@@ -2457,7 +2498,7 @@
             ov[key] = cur;
             savePrefs();
             try { window.__svi_image_engine && window.__svi_image_engine.clearCacheAndRescan(); } catch (e) { /* ignore */ }
-            showToast('本站已不再自动反色图片（仍可 Alt+点击单独反色）');
+            showToast(t('ui.toastSiteImgDisabled', '本站已不再自动反色图片（仍可 Alt+点击单独反色）'));
           },
         },
       ]));
@@ -2586,7 +2627,7 @@
         if (engine && engine.toggleMediaOverride(el)) {
           this.refreshMediaSection();
         } else {
-          showToast('该媒体暂不支持切换 (可尝试 定位 后 Alt+点击)');
+          showToast(t('ui.toastMediaNoToggle', '该媒体暂不支持切换 (可尝试 定位 后 Alt+点击)'));
         }
       });
       const locateBtn = document.createElement('button');
@@ -2751,15 +2792,15 @@
     fixRuleFor(entry) {
       try {
         const el = entry.el;
-        if (!el || !el.isConnected) { showToast('该元素已不在页面上，无法固化'); return; }
+        if (!el || !el.isConnected) { showToast(t('ui.toastPinDisconnected', '该元素已不在页面上，无法固化')); return; }
         const action = entry.actionId === 'hide' ? 'hide' : (entry.actionId === 'mask' ? 'mask' : 'protect');
         const rule = ruleLearner.record(profileKey(), el, action, true);
-        if (!rule) { showToast('固化失败：该元素没有可用的选择器'); return; }
+        if (!rule) { showToast(t('ui.toastPinNoSelector', '固化失败：该元素没有可用的选择器')); return; }
         const label = { hide: '永久屏蔽', mask: '遮罩', protect: '永不反色' }[action] || action;
-        showToast('已固化「' + label + '」· 立即生效（可在 本站规则 里删除）');
+        showToast(t('ui.toastPinOk', '已固化「' + label + '」· 立即生效（可在 本站规则 里删除）', { label }));
         this.refreshProcessedSection();
       } catch (e) {
-        showToast('固化失败');
+        showToast(t('ui.toastPinFail', '固化失败'));
       }
     }
 
@@ -2782,7 +2823,7 @@
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           await navigator.clipboard.writeText(text);
-          showToast('统计已复制到剪贴板');
+          showToast(t('ui.toastStatsCopied', '统计已复制到剪贴板'));
           return;
         }
         throw new Error('clipboard unavailable');
@@ -2794,18 +2835,18 @@
           ta.select();
           document.execCommand('copy');
           document.body.removeChild(ta);
-          showToast('统计已复制到剪贴板');
+          showToast(t('ui.toastStatsCopied', '统计已复制到剪贴板'));
         } catch (e2) {
-          showToast('复制失败, 请使用下载统计');
+          showToast(t('ui.toastStatsCopyFail', '复制失败, 请使用下载统计'));
         }
       }
     }
 
     downloadStatsJson() {
       if (downloadJsonFile('svi-stats-' + new Date().toISOString().slice(0, 10) + '.json', StatsManager.exportJson())) {
-        showToast('统计文件已开始下载');
+        showToast(t('ui.toastStatsDownloaded', '统计文件已开始下载'));
       } else {
-        showToast('下载失败');
+        showToast(t('ui.toastDownloadFail', '下载失败'));
       }
     }
 
@@ -2887,7 +2928,7 @@
       this.refreshPowerUi();
       this.refreshCapCards();
       this.syncVisuals();
-      showToast(v ? '本站反色已开启 (热生效)' : '本站反色已停用 (热生效)');
+      showToast(v ? t('ui.toastSiteOn', '本站反色已开启 (热生效)') : t('ui.toastSiteOff', '本站反色已停用 (热生效)'));
     }
 
     // v6.4: 清除本站覆盖（本站三态项全部回到「继承」）。
@@ -3366,24 +3407,24 @@
 
     syncVisuals() {
       if (this.invertBtn) {
-        this.invertBtn.textContent = runtime.invertActive ? '视频:开' : '视频:关';
+        this.invertBtn.textContent = runtime.invertActive ? t('ui.videoOn', '视频:开') : t('ui.videoOff', '视频:关');
         this.invertBtn.classList.toggle('active', runtime.invertActive);
       }
 
       if (this.autoBtn) {
-        this.autoBtn.textContent = state.autoDetect ? '智能:开' : '智能:关';
+        this.autoBtn.textContent = state.autoDetect ? t('ui.autoOn', '智能:开') : t('ui.autoOff', '智能:关');
         this.autoBtn.classList.toggle('active', state.autoDetect);
       }
 
       if (this.imgBtn) {
         const imgOn = !!state.imageInvert && getSiteProfile().imageInvert !== false;
-        this.imgBtn.textContent = imgOn ? '图片:开' : '图片:关';
+        this.imgBtn.textContent = imgOn ? t('ui.imgOn', '图片:开') : t('ui.imgOff', '图片:关');
         this.imgBtn.classList.toggle('active', imgOn);
       }
 
       if (this.bgBtn) {
         const bgrOn = !!getSiteProfile().bgReplace;
-        this.bgBtn.textContent = bgrOn ? '背景:开' : '背景:关';
+        this.bgBtn.textContent = bgrOn ? t('ui.bgOn', '背景:开') : t('ui.bgOff', '背景:关');
         this.bgBtn.classList.toggle('active', bgrOn);
       }
 

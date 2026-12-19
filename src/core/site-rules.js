@@ -1,8 +1,11 @@
+import { prefsRevision, state } from './state-prefs.js';
+import { hostMatchesPattern, profileKey } from './utils-actions.js';
+
   // ==========================================
   // 5. 内置站点规则库与站点档案解析 (BUILTIN_RULES & SiteProfile)
   //    v3.0: 内置规则降级为"种子/兜底"层 —— 学习规则 (RuleLearner) 优先于它
   // ==========================================
-  const BUILTIN_RULES = [
+  export const BUILTIN_RULES = [
     {
       pattern: 'bilibili.com',
       name: '哔哩哔哩',
@@ -205,7 +208,7 @@
   }
 
   // 站点档案解析 (纯函数, 可单测): effective = merge(全局默认, 内置规则, 用户本站覆盖)
-  function resolveSiteProfile(host) {
+  export function resolveSiteProfile(host) {
     const rule = state.rulesEnabled === false ? null : findBuiltinRule(host);
     const overrideEntry = findUserOverride(host);
     const override = overrideEntry ? overrideEntry.override : null;
@@ -277,9 +280,9 @@
   }
 
   // 每主机 + 偏好版本号缓存
-  const profileCache = new Map();
+  export const profileCache = new Map();
 
-  function getSiteProfile() {
+  export function getSiteProfile() {
     const host = profileKey();
     const cached = profileCache.get(host);
     if (cached && cached.rev === prefsRevision) return cached.profile;
@@ -321,7 +324,7 @@
   let rootUnreadyWarned = false;
   const ROOT_WATCH_MAX_TRIES = 8; // 有界兜底: 约 0+50+100+…+350 ≈ 1.4s, 之后只告警不再轮询
 
-  function sviStyleRoot() {
+  export function sviStyleRoot() {
     return document.head || document.documentElement || null;
   }
 
@@ -336,7 +339,7 @@
     return true;
   }
 
-  function mountStyleNode(el) {
+  export function mountStyleNode(el) {
     if (!el) return el;
     const id = el.id || '';
     if (id) {
@@ -353,7 +356,7 @@
     return el;
   }
 
-  function whenRootReady(fn) {
+  export function whenRootReady(fn) {
     if (typeof fn !== 'function') return;
     if (document.documentElement) {
       flushRootReady(); // 顺手把排队中的样式节点补挂掉 (此时根已在)

@@ -1,9 +1,19 @@
+import { DEFAULT_PREFS, PRESETS, runtime } from './config-constants.js';
+import { applyVideoTune, savePrefs, state, updateImageFilterCss } from './state-prefs.js';
+import { showToast } from './utils-actions.js';
+import { getSiteProfile } from './site-rules.js';
+import { timelineLearner } from './timeline-learner.js';
+import { frameSequenceDecision, mediaDominantViewport } from './fx-math.js';
+import { applyPageDarkForSite } from './bg-replace-engine.js';
+import { regionRenderOnSceneChange } from './media-coverage-region.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 11. 无对抗人机协同状态机 (HILStateMachine) —— 视频状态仅存 runtime (标签页隔离)
   //     v3.0: rVFC 逐帧采样 (检测→滤镜延迟 ≤ ~2 合成帧), 250ms 轮询保留为无 rVFC 时的回退;
   //     时间线记忆预布防 + 媒体主导判定 (视频占屏 ≥55% 时挂起背景扫描)
   // ==========================================
-  class HILStateMachine {
+  export class HILStateMachine {
     constructor(probe, detector, ui, videoFx) {
       this.probe = probe;
       this.detector = detector;

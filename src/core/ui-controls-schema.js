@@ -2,12 +2,12 @@
   // 22. UI 组件库 (R5: 去重全部模态/面板构建; 行返回 {row, sync()}, 区块聚合 syncAll)
   //     XSS 加固: 动态数据一律 textContent/DOM API, 绝不 innerHTML 插值
   // ==========================================
-  /* v6.4-SETTINGS-SCHEMA-START */
+  /*! v6.4-SETTINGS-SCHEMA-START */
   // v6.4 R1: 设置项的**单一真源**（分组 / 控件 / 标签 / 范围）。
   // 真源在用户脚本内，构建时由 scripts/build-extension.js 抽给扩展设置页（options）。
   // 断言的键面：每条 item 的 key 必须存在于 DEFAULT_PREFS；`kind` 决定用哪个控件渲染。
   // 注意：这里的标签文案**照搬面板自身的行定义**（构建期机械抽取，非另写一份），R2 面板重建后两处同源。
-  const SVI_SETTINGS_SCHEMA = [
+  export const SVI_SETTINGS_SCHEMA = [
     { id: "appearance", title: "外观与画面", items: [
       { key: "presetId", tier: "basic", kind: "select", label: "反色预设", hint: "整体配色取向", options: [["soft-gray", "柔和灰"], ["amoled", "夜间纯黑"], ["custom", "自定义"]] },
       { key: "hoverRestore", tier: "basic", kind: "toggle", label: "悬停显示原图", hint: "悬停已反色图片时临时显示原图，移出后恢复反色视图" },
@@ -155,10 +155,10 @@
     // 数据与备份: （本区块无可直接承载的偏好项）
     // 当前页媒体: （本区块无可直接承载的偏好项）
   ];
-  /* v6.4-SETTINGS-SCHEMA-END */
+  /*! v6.4-SETTINGS-SCHEMA-END */
 
-  /* v6.4-CONTROLS-START */
-  const SviControls = {
+  /*! v6.4-CONTROLS-START */
+  export const SviControls = {
     // 基础元素构造器: attrs 支持 class/style/on*/常用属性; children 支持 字符串/节点/数组/null
     h(tag, attrs, ...children) {
       const el = document.createElement(tag);
@@ -741,7 +741,7 @@
     font: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3.2 13 L7.2 3.2 L11.2 13 M4.9 9.7 H9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
     clock: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 4.3 V8.2 L10.7 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
   });
-  /* v6.4-CONTROLS-END */
+  /*! v6.4-CONTROLS-END */
 
   // v6.4 R2a: 旧 `ui` 转发垫片已删除 —— 面板 118 处调用点直接走 SviControls.*,
   //   控件的 DOM 构造全文件只有这一处实现 (单测断言 `ui.*` 调用点为 0, 防垫片复活)。

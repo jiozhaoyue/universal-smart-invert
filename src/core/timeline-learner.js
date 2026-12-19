@@ -1,3 +1,8 @@
+import { Store } from './store.js';
+import { state } from './state-prefs.js';
+import { hash32, profileKey } from './utils-actions.js';
+import { lookupSegment, mergeSegments } from './fx-math.js';
+
   // ==========================================
   // 10. 时间线学习器 (TimelineLearner - R3 预测性视频反色)
   //     反色生效期间记录 [t0,t1] 片段, 按 duration|src指纹 归并持久化 (svi:timeline);
@@ -5,13 +10,18 @@
   // ==========================================
   class TimelineLearner {
     constructor() {
-      this.data = Store.get('timeline', {});
-      if (!this.data || typeof this.data !== 'object' || Array.isArray(this.data)) this.data = {};
+      this.data = {};
       this.recording = null;        // { key, fp, t0 }
       this.takeoverPauseUntil = 0;  // 手动切换后的反抢占窗口
       this.MAX_VIDEOS = 50;
       this.MAX_SEGS = 40;
       this.MERGE_GAP_MS = 2000;
+    }
+
+    reload() {
+      this.data = Store.get('timeline', {});
+      if (!this.data || typeof this.data !== 'object' || Array.isArray(this.data)) this.data = {};
+      return this.data;
     }
 
     // 指纹: duration + '|' + srcCode (src 前 8 位散列; blob/MediaStream 源无稳定 src → 退化为时长指纹)
@@ -135,5 +145,5 @@
   }
 
   // 顶层实例 (供 UI 与启动引导直接使用; Node 单测可经 window.__svi.RuleLearner/Store 访问)
-  const timelineLearner = new TimelineLearner();
+  export const timelineLearner = new TimelineLearner();
 

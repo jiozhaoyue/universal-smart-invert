@@ -149,6 +149,8 @@ const SVI_DEFAULTS = {
 };
 
 const $ = (id) => document.getElementById(id);
+const I18N = window.__sviI18n || null;
+const tr = (key, fallback, vars) => (I18N && typeof I18N.t === 'function' ? I18N.t(key, fallback, vars) : (fallback !== undefined ? fallback : key));
 
 let tabId = null;
 
@@ -193,7 +195,9 @@ async function loadSnapshot() {
 
   // 反色页签
   $('ver').textContent = 'v' + (snap.version || '');
-  const variantLabel = { full: '合体', image: '图片', video: '视频' }[snap.variant || 'full'] || (snap.variant || 'full');
+  const vk = snap.variant || 'full';
+  const variantLabel = tr('variant.' + vk, { full: '合体', image: '图片', video: '视频' }[vk] || vk);
+  const variantLong = tr('variant.' + vk + 'Long', variantLabel + '版 (' + vk + ')');
   const vb = $('variant-badge');
   if (vb) { vb.textContent = variantLabel; vb.hidden = false; }
   $('power').checked = snap.siteActive !== false;
@@ -211,22 +215,30 @@ async function loadSnapshot() {
   // 本站页签
   $('host').textContent = snap.host || location.hostname || '';
   const c = snap.counts || {};
-  $('counts').textContent =
-    `已反色图片 ${c.inverted || 0} · 特效图 ${c.fx || 0} · 背景图 ${c.bginv || 0} · 视频 ${c.video || 0} / 共 ${c.img || 0} 图`;
-  const modeLabel = { all: '全部启用', blacklist: '黑名单', whitelist: '白名单' }[snap.siteMode] || '全部启用';
+  $('counts').textContent = tr(
+    'popup.countsFmt',
+    `已反色图片 ${c.inverted || 0} · 特效图 ${c.fx || 0} · 背景图 ${c.bginv || 0} · 视频 ${c.video || 0} / 共 ${c.img || 0} 图`,
+    { inverted: c.inverted || 0, fx: c.fx || 0, bginv: c.bginv || 0, video: c.video || 0, img: c.img || 0 }
+  );
+  const modeKey = snap.siteMode || 'all';
+  const modeLabel = tr('schema.opt.siteMode.' + modeKey, { all: '全部启用', blacklist: '黑名单', whitelist: '白名单' }[modeKey] || '全部启用');
   $('site-mode').textContent = modeLabel;
-  $('site-counts').textContent = `黑名单 ${snap.blacklistCount || 0} · 白名单 ${snap.whitelistCount || 0}`;
-  $('overridden').textContent = (snap.overriddenSites || 0) + ' 个站点';
+  $('site-counts').textContent = tr(
+    'popup.siteCountsFmt',
+    `黑名单 ${snap.blacklistCount || 0} · 白名单 ${snap.whitelistCount || 0}`,
+    { blacklist: snap.blacklistCount || 0, whitelist: snap.whitelistCount || 0 }
+  );
+  $('overridden').textContent = tr('popup.overriddenFmt', (snap.overriddenSites || 0) + ' 个站点', { count: snap.overriddenSites || 0 });
   const preview = Array.isArray(snap.listPreview) ? snap.listPreview : [];
   $('list-preview').textContent = preview.length
     ? preview.join(' · ') + (snap.siteMode === 'whitelist' ? (snap.whitelistCount > preview.length ? ' …' : '') : (snap.blacklistCount > preview.length ? ' …' : ''))
-    : '（名单为空，可在设置面板里维护）';
+    : tr('popup.listEmpty', '（名单为空，可在设置面板里维护）');
   document.querySelector('.power-row').classList.toggle('off', snap.siteActive === false);
 
   // 更多页签
   $('ver-more').textContent = 'v' + (snap.version || '');
   const vm = $('variant-more');
-  if (vm) vm.textContent = variantLabel + '版 (' + (snap.variant || 'full') + ')';
+  if (vm) vm.textContent = variantLong;
 }
 
 $('power').addEventListener('change', async (e) => {
@@ -275,7 +287,9 @@ $('reset-site').addEventListener('click', async () => {
   const btn = $('reset-site');
   const res = await send({ type: 'svi-site-reset' });
   const old = btn.textContent;
-  btn.textContent = res && res.ok ? (res.cleared ? '已清除本站覆盖' : '本站没有覆盖') : '清除失败（本页不可用）';
+  btn.textContent = res && res.ok
+    ? (res.cleared ? tr('popup.resetCleared', '已清除本站覆盖') : tr('popup.resetNone', '本站没有覆盖'))
+    : tr('popup.resetFail', '清除失败（本页不可用）');
   setTimeout(() => { btn.textContent = old; }, 1400);
   loadSnapshot();
 });

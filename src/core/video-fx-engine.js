@@ -1,9 +1,15 @@
+import { PRESETS, hexToRgb, runtime } from './config-constants.js';
+import { state } from './state-prefs.js';
+import { showToast } from './utils-actions.js';
+import { mergeSegments } from './fx-math.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 17. 视频特效引擎 (VideoFxEngine - R2 GPU 覆盖层 + PiP)
   //     仅当视频已有 positioned/transformed 祖先时创建覆盖层 (绝不改动站点布局);
   //     rVFC 逐帧渲染, 内部尺寸 ≤1080p, 暂停/隐藏时挂起; WebGL 不可用 → 静默回退 CSS 路径
   // ==========================================
-  class VideoFxEngine {
+  export class VideoFxEngine {
     constructor(probe) {
       this.probe = probe || null;
       this.available = true;
@@ -469,7 +475,7 @@
   //      硬边界（公开见 LIMITATIONS.md）：仅适用于同源 / 放行 CORS、非 DRM、非直播的有限时长视频；
   //      遇到 DRM/CORS/直播/无 src 自动静默退出并写入诊断 reason，绝不偷跑流量或卡死主播放器。
   // ==========================================
-  class VideoPrefetchScanner {
+  export class VideoPrefetchScanner {
     constructor(timeline) {
       this.timeline = timeline || null;
       this.status = 'idle'; // idle | scanning | degraded
@@ -634,7 +640,7 @@
   }
 
   // 媒体主导判定消费口: 播放中的大视频占屏时挂起背景类扫描 (通用启发, 无需站点规则)
-  function mediaDominanceActive() {
+  export function mediaDominanceActive() {
     try {
       const hil = window.__svi && window.__svi.engines ? window.__svi.engines.hil : null;
       return !!(hil && hil.mediaDominant);

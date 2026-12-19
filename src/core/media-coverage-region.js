@@ -1,10 +1,19 @@
+import { Store } from './store.js';
+import { savePrefs, state } from './state-prefs.js';
+import { applyInvertState, profileKey, requestIdle, showToast } from './utils-actions.js';
+import { ShadowDomRegistry } from './shadow-dom.js';
+import { REGION_DEFAULTS, analyzeSrc, buildBgGuardInfo, deriveRegionExpr, evaluateImagePixels, getEvalPrefs, passesCoverGuard, regionByElement, regionBySrc, regionCache, regionCacheDelete, regionComponents, regionCoverage, regionMaskKeyFor, regionMaskTake, validateRegionMask } from './image-pixels.js';
+import { selectorStem } from './fx-math.js';
+import { mediaDominanceActive } from './video-fx-engine.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 20. 媒体覆盖引擎 (MediaCoverageEngine - R8: canvas / 视频海报)
   //     canvas: 变更驱动 + 空闲扫描 (预算 100/轮), 渲染 ≥120×80 且未污染才评估;
   //     海报: 复用图片解码链评估, 浅色 → data-svi-poster (播放即由 play 事件摘除滤镜);
   //     绝不触碰 .svi-fx-overlay 画布 (特效引擎自有的 GPU 画布)
   // ==========================================
-  class MediaCoverageEngine {
+  export class MediaCoverageEngine {
     constructor() {
       this.checked = new WeakSet();     // 已判定 canvas (DOM 引用级, 无泄漏)
       this.posterCache = new Map();     // poster url → isLight (LRU 100)
@@ -220,7 +229,7 @@
   // ==========================================
 
   // 覆盖层降级原因码 → 计数键 (固定键集, 对齐 freshCounters 的既有约定)
-  const REGION_RENDER_DEGRADES = {
+  export const REGION_RENDER_DEGRADES = {
     'ancestor-filter': 'regionRenderDegradeAncestorFilter',
     'ancestor-opacity': 'regionRenderDegradeAncestorOpacity',
     'ancestor-blend': 'regionRenderDegradeAncestorBlend',
@@ -255,7 +264,7 @@
   //   posX/posY 是 object-position 的百分比 (0~1, 默认 0.5) —— 与规范一致:
   //   偏移量 = (盒尺寸 - 内容尺寸) * 百分比 (所以 cover 时它是负数, 表示裁切的起点)。
   //   固有尺寸未知 (0) → 退化为 fill (无法算比例, 只能铺满)。
-  function regionContentRect(natW, natH, boxW, boxH, fit, posX, posY) {
+  export function regionContentRect(natW, natH, boxW, boxH, fit, posX, posY) {
     const w0 = Number(boxW) || 0;
     const h0 = Number(boxH) || 0;
     const nw = Number(natW) || 0;
@@ -287,7 +296,7 @@
   //   为什么"先进元素盒坐标再 100% 铺满", 而不是用 mask-size 百分比:
   //   letterbox 与裁切需要同时表达缩放**与偏移**, 而 mask-position 的百分比语义
   //   (相对"多余空间") 与"内容盒偏移"不是同一件事; 统一映射后两种表达只是同一套变换的两个消费者。
-  function regionBoxGrid(mask, rect, elemW, elemH, outN) {
+  export function regionBoxGrid(mask, rect, elemW, elemH, outN) {
     const n = Math.max(4, Math.min(64, Math.round(outN || mask.gw || 16)));
     const cells = new Uint8Array(n * n);
     if (!mask || !mask.data || !rect || rect.w <= 0 || rect.h <= 0 || elemW <= 0 || elemH <= 0) {
@@ -312,7 +321,7 @@
   //   于是 I7「两表达渲染结果像素级等价」是**构造性成立**的:
   //   矢量表达就是同一份元素盒网格的 ≤K 个精确矩形, 与位图表达逐格一致。
   //   (这也让消费方不需要分支: 只读 expr.kind。)
-  function regionRenderExpr(mask, rect, elemW, elemH, opts) {
+  export function regionRenderExpr(mask, rect, elemW, elemH, opts) {
     const box = regionBoxGrid(mask, rect, elemW, elemH, opts && opts.n);
     const expr = deriveRegionExpr(box.cells, box.n, box.n, opts || REGION_DEFAULTS);
     return { n: box.n, cells: box.cells, expr: expr };
@@ -325,7 +334,7 @@
   //   (filter / opacity<1 / mix-blend-mode / 自身 backdrop-filter 都是分组隔离属性),
   //   覆盖层于是只能采样到"该祖先之后"的内容 —— 也就是看不到媒体本身的像素。
   //   命中即**显式降级** (退回整图判定), 绝不静默失效。
-  function regionRootVerdict(styles) {
+  export function regionRootVerdict(styles) {
     const list = styles || [];
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
@@ -346,7 +355,7 @@
   //   优先级: **用户显式配置的元素级滤镜 > 部分反色**。
   //   图片特效 (luma/grayscale/sepia/custom) 与视频画面调节 (videoTune) 都是元素级 filter,
   //   与「本层要求元素本体 filter: none」直接冲突。它们是用户逐项选出来的, 不能被自动区域分割静默顶掉。
-  function regionMutexVerdict(el, st) {
+  export function regionMutexVerdict(el, st) {
     const s = st || state;
     const isVideo = !!(el && el.tagName === 'VIDEO');
     try {
@@ -366,7 +375,7 @@
 
   const REGION_FILTER_FALLBACK = 'invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.90)';
 
-  const RegionRenderEngine = {
+  export const RegionRenderEngine = {
     mounts: new Map(),        // Element → 记录
     epoch: 0,                 // 偏好变更递增 → 祖先链探测缓存失效
     rootCache: (typeof WeakMap === 'function') ? new WeakMap() : null,
@@ -894,7 +903,7 @@
 
   // finalizeInvert 的挂载钩子。放在这里 (而不是引擎里) 是为了让引擎与决策管线解耦:
   //   **返回值即语义** —— true 表示本层已接管, 调用方不得再写元素级反色。
-  function regionRenderTryMount(el, src) {
+  export function regionRenderTryMount(el, src) {
     if (!RegionRenderEngine.enabled()) return false;
     let mask = null;
     try {
@@ -909,12 +918,12 @@
   }
 
   // 非反色结论 / 关闭开关时的清理入口
-  function regionRenderUnmount(el, why) {
+  export function regionRenderUnmount(el, why) {
     return RegionRenderEngine.unmount(el, why || 'keep');
   }
 
   // 视频场景跃变入口 (被视频状态机的 setInvertState 调用; 节流与降级都在引擎里)
-  function regionRenderOnSceneChange(el) {
+  export function regionRenderOnSceneChange(el) {
     if (!RegionRenderEngine.enabled()) return false;
     return RegionRenderEngine.onSceneChange(el);
   }
@@ -939,7 +948,7 @@
   // ---- 差分构造 (纯函数, 单测契约 / design D2) ----
 
   // 点坐标 → 元素盒网格格号 (纯函数)。越界返回 -1 (调用方必须处理, 不允许"点到边外随便翻一块")
-  function regionCellFromPoint(x, y, n, boxW, boxH) {
+  export function regionCellFromPoint(x, y, n, boxW, boxH) {
     if (!(boxW > 0) || !(boxH > 0) || !(n > 0)) return -1;
     if (x < 0 || y < 0 || x >= boxW || y >= boxH) return -1;
     const cx = Math.min(n - 1, Math.floor((x / boxW) * n));
@@ -953,7 +962,7 @@
   //   连通域, 再点一下就会翻转整张图 (实测踩到)。翻转用**翻转集 flips**表达, 于是:
   //     corrected = ours XOR flips,  diff = flips,  再点同一区域 → flips 归零 → changed=false
   //   返回 { corrected, diff, flips, changed }: changed=false 表示这次点击等于"翻回原位" (不产样本)。
-  function regionDiffFromFlip(ours, n, cellIndex, flips) {
+  export function regionDiffFromFlip(ours, n, cellIndex, flips) {
     const out = { corrected: null, diff: null, flips: null, changed: false };
     if (!ours || !n || cellIndex < 0 || cellIndex >= ours.length) return out;
     const next = flips && flips.length === ours.length ? Uint8Array.from(flips) : new Uint8Array(ours.length);
@@ -982,7 +991,7 @@
   }
 
   // 差分统计: toInvert = 我们没反、用户要反; toKeep = 我们反了、用户要保原色
-  function regionDiffStats(ours, corrected) {
+  export function regionDiffStats(ours, corrected) {
     const st = { toInvert: 0, toKeep: 0, unchanged: 0, total: 0 };
     if (!ours || !corrected || ours.length !== corrected.length) return st;
     for (let i = 0; i < ours.length; i++) {
@@ -1021,7 +1030,7 @@
   //   方向的直觉: 用户把我们抠掉的区域翻回"反色" → 我们抠多了 → 面积门该更保守 (变大);
   //   用户把我们反色的区域翻成"保持原色" → 我们抠少了 → 面积门该更激进 (变小)。
   //   四道护栏 (全部可单测): 累积门 / 方向一致性 ≥2/3 / 单次幅度上限 / 结果钳制。
-  function regionCalibrationAdvice(samples, current, opts) {
+  export function regionCalibrationAdvice(samples, current, opts) {
     const o = opts || {};
     const minSamples = Math.max(1, Math.round(o.minSamples != null ? o.minSamples : 5));
     const step = Number(o.step) > 0 ? Number(o.step) : 0.005;
@@ -1064,7 +1073,7 @@
   // ---- 自校准的应用与回滚 (R3 / design D4) ----
 
   // 当前自校准状态 (v6-4 的面板数据源: 累积样本数 / 最近一次校准 / 回滚入口)
-  function regionCalibrationState() {
+  export function regionCalibrationState() {
     const d = regionCorrectionStore.load();
     return {
       enabled: state.regionCalibrate === true,
@@ -1079,7 +1088,7 @@
 
   // 评估并应用。**只在开关开启时真正写参数**; 返回建议对象 (含 reason) 便于观测与单测。
   //   写点唯一: state.regionMinAreaRatio —— 其余分割参数与整图判定阈值一律不碰 (R3 的硬约束)。
-  function regionCalibrateNow(opts) {
+  export function regionCalibrateNow(opts) {
     const d = regionCorrectionStore.load();
     const advice = regionCalibrationAdvice(d.samples, state.regionMinAreaRatio, Object.assign({
       minSamples: state.regionCalibrateMinSamples,
@@ -1104,7 +1113,7 @@
   }
 
   // 一键回滚到默认参数 (单一真源: REGION_DEFAULTS.minAreaRatio)
-  function regionCalibrateRollback() {
+  export function regionCalibrateRollback() {
     const d = regionCorrectionStore.load();
     const from = Number(state.regionMinAreaRatio);
     const to = REGION_DEFAULTS.minAreaRatio;
@@ -1118,7 +1127,7 @@
 
   // ---- 持久化 (复用 Store; 绝不新建第二套机制 / design D3) ----
 
-  const regionCorrectionStore = {
+  export const regionCorrectionStore = {
     data: null,
     load() {
       if (this.data) return this.data;
@@ -1179,7 +1188,7 @@
 
   // ---- 纠正模式 (R1 / design D1·D5): 可视化 + 一次点击翻转 ----
 
-  const RegionCorrection = {
+  export const RegionCorrection = {
     active: false,
     activeEl: null,
     layer: null,            // 可视化层 (只在模式内存在; pointer-events:auto —— 唯一可点的层)
@@ -1363,7 +1372,7 @@
   }
 
   // 渲染层取用纠正结果 (有纠正 → 用纠正后的网格重算表达; 否则原样返回)
-  function regionCorrectionPatch(el, src, built) {
+  export function regionCorrectionPatch(el, src, built) {
     try {
       if (!RegionCorrection.enabled() && !regionCorrectionStore.load().samples.length) return built;
       const flips = RegionCorrection.flipsFor(el, src, built.n);

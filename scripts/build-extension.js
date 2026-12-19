@@ -217,9 +217,14 @@ __BODY__
 
 // —— main ——
 
+const VARIANT_SRC = VARIANT === 'full'
+  ? SRC
+  : path.join(ROOT, 'dist', 'userscript', `universal-smart-invert.${VARIANT}.user.js`);
+
 function main() {
-  const source = fs.readFileSync(SRC, 'utf8');
-  const meta = parseMetadata(source);
+  const source = fs.readFileSync(VARIANT_SRC, 'utf8');
+  const fullSource = VARIANT === 'full' ? source : fs.readFileSync(SRC, 'utf8');
+  const meta = parseMetadata(fullSource);
 
   if (!meta.version) fail('@version not found in userscript header');
   if (!meta.name) fail('@name not found in userscript header');
@@ -238,15 +243,10 @@ function main() {
     }
   }
 
-  // Core body: strip the metadata block, inject variant flag if non-full.
+  // Core body: strip the metadata block (variant is already compiled in via esbuild define).
   let body = source
     .replace(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/, '')
     .trim();
-  if (VARIANT !== 'full') {
-    const markerRe = /\/\* SVI_VARIANT_START \*\/'full'\/\* SVI_VARIANT_END \*\//;
-    if (!markerRe.test(body)) fail('SVI_VARIANT_START/END marker not found in userscript');
-    body = body.replace(markerRe, `/* SVI_VARIANT_START */'${VARIANT}'/* SVI_VARIANT_END */`);
-  }
 
   const content = prelude(version).replace('__BODY__', () => body);
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -392,8 +392,8 @@ function main() {
   //   （test.js 的零字面量断言会把 options.html 里 token 块之外的 #hex / rgba() 全部揪出来，
   //   抽块后的面板 CSS 必须保持零字面量 —— 面板 CSS 本身已经全部走 var(--svi-*)。）
   const panelCss = (() => {
-    const m = /const css = `([\s\S]*?)`;/.exec(source);
-    if (!m) fail('panel CSS template (const css = `...`) not found in userscript');
+    const m = /(?:const|var) css = `([\s\S]*?)`;/.exec(source);
+    if (!m) fail('panel CSS template (const/var css = `...`) not found in userscript');
     const stripped = m[1].replace(/\/\* v6\.4-TOKENS-START \*\/[\s\S]*?\/\* v6\.4-TOKENS-END \*\//,
       '/* 设计 token 由上方 SVI_TOKEN_INJECT 占位注入，此处不再重复定义 */');
     if (stripped === m[1]) fail('panel CSS 里没找到 v6.4-TOKENS 块 —— 抽块前请先确认锚点还在');
@@ -407,7 +407,7 @@ function main() {
   //   v0.6.15 (D2): 这两块要**先于** HTML 产物处理抽出 —— popup.html 的下拉选项集
   //   也改为构建期从 schema 注入（此前手写第二份选项集漂移成 4/8）。
   const extractBlock = (what, startMark, endMark) => {
-    const re = new RegExp('/\\* ' + startMark + ' \\*/([\\s\\S]*?)/\\* ' + endMark + ' \\*/');
+    const re = new RegExp('/\\*!? ' + startMark + ' \\*/([\\s\\S]*?)/\\*!? ' + endMark + ' \\*/');
     const m = re.exec(source);
     if (!m) fail(what + ' block not found in userscript (expected ' + startMark + '/' + endMark + ')');
     return m[1].trim();
@@ -416,7 +416,7 @@ function main() {
   const schemaBlock = extractBlock('settings schema', 'v6\\.4-SETTINGS-SCHEMA-START', 'v6\\.4-SETTINGS-SCHEMA-END');
 
   // 默认值表：DEFAULT_PREFS 是纯字面量（构建期已核对块内无外部标识符），故可直接求值。
-  const dpMatch = /const DEFAULT_PREFS = (\{[\s\S]*?\n  \});/.exec(source);
+  const dpMatch = /(?:const|var) DEFAULT_PREFS = (\{[\s\S]*?\n  \});/.exec(source);
   if (!dpMatch) fail('DEFAULT_PREFS not found in userscript');
   let defaults = null;
   try {
@@ -427,7 +427,7 @@ function main() {
 
   // 浅色色卡清单（`chipsOf` 控件的候选项）：同样是**构建期抽出**而非在扩展页里另写一份。
   //   options 页只拿得到色卡的 id/名称/颜色，判定用的 rgb 三元组留在脚本侧（页面不需要）。
-  const cpMatch = /const IMG_COLOR_PRESETS = (\[[\s\S]*?\n  \]);/.exec(source);
+  const cpMatch = /(?:const|var) IMG_COLOR_PRESETS = (\[[\s\S]*?\n  \]);/.exec(source);
   if (!cpMatch) fail('IMG_COLOR_PRESETS not found in userscript');
   let colorPresets = null;
   try {
@@ -441,7 +441,7 @@ function main() {
 
   // v0.6.15 (D7): 预设参数表 —— options 页选回预设时要把四个画面微调键重置成预设值
   //   （与脚本侧 onUserSelectPreset 同语义）。PRESETS 同为纯字面量，构建期求值抽出。
-  const ppMatch = /const PRESETS = (\{[\s\S]*?\n  \});/.exec(source);
+  const ppMatch = /(?:const|var) PRESETS = (\{[\s\S]*?\n  \});/.exec(source);
   if (!ppMatch) fail('PRESETS not found in userscript');
   let presetsTable = null;
   try {
@@ -486,7 +486,7 @@ function main() {
           fail('SVI_SCHEMA_OPTIONS:' + key + ' —— schema 里没有这个 select 项（popup.html 占位键拼错?）');
         }
         if (key === 'imgFxMode') injectedImgFxOptions++;
-        return item.options.map((o) => '<option value="' + o[0] + '">' + o[1] + '</option>').join('\n        ');
+        return item.options.map((o) => '<option value="' + o[0] + '" data-i18n="schema.opt.' + key + '.' + o[0] + '">' + o[1] + '</option>').join('\n        ');
       });
       if (f === 'popup.html' && injectedImgFxOptions !== 1) {
         fail('popup.html 的 imgFxMode 占位注入了 ' + injectedImgFxOptions + ' 次（应为 1）—— 占位写重了?');

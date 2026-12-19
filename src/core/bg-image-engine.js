@@ -1,7 +1,15 @@
+import { state } from './state-prefs.js';
+import { ACTIONS, applyResolvedAction, extractCssUrls, getMediaSrc, loadImageEl, maskedDarkContext, requestIdle, resolveElementAction, resolveStage } from './utils-actions.js';
+import { getSiteProfile } from './site-rules.js';
+import { ShadowDomRegistry } from './shadow-dom.js';
+import { analyzeSrc, buildBgGuardInfo, getEvalPrefs, passesCoverGuard } from './image-pixels.js';
+import { mediaDominanceActive } from './video-fx-engine.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 18. 背景图反色引擎 (BgImageEngine - B站评论缩略图等 background-image 元素)
   // ==========================================
-  class BgImageEngine {
+  export class BgImageEngine {
     constructor() {
       this.cache = new Map();       // url → isLight (每 URL 缓存)
       this.failed = new Map();      // url → 失败时间戳 (TTL 60s)

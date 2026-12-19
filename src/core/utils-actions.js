@@ -1,7 +1,14 @@
+import { CHROME_CONTEXT_SELECTOR, CONTENT_CONTEXT_SELECTOR, closestContextHit, runtime } from './config-constants.js';
+import { Store } from './store.js';
+import { savePrefs, state } from './state-prefs.js';
+import { selectorStem } from './fx-math.js';
+import { ruleLearner } from './rule-learner.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 4. 通用工具函数 (颜色 / 模式匹配 / 调度 / 手动覆盖)
   // ==========================================
-  function parseColorString(str) {
+  export function parseColorString(str) {
     if (!str || typeof str !== 'string') return null;
     const s = str.trim().toLowerCase();
     if (s === 'transparent' || s === 'none') return [0, 0, 0, 0];
@@ -51,11 +58,11 @@
   }
 
   // ITU-R BT.601 快速整数明度 (0 ~ 255)
-  function relLuminance(r, g, b) {
+  export function relLuminance(r, g, b) {
     return (r * 77 + g * 150 + b * 29) >> 8;
   }
 
-  function rgbToHsl(r, g, b) {
+  export function rgbToHsl(r, g, b) {
     r /= 255; g /= 255; b /= 255;
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
@@ -75,7 +82,7 @@
     return [h, s * 100, l * 100];
   }
 
-  function hslToRgb(h, s, l) {
+  export function hslToRgb(h, s, l) {
     s /= 100; l /= 100;
     const k = (n) => (n + h / 30) % 12;
     const a = s * Math.min(l, 1 - l);
@@ -88,7 +95,7 @@
   }
 
   // 浅色 → 深色映射: 保留色相, 明度反转并限制在 [8, 92], 饱和度压到 48 以内 (纯函数)
-  function mapLightToDark(r, g, b) {
+  export function mapLightToDark(r, g, b) {
     const hsl = rgbToHsl(r, g, b);
     const l2 = Math.min(92, Math.max(8, 100 - hsl[2]));
     const s2 = Math.min(hsl[1], 48);
@@ -96,7 +103,7 @@
   }
 
   // 深色 → 浅色映射 (文字用, 与背景映射互为镜像)
-  function mapDarkToLight(r, g, b) {
+  export function mapDarkToLight(r, g, b) {
     const hsl = rgbToHsl(r, g, b);
     const l2 = Math.min(92, Math.max(8, 100 - hsl[2]));
     const s2 = Math.min(hsl[1], 48);
@@ -104,7 +111,7 @@
   }
 
   // 边框映射: 映射为中间偏暗的色调, 保证深色底上仍可见
-  function mapBorderToDark(r, g, b) {
+  export function mapBorderToDark(r, g, b) {
     const hsl = rgbToHsl(r, g, b);
     const l2 = Math.min(46, Math.max(18, 100 - hsl[2]));
     const s2 = Math.min(hsl[1], 40);
@@ -114,7 +121,7 @@
   // ===== v4.2 P1/P2: 动态深色主题调节 (纯函数, 单测契约) =====
   // 默认参数 (pure-black/1/1) 恒等 —— 既有桶配色与 bench 登录块隔离场景不受影响。
   // tone 只染背景/边框 (文字用 'pure-black' 传入以保持可读), brightness/contrast 作用于全部。
-  function applyDynamicThemeAdjust(rgb, tone, brightness, contrast) {
+  export function applyDynamicThemeAdjust(rgb, tone, brightness, contrast) {
     let r = rgb[0], g = rgb[1], b = rgb[2];
     if (tone === 'dark-gray') {
       // 抬底: 深色端不低于 ~#1a1c20 一带, 纯黑改深灰, 长时间阅读更柔和 (微冷偏防脏灰)
@@ -147,7 +154,7 @@
     ];
   }
 
-  function quantizeRgb(rgb) {
+  export function quantizeRgb(rgb) {
     return [
       Math.max(0, Math.min(255, Math.round(rgb[0] / 8) * 8)),
       Math.max(0, Math.min(255, Math.round(rgb[1] / 8) * 8)),
@@ -155,16 +162,16 @@
     ];
   }
 
-  function rgbToHex(rgb) {
+  export function rgbToHex(rgb) {
     return '#' + rgb.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
   }
 
-  function bucketKey(rgb) {
+  export function bucketKey(rgb) {
     return rgbToHex(quantizeRgb(rgb));
   }
 
   // 原色屏蔽判定: 各通道差值均不超过容差即视为命中 (默认容差 24)
-  function isShieldedColor(rgb, shieldList, tolerance) {
+  export function isShieldedColor(rgb, shieldList, tolerance) {
     const tol = typeof tolerance === 'number' ? tolerance : 24;
     if (!rgb || !Array.isArray(shieldList) || shieldList.length === 0) return false;
     for (let i = 0; i < shieldList.length; i++) {
@@ -176,7 +183,7 @@
     return false;
   }
 
-  function parseShieldColors(list) {
+  export function parseShieldColors(list) {
     const out = [];
     if (!Array.isArray(list)) return out;
     for (const c of list) {
@@ -188,7 +195,7 @@
   }
 
   // 域名模式匹配: '*.163.com' 与 '163.com' 均匹配本域+子域 (点边界后缀匹配); 'mail.163.com' 仅精确匹配
-  function hostMatchesPattern(host, pattern) {
+  export function hostMatchesPattern(host, pattern) {
     if (!host || !pattern || typeof pattern !== 'string') return false;
     const h = String(host).toLowerCase().replace(/\.$/, '');
     const p = pattern.trim().toLowerCase();
@@ -224,7 +231,7 @@
   }
 
   // 元素级规则首条命中 (数组顺序即优先级; 规则列表来自站点档案, pattern 已按主机过滤)
-  function firstMatchingElementRule(el, rules) {
+  export function firstMatchingElementRule(el, rules) {
     if (!el || !Array.isArray(rules) || rules.length === 0) return null;
     for (const rule of rules) {
       if (rule && safeMatches(el, [rule.selector])) return rule;
@@ -323,7 +330,7 @@
 
   // 主入口: 检测元素是否处于"暗色蒙层上下文" (形态 1 祖先伪元素覆盖层 / 形态 2 兄弟
   // 覆盖层节点 / 形态 3 低不透明度叠深底)。决策管线仅在拦截"自动反色"时消费本结果。
-  function maskedDarkContext(el) {
+  export function maskedDarkContext(el) {
     const res = { masked: false, reason: '', veilLum: 0, coverage: 0 };
     try {
       if (!el || el.nodeType !== 1 || typeof el.getBoundingClientRect !== 'function') return res;
@@ -410,7 +417,7 @@
     };
   }
 
-  function requestIdle(fn, timeoutMs) {
+  export function requestIdle(fn, timeoutMs) {
     const timeout = timeoutMs || 1500;
     // 硬兜底: 无头/CDP/重载环境下 rIC 可能被无限推迟 (实测 4s+ 不触发),
     // rIC 与 setTimeout 双通道竞速, 无论哪条先到都保证执行且只执行一次。
@@ -433,7 +440,7 @@
   //   MutationObserver 捕获 body 插入后立即触发 (实测 16ms), 无轮询粒度损失。
   //   保留 50ms 间隔的轮询作为兜底: 覆盖 MutationObserver 不可用的环境;
   //   并保留硬超时, 保证任何情况下都有界收敛。
-  function whenBodyReady(cb, timeoutMs) {
+  export function whenBodyReady(cb, timeoutMs) {
     const timeout = timeoutMs || 3000;
     if (document.body) {
       cb();
@@ -475,12 +482,12 @@
     timer = setTimeout(finish, timeout + 100);
   }
 
-  function manualOverrideKey(host, src) {
+  export function manualOverrideKey(host, src) {
     return host + '|' + src;
   }
 
   // 站点档案键: file:// 页面统一归并为 'file:' (本地文件无有意义主机名)
-  function profileKey() {
+  export function profileKey() {
     try {
       if (location.protocol === 'file:') return 'file:';
     } catch (e) { /* ignore */ }
@@ -488,7 +495,7 @@
   }
 
   // 32 位字符串散列 (djb2) → 8 位十六进制; 用于 src 指纹 / fx 样式 id
-  function hash32(str) {
+  export function hash32(str) {
     let h = 5381;
     const s = String(str == null ? '' : str);
     for (let i = 0; i < s.length; i++) {
@@ -498,7 +505,7 @@
   }
 
   // 媒体元素统一取源: img(currentSrc) / SVG image(href) / input[type=image](src) / data-src 兜底
-  function getMediaSrc(el) {
+  export function getMediaSrc(el) {
     try {
       if (!el) return '';
       if (typeof el.currentSrc === 'string' && el.currentSrc) return el.currentSrc;
@@ -512,7 +519,7 @@
   }
 
   // 元素渲染尺寸 (clientWidth 为 0 的 SVG image / input 等回退 getBoundingClientRect)
-  function mediaClientSize(el) {
+  export function mediaClientSize(el) {
     let w = el.clientWidth || 0;
     let h = el.clientHeight || 0;
     if ((!w || !h) && typeof el.getBoundingClientRect === 'function') {
@@ -530,7 +537,7 @@
   }
 
   // 手动覆盖写入: FIFO 上限 cap (默认 400)
-  function addManualOverride(store, key, value, cap) {
+  export function addManualOverride(store, key, value, cap) {
     const max = cap || 400;
     if (!store || typeof store !== 'object' || !key) return;
     delete store[key];
@@ -545,7 +552,7 @@
   // ===== v4.6 Alt+点击手动结论防覆盖层 =====
   // 元素级手动标记读取 (无 src 的 canvas/背景元素也受保护):
   // data-svi-manual="invert|restore" 由 toggleMediaOverride 点击时同帧写入
-  function manualStateFor(el) {
+  export function manualStateFor(el) {
     try {
       // 守卫放宽为能力检测: 测试桩/跨壳元素可能没有 nodeType (只要求可读写属性)
       if (!el || typeof el.getAttribute !== 'function') return null;
@@ -591,13 +598,13 @@
   //   invert / bgInvert / keep 沿用 v4.6 的 data-svi-manual (属性 ∪ src 键), 语义不变;
   //   hide / mask 各自独立, 因为"手动藏了"与"手动反色了"是两件事, 不能共用一个状态位。
   //   on/off 的语义: on = 该动作被用户定为生效, off = 用户定为不生效。
-  const ACTION_MANUAL_SCOPE = {
+  export const ACTION_MANUAL_SCOPE = {
     hide: { attr: 'data-svi-manual-hide', on: 'hide', off: 'show' },
     mask: { attr: 'data-svi-manual-mask', on: 'mask', off: 'clear' },
   };
 
   // 读取某动作的元素级手动结论: true = 手动定为生效, false = 手动定为不生效, null = 无表态
-  function readActionManual(el, scope) {
+  export function readActionManual(el, scope) {
     try {
       if (!el || typeof el.getAttribute !== 'function') return null;
       const v = el.getAttribute(scope.attr);
@@ -611,7 +618,7 @@
   //   verdict 语义 (v5.0): 'invert' = 该候选动作生效, 'keep' = 该候选动作不生效。
   //   对 invert / bgInvert 而言与字面一致; 对 hide / mask 而言 'invert' 即"藏起来 / 盖住"。
   //   手动态: candidate.actionId 决定用哪个手动作用域 (缺省 = invert 家族的 v4.6 语义)。
-  function arbitrate(el, candidate) {
+  export function arbitrate(el, candidate) {
     const c = {
       verdict: candidate.verdict || 'keep',
       reason: candidate.reason || 'pixel',
@@ -671,7 +678,7 @@
   // 元素动作执行器表 (v5.0)
   //   attr: 该动作的属性门 (null = 不写属性, 见 design §D-2 keep)
   //   apply / revert 必须幂等、不抛异常、不查布局
-  const ACTIONS = {
+  export const ACTIONS = {
     invert: {
       id: 'invert',
       attr: 'data-svi-inverted',
@@ -764,7 +771,7 @@
   //   v6.4 R2c: 遮罩色改走 token —— 它此前写死 `#0f172a`(旧配色时代的深板岩), 换到 DR 深青调后
   //   与面板/模态的底色已经不同源了(实测漂移), 故改为引用 --svi-bg-deep。
   //   注: 值经 syncMaskVars 写成 `--svi-mask-<id>-color`, CSS 再消费一层 var() —— 嵌套 var() 合法。
-  const MASK_PRESETS = {
+  export const MASK_PRESETS = {
     solid: { id: 'solid', name: '全遮挡', color: 'var(--svi-bg-deep)', opacity: 1.0, blur: 0, hoverOpacity: 0.15 },
     dim: { id: 'dim', name: '暗色半透明', color: 'var(--svi-bg-deep)', opacity: 0.75, blur: 0, hoverOpacity: 0.15 },
     frost: { id: 'frost', name: '毛玻璃', color: 'var(--svi-bg-deep)', opacity: 0.35, blur: 8, hoverOpacity: 0.05 },
@@ -778,7 +785,7 @@
   // 而是**跳过该元素的遮罩**并提示 —— 往站点元素里 append 子节点会改动其 DOM 结构
   // (影响 :first-child/:last-child 选择器与站点脚本的 childNodes 假设), 与本项目
   // 「绝不触碰站点结构」的纪律冲突。只在用户施加遮罩时查一次, 不进热路径。
-  function maskPseudoAvailable(el) {
+  export function maskPseudoAvailable(el) {
     try {
       const view = document.defaultView;
       if (!view || typeof view.getComputedStyle !== 'function') return true; // 无法检测 → 乐观放行
@@ -796,7 +803,7 @@
   // ===== 动作开关矩阵 (v5.0) —— 动作"是否启用"的唯一读取点 =====
   //   UI / 引擎 / 触发器一律经此判断, 不得各自读 state.actions 或自行推断,
   //   否则新增动作时会出现多处开关判定而漂移 (v5.0 AC-2)。
-  function actionEnabled(id) {
+  export function actionEnabled(id) {
     try {
       // peek 的单一真源是既有 hoverRestore 偏好 (键名与语义不变) —— 刻意不新增开关,
       // 避免"两个开关控制同一件事"互相打架 (v3.1 R5 已有该偏好的行与回显契约)
@@ -810,7 +817,7 @@
   }
 
   // 当前启用的动作 id 列表 (诊断/UI 用)
-  function enabledActions() {
+  export function enabledActions() {
     return Object.keys(ACTIONS).filter((id) => actionEnabled(id));
   }
 
@@ -818,7 +825,7 @@
   //  走同一来源表 (resolveStage), 只把结果过滤为元素级动作, 不新增第二处规则读取点。
   //  ctx 刻意只给 src='' : protect / forceInvert / favicon 三条需要 ctx 的来源自然不会命中,
   //  等价于"只查学习规则中的元素级动作"。
-  function resolveElementAction(el) {
+  export function resolveElementAction(el) {
     const c = resolveStage(el, { src: '' }, 'rule');
     if (c && (c.actionId === 'hide' || c.actionId === 'mask')) return c;
     return null;
@@ -826,7 +833,7 @@
 
   // 已解析候选的落点 (v5.0): 按 actionId 派发到对应执行器, 并尊重 actionEnabled。
   //  动作关闭时执行 revert 以确保不留残留标记 (开关即回滚)。
-  function applyResolvedAction(el, cand) {
+  export function applyResolvedAction(el, cand) {
     const aid = cand.actionId || 'invert';
     const act = ACTIONS[aid];
     if (!act) return false;
@@ -858,7 +865,7 @@
   }
 
   // v5.3 自动收紧 (design D-3): 只朝"减少误反"的方向自动动作; 放松必须用户点。
-  function maybeAutoCalibrate() {
+  export function maybeAutoCalibrate() {
     try {
       if (state.calibrateAuto === false) return;
       const host = profileKey();
@@ -871,7 +878,7 @@
   }
 
   // v5.3 判定来源分布 (纯函数, 单测契约): 从会话日志聚合, 不重新扫描页面
-  function sourceDistribution(entries) {
+  export function sourceDistribution(entries) {
     const out = { byReason: {}, byAction: {}, total: 0 };
     try {
       for (const e of (entries || [])) {
@@ -890,7 +897,7 @@
   //   一致 → hits 取**大**(不累加); 冲突 → 保留 hits 高者 (相等留本地); 新条目 → 追加。
   //   取大而非累加的理由: 累加会让一份分享的规则包变成**权重放大器** ——
   //   反复导入同一文件即可把某条规则刷成强规则, 这是可被利用的污染。
-  function mergeRulesInto(localRules, incomingRules) {
+  export function mergeRulesInto(localRules, incomingRules) {
     const map = new Map();
     for (const r of (localRules || [])) {
       if (r && r.stem) map.set(r.stem, { stem: r.stem, action: r.action, hits: r.hits || 0, lastAt: r.lastAt || 0 });
@@ -923,7 +930,7 @@
   //   peek: html 上的类门 (与现有 html.svi-hover-restore 同一偏好驱动, 见 ACTIONS.peek 注释)
   let pageDimNode = null;
 
-  function applyPageDim(on) {
+  export function applyPageDim(on) {
     try {
       if (!on) {
         if (pageDimNode) {
@@ -944,7 +951,7 @@
     }
   }
 
-  function setPeekGate(on) {
+  export function setPeekGate(on) {
     try {
       const de = document.documentElement;
       if (!de) return '';
@@ -955,7 +962,7 @@
 
   // 遮罩参数的 CSS 变量同步 —— JS 侧 MASK_PRESETS 是唯一真源, CSS 只消费变量
   // (避免预设值在 JS 与 CSS 两处重复定义而漂移; 同时不用 inline style, 遵守属性写点收口纪律)
-  function syncMaskVars() {
+  export function syncMaskVars() {
     try {
       const de = document.documentElement;
       if (!de || !de.style) return;
@@ -977,7 +984,7 @@
 
   // 有序来源表。stage: 'override' (快照前) | 'rule' (快照后)
   // 顺序即优先级, 不得重排; 新增来源只改本表, 不改调用点 (v5.0 AC-1 唯一性)。
-  const SOURCES = [
+  export const SOURCES = [
     // —— stage 'override' (决策快照之前) ——
     {
       // v5.0 A13: 元素属性手动结论 (data-svi-manual) —— 服务无 src 的元素 (canvas / 背景图元素),
@@ -1069,7 +1076,7 @@
     },
   ];
 
-  function resolveStage(el, ctx, stage) {
+  export function resolveStage(el, ctx, stage) {
     for (let i = 0; i < SOURCES.length; i++) {
       const s = SOURCES[i];
       if (s.stage !== stage) continue;
@@ -1091,7 +1098,7 @@
   }
 
   // 当前生效的来源 id 列表 (按 stage 分组) —— 单测与面板用它核验"关时集合不变"。
-  function effectiveSourceIds(stage) {
+  export function effectiveSourceIds(stage) {
     const out = [];
     for (const s of SOURCES) {
       if (stage && s.stage !== stage) continue;
@@ -1105,12 +1112,12 @@
     return out;
   }
 
-  function learnGradingOn() {
+  export function learnGradingOn() {
     return state.learnGrading === true;
   }
 
   // 学习规则来源的统一解析 (design D-1): strength 缺省表示"不分级"(即 v5-1 语义)
-  function learnedResolve(el, strength) {
+  export function learnedResolve(el, strength) {
     const rule = ruleLearner.decideRuleFor(profileKey(), el, strength);
     if (!rule) return null;
     const a = rule.action;
@@ -1124,7 +1131,7 @@
 
   // 形状先验来源 (design D-4; 默认关)。命中条件: 该形状在 >= shapeMinHosts 个不同 host 上
   // 方向一致, 且当前 host 没有更具体的规则命中。
-  function shapePriorResolve(el) {
+  export function shapePriorResolve(el) {
     try {
       const sig = shapeSignature(el);
       if (!sig) return null;
@@ -1146,7 +1153,7 @@
   // 例外: reason='manual' (手动本身) 与 'fx-mutex' (fx 投递与滤镜互斥的机械摘除) 直写。
   // 返回实际生效的原因码 ('manual' = 发生了手动占优改写)。
   // v5.0: 仲裁逻辑提升至 arbitrate() (单一实现), 本函数改为其调用方。
-  function applyInvertState(el, wantInvert, reason) {
+  export function applyInvertState(el, wantInvert, reason) {
     // 守卫放宽为能力检测: 测试桩/跨壳元素可能没有 nodeType (只要求可读写属性)
     if (!el || typeof el.setAttribute !== 'function' || typeof el.getAttribute !== 'function') return reason || '';
     const c = arbitrate(el, {
@@ -1181,18 +1188,18 @@
   // 非自动来源 (不入撤销栈)。本项目的 reason 码同时充当来源标签 (v5.1 SOURCES 的设计)。
   const NON_AUTO_REASONS = { manual: 1, 'element-rule': 1 };
 
-  function isAutoReason(reason) {
+  export function isAutoReason(reason) {
     return !NON_AUTO_REASONS[reason];
   }
 
-  const undoStack = { items: [] };
+  export const undoStack = { items: [] };
 
-  function undoMax() {
+  export function undoMax() {
     return Math.max(1, Math.min(100, Number(state.undoStackSize) || 30));
   }
 
   // 入栈 (仅自动结论; 手动动作与 keep/skip 不入栈 —— 后者没有可见状态可回退)
-  function pushUndo(entry) {
+  export function pushUndo(entry) {
     try {
       if (state.undoEnabled === false) return;
       if (!entry || !isAutoReason(entry.reason)) return;
@@ -1211,7 +1218,7 @@
   // 撤销掉 —— 那就等于没撤销 (正是用户抱怨的"错了只能手动点")。因此默认还写一条"用户否决"
   // 结论 (与 Alt+点击还原同语义), 使其真正持久。
   //   remember=false → 只做机械回退 (不写结论), 供内部工具使用; 用户可见路径一律 true。
-  function undoEntry(e, remember) {
+  export function undoEntry(e, remember) {
     if (!e) return false;
     const act = ACTIONS[e.actionId || 'invert'];
     try { if (act && e.el && typeof e.el.getAttribute === 'function') act.revert(e.el); } catch (err) { /* ignore */ }
@@ -1241,7 +1248,7 @@
   }
 
   // 撤销最近 n 条 (LIFO 逆序)。返回实际撤销条数。
-  function undoLast(n) {
+  export function undoLast(n) {
     const want = Math.max(1, Number(n) || 1);
     let done = 0;
     for (let i = 0; i < want; i++) {
@@ -1253,14 +1260,14 @@
   }
 
   // ===== 可交互提示 (独立节点, 刻意不复用 showToast —— 后者 pointer-events:none 且被 v4.6 断言覆盖) =====
-  function hideActionToast() {
+  export function hideActionToast() {
     try {
       const box = document.getElementById('svi-action-toast');
       if (box) { box.style.opacity = '0'; box.style.pointerEvents = 'none'; }
     } catch (e) { /* ignore */ }
   }
 
-  function showActionToast(msg, actionLabel, onAction, timeoutMs) {
+  export function showActionToast(msg, actionLabel, onAction, timeoutMs) {
     if (state.actionToast === false) return null;
     try {
       let box = document.getElementById('svi-action-toast');
@@ -1342,7 +1349,7 @@
   const CORRECTIONS_KEY = 'corrections';
   const SENTINEL_WINDOW_MS = 24 * 3600 * 1000;
 
-  const corrections = {
+  export const corrections = {
     data: null,
     load() {
       if (this.data) return this.data;
@@ -1415,7 +1422,7 @@
   // ===== v5.2「本页已处理」会话日志 =====
   //   与「全部媒体」视图的区别: 前者是"脚本这次改了什么", 后者是"页面上有什么"。
   //   仅内存; 持元素引用但**每次入栈先 prune 掉已脱离文档的**, 且容量 300 —— 有界且随标签页释放。
-  const processedLog = {
+  export const processedLog = {
     items: [],
     MAX: 300,
     prune() {
@@ -1429,7 +1436,7 @@
   };
 
   // 反色侧原因码中文映射 (刻意**不合并**进 SKIP_REASON_ZH —— 那张表的键是"跳过原因", 语义不同)
-  const REASON_ZH = {
+  export const REASON_ZH = {
     pixel: '像素判定',
     // v6.0 区域分割来源 (阶段 6 接缝新增的 reason 码; source 仍是 'pixel', 不改 SOURCES 形状)
     region: '区域分割判定',
@@ -1462,7 +1469,7 @@
   const SITE_MEDIA_KEY = 'siteMedia';
   const SITE_MEDIA_MAX = 200;
 
-  const siteMediaStore = {
+  export const siteMediaStore = {
     data: null,
     pending: 0,
     flushTimer: null,
@@ -1520,7 +1527,7 @@
   };
 
   // 本站"已知会反色"门 (纯函数, 单测契约): 四类条件任一即可。**首访站点一律不遮**。
-  function maskShouldArm(host, opts) {
+  export function maskShouldArm(host, opts) {
     const o = opts || {};
     try {
       if (o.override === 'off') return { armed: false, reason: '本站已被你设为不遮' };
@@ -1545,7 +1552,7 @@
 
   // ===== 元素级 pending 遮罩 =====
   //   打标阶段是**同步热路径**: 只写属性, **绝不读布局** (不调 gBCR / gComputedStyle)。
-  const pendingMask = {
+  export const pendingMask = {
     armed: false,
     count: 0,
     settled: 0,
@@ -1647,10 +1654,10 @@
   //   目的: 让"某个 host 上学到的结论"对新 host 上的同形元素形成**最弱先验** (冷启动加速)。
   //   刻意不用 getBoundingClientRect (只读 clientWidth/Height, 不触发强制布局)。
   const SHAPE_KEY = 'shapes';
-  const SHAPE_MAX = 500;
+  export const SHAPE_MAX = 500;
   const SHAPE_MAX_HOSTS = 20;
 
-  function shapeSizeBucket(el) {
+  export function shapeSizeBucket(el) {
     try {
       const w = (el && (el.clientWidth || 0)) || 0;
       const h = (el && (el.clientHeight || 0)) || 0;
@@ -1673,7 +1680,7 @@
   }
 
   // 稳定签名: 同元素多次调用必须得到同一字符串 (class 先排序, 取前 3)
-  function shapeSignature(el) {
+  export function shapeSignature(el) {
     try {
       if (!el) return '';
       const tag = String(el.tagName || '').toLowerCase();
@@ -1689,7 +1696,7 @@
     } catch (e) { return ''; }
   }
 
-  const shapeStore = {
+  export const shapeStore = {
     data: null,
     load() {
       if (this.data) return this.data;
@@ -1749,7 +1756,7 @@
   };
 
   // ===== v5.3 阈值自校准建议 (design D-3: **只自动收紧**, 放松需手动) =====
-  const calibrate = {
+  export const calibrate = {
     // 返回 { direction: 'tighten'|'loosen'|null, step, samples, rate, reason }
     suggest(host) {
       try {
@@ -1841,7 +1848,7 @@
   };
 
   // 记一条"本页已处理" (同时供撤销栈与列表使用)
-  function recordProcessed(el, actionId, reason, src) {
+  export function recordProcessed(el, actionId, reason, src) {
     try {
       processedLog.prune();
       let stem = '';
@@ -1857,7 +1864,7 @@
     } catch (e) { /* ignore */ }
   }
 
-  function showToast(msg) {
+  export function showToast(msg) {
     let toast = null;
     try { toast = document.getElementById('svi-toast'); } catch (e) { return; }
     if (!toast) {
@@ -1896,7 +1903,7 @@
     }, 1600);
   }
 
-  function extractCssUrls(bgValue) {
+  export function extractCssUrls(bgValue) {
     const out = [];
     if (!bgValue || typeof bgValue !== 'string') return out;
     const re = /url\((['"]?)([^'")]+)\1\)/g;
@@ -1908,7 +1915,7 @@
     return out;
   }
 
-  function loadImageEl(url, timeoutMs) {
+  export function loadImageEl(url, timeoutMs) {
     const timeout = timeoutMs || 8000;
     return new Promise((resolve, reject) => {
       const im = new Image();
@@ -1938,7 +1945,7 @@
   }
 
   // JSON 文件落盘 (统一下载通道): 全量备份 / 统计导出 / 规则文件共用
-  function downloadJsonFile(filename, obj) {
+  export function downloadJsonFile(filename, obj) {
     try {
       const data = JSON.stringify(obj, null, 2);
       const blob = new Blob([data], { type: 'application/json' });
@@ -1959,7 +1966,7 @@
   }
 
   // JSON 文件选取 (统一上传通道): 读入文本解析后回调; 解析/读取失败走 onFail
-  function pickJsonFile(onParsed, onFail) {
+  export function pickJsonFile(onParsed, onFail) {
     try {
       const input = document.createElement('input');
       input.type = 'file';

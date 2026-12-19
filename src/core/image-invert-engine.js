@@ -1,3 +1,14 @@
+import { runtime } from './config-constants.js';
+import { savePrefs, state, updateImageFilterCss } from './state-prefs.js';
+import { ACTIONS, actionEnabled, addManualOverride, applyInvertState, applyResolvedAction, corrections, getMediaSrc, manualOverrideKey, maskPseudoAvailable, maskedDarkContext, maybeAutoCalibrate, pendingMask, processedLog, profileKey, pushUndo, recordProcessed, requestIdle, resolveStage, shapeSignature, shapeStore, showToast, siteMediaStore } from './utils-actions.js';
+import { getSiteProfile } from './site-rules.js';
+import { ShadowDomRegistry } from './shadow-dom.js';
+import { analyzeSrc, buildClassifyInfo, classifySmallElement, evaluateImagePixelStats, genericMediaPrior, getEvalPrefs, gmFetchBlob, passesImagePolicy, regionCacheClear, regionMaskKeyFor, regionMaskTake, regionReasonFor } from './image-pixels.js';
+import { animatedProbe, animatedSpectrum, animatedStride, selectorStem } from './fx-math.js';
+import { isProvisionalDecision, localEvidence, ruleLearner } from './rule-learner.js';
+import { RegionRenderEngine, regionRenderTryMount, regionRenderUnmount } from './media-coverage-region.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 15. 网页图片与矢量图智能反色引擎 (ImageInvertEngine)
   //     v3.0: 学习规则优先级注入 + 媒体全覆盖 (SVG image / input[type=image] / Shadow DOM)
@@ -8,7 +19,7 @@
   //         eager 初始处理 (R1): 启动时已加载完成的图片不等待视口交叉, 预算内立即决策;
   //         变更快路径 (R6): 新增/变更媒体命中决策缓存 → 同步应用 (放大镜类插件覆盖层即时反色)
   // ==========================================
-  class ImageInvertEngine {
+  export class ImageInvertEngine {
     constructor() {
       this.observer = null;
       this.cache = new Map();          // src → isLight (像素分析结论, 最终决策)

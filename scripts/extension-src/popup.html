@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>智能反色</title>
+  <title data-i18n="app.name">智能反色</title>
   <style>
     /* 构建时由 scripts/build-extension.js 从用户脚本的 v6.4-TOKENS-START/END 块逐字注入。
        绝不要在这里手写颜色 —— 三处 token 的逐字节一致性由 test.js 把关。 */
@@ -157,51 +157,51 @@
 
   <!-- 页签一：反色（高频项） -->
   <section class="panel" id="panel-filter" data-panel="filter" role="tabpanel">
-    <div class="sec-title">反色预设</div>
+    <div class="sec-title" data-i18n="popup.presetTitle">反色预设</div>
     <div class="chips">
-      <button type="button" class="chip" id="chip-soft-gray">柔和灰</button>
-      <button type="button" class="chip" id="chip-amoled">夜间纯黑</button>
+      <button type="button" class="chip" id="chip-soft-gray" data-i18n="popup.softGray">柔和灰</button>
+      <button type="button" class="chip" id="chip-amoled" data-i18n="popup.amoled">夜间纯黑</button>
     </div>
-    <div class="row"><label>智能图片策略</label>
+    <div class="row"><label data-i18n="popup.policyLabel">智能图片策略</label>
       <!-- v0.6.15 (D2/D5): 下拉选项集由构建期从 SVI_SETTINGS_SCHEMA 注入，勿在此手写第二份 -->
       <select id="policy"><!-- SVI_SCHEMA_OPTIONS:imagePolicy --></select>
     </div>
-    <div class="row"><label>图片特效模式</label>
+    <div class="row"><label data-i18n="popup.imgFxLabel">图片特效模式</label>
       <!-- 同上：此前手写第二份选项集漂移成 4/8（选 key/rect 后弹窗静默回显「完整反色」） -->
       <select id="imgfx"><!-- SVI_SCHEMA_OPTIONS:imgFxMode --></select>
     </div>
-    <div class="mini"><label>图片反色 <span id="imginv-scope" class="scope-badge" hidden
+    <div class="mini"><label><span data-i18n="popup.imgInvertLabel">图片反色</span> <span id="imginv-scope" class="scope-badge" hidden data-i18n="popup.scopeBadge" data-i18n-title="popup.scopeBadgeTitle"
       title="本站覆盖在生效: 此开关经作用域感知写落到本站（三态卡可显式控制作用域）">本站</span></label><input type="checkbox" id="imginv"></div>
-    <div class="mini"><label>悬停显示原图</label><input type="checkbox" id="hover"></div>
+    <div class="mini"><label data-i18n="popup.hoverLabel">悬停显示原图</label><input type="checkbox" id="hover"></div>
   </section>
 
   <!-- 页签二：本站（本站开关 + 站点名单） -->
   <section class="panel" id="panel-sites" data-panel="sites" role="tabpanel" hidden>
     <div class="power-row" id="power-row">
-      <span class="label"><b>本站反色</b><span>停用后本页完全不受影响</span></span>
-      <span class="switch"><input type="checkbox" id="power" aria-label="本站反色开关"><span class="knob"></span></span>
+      <span class="label"><b data-i18n="popup.sitePower">本站反色</b><span data-i18n="popup.sitePowerHint">停用后本页完全不受影响</span></span>
+      <span class="switch"><input type="checkbox" id="power" aria-label="本站反色开关" data-i18n-aria-label="popup.sitePowerAria"><span class="knob"></span></span>
     </div>
-    <div class="kv"><span class="k">当前站点</span><span id="host-row"><b id="host">—</b></span></div>
+    <div class="kv"><span class="k" data-i18n="popup.currentSite">当前站点</span><span id="host-row"><b id="host">—</b></span></div>
     <div id="counts">—</div>
-    <div class="sec-title">站点名单</div>
-    <div class="kv"><span class="k">管理模式</span><span class="v" id="site-mode">—</span></div>
-    <div class="kv"><span class="k">名单条目</span><span class="v" id="site-counts">—</span></div>
-    <div class="kv"><span class="k">本站有覆盖</span><span class="v" id="overridden">—</span></div>
+    <div class="sec-title" data-i18n="popup.listsTitle">站点名单</div>
+    <div class="kv"><span class="k" data-i18n="popup.siteModeLabel">管理模式</span><span class="v" id="site-mode">—</span></div>
+    <div class="kv"><span class="k" data-i18n="popup.siteCountsLabel">名单条目</span><span class="v" id="site-counts">—</span></div>
+    <div class="kv"><span class="k" data-i18n="popup.overriddenLabel">本站有覆盖</span><span class="v" id="overridden">—</span></div>
     <div id="list-preview">—</div>
   </section>
 
   <!-- 页签三：更多（设置入口 / 清除覆盖 / 版本） -->
   <section class="panel" id="panel-more" data-panel="more" role="tabpanel" hidden>
-    <div class="sec-title">设置</div>
+    <div class="sec-title" data-i18n="popup.settingsTitle">设置</div>
     <footer>
-      <button id="open-settings">打开页面内完整设置面板</button>
-      <button id="open-options">打开扩展设置页</button>
-      <button id="reset-site" class="danger">清除本站覆盖（回到继承）</button>
+      <button id="open-settings" data-i18n="popup.openSettings">打开页面内完整设置面板</button>
+      <button id="open-options" data-i18n="popup.openOptions">打开扩展设置页</button>
+      <button id="reset-site" class="danger" data-i18n="popup.resetSite">清除本站覆盖（回到继承）</button>
     </footer>
-    <div class="kv"><span class="k">扩展版本</span><span class="v" id="ver-more">—</span></div>
-    <div class="kv"><span class="k">构建变体</span><span class="v" id="variant-more">—</span></div>
-    <div class="kv"><span class="k">完整设置项</span><span class="v">基础 / 全部（含搜索）</span></div>
-    <div class="kv"><span class="k">能力边界</span><span class="v">见仓库 LIMITATIONS.md</span></div>
+    <div class="kv"><span class="k" data-i18n="popup.versionLabel">扩展版本</span><span class="v" id="ver-more">—</span></div>
+    <div class="kv"><span class="k" data-i18n="popup.variantLabel">构建变体</span><span class="v" id="variant-more">—</span></div>
+    <div class="kv"><span class="k" data-i18n="popup.fullSettingsLabel">完整设置项</span><span class="v" data-i18n="popup.fullSettingsValue">基础 / 全部（含搜索）</span></div>
+    <div class="kv"><span class="k" data-i18n="popup.limitsLabel">能力边界</span><span class="v" data-i18n="popup.limitsValue">见仓库 LIMITATIONS.md</span></div>
   </section>
 
   <script src="i18n.js"></script>

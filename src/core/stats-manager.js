@@ -1,7 +1,12 @@
+import { SCRIPT_VERSION, STATS_KEY } from './config-constants.js';
+import { Store } from './store.js';
+import { state } from './state-prefs.js';
+import { processedLog, sourceDistribution } from './utils-actions.js';
+
   // ==========================================
   // 21. 本地数据统计管理器 (StatsManager) —— 仅本地存储, 绝不自动上传
   // ==========================================
-  const StatsManager = {
+  export const StatsManager = {
     counters: null,
     log: [],
     dirty: false,

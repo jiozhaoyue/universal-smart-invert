@@ -5195,23 +5195,23 @@ setTimeout(() => {
   //   淹成噪声, 最后只能靠放宽维持绿。
   {
     // (a) 遮罩预设色: 主题 → 必须引用 token (此前写死 #0f172a, 与 DR 深青调已不同源)
-    const mp = /const MASK_PRESETS = \{([\s\S]*?)\n  \};/.exec(src);
+    const mp = /(?:const|var) MASK_PRESETS = \{([\s\S]*?)\n  \};/.exec(src);
     assert.ok(mp, 'R2c: 必须能定位 MASK_PRESETS');
     assert.strictEqual(/#[0-9a-fA-F]{3,8}/.test(mp[1]), false,
       'R2c: 遮罩预设色不得写死 #hex (它是面板观感的一部分, 换主题就该跟着变)');
-    assert.ok(/color: 'var\(--svi-/.test(mp[1]), 'R2c: 遮罩预设色必须引用 token 变量');
+    assert.ok(/color: ['"]var\(--svi-/.test(mp[1]), 'R2c: 遮罩预设色必须引用 token 变量');
 
     // (b) 区域纠正可视化层的着色: 主题 → 必须走 token, 且与同层图例同一套
     //     （SVG 表现属性不接受 var(), 因此必须落在 style 属性上 —— 这条断言同时守住这个坑）
     assert.ok(/红=反色/.test(src), 'R2c: 必须能定位区域纠正图例');
-    assert.strictEqual(/setAttribute\('fill', cells\[/.test(src), false,
+    assert.strictEqual(/setAttribute\(['"]fill['"], cells\[/.test(src), false,
       'R2c: 区域着色的 fill 不得走表现属性 (那里 var() 会被当非法颜色丢掉), 必须走 style');
-    assert.ok(/setAttribute\('style', 'fill:' \+ \(cells\[[\s\S]{0,40}var\(--svi-error-bright\)[\s\S]{0,20}var\(--svi-fg\)/.test(src),
+    assert.ok(/setAttribute\(['"]style['"], ['"]fill:['"] \+ \(cells\[[\s\S]{0,40}var\(--svi-error-bright\)[\s\S]{0,20}var\(--svi-fg\)/.test(src),
       'R2c: 区域着色必须用 token (红=--svi-error-bright / 蓝=--svi-fg)');
 
     // (c) 反色预设的色卡示意色: **数据**（描述被处理画面会变成什么底色, 不描述面板自身观感）→ 允许字面量,
     //     但必须在注释里写明为什么不是主题色, 否则下一个读代码的人会把它当成又一处漂移。
-    const chip = /color: p\.id === 'amoled' \? '#000000' : '#1e293b'/.exec(src);
+    const chip = /color: p\.id === ['"]amoled['"] \? ['"]#000000['"] : ['"]#1e293b['"]/.exec(src);
     assert.ok(chip, 'R2c: 反色预设色卡示意色应保持字面量（它是数据）—— 若真改成 token 了请同步改本节');
     assert.ok(/这两个色值是\*\*数据\*\*不是主题/.test(src),
       'R2c: 允许保留的色字面量必须在代码里写明「为什么不是主题色」');
@@ -5255,9 +5255,11 @@ setTimeout(() => {
   //   为什么要扫「面板区间」而不是全文件: v6.4 的重建范围就是面板; 其余区间的 emoji 属 R3 的一整批
   //   (R3 会把码位白名单一次写清并全量清零)。这里先把**面板区间**钉死, 防止重建后又被塞回 emoji。
   {
-    const start = src.indexOf('class UIController {');
+    const startMatch = /(?:class UIController|var UIController = class) \{/.exec(src);
+    const start = startMatch ? startMatch.index : -1;
     assert.ok(start > 0, 'R2d: 必须能定位 UIController 类体起点');
-    const panel = src.slice(start, src.indexOf('\n  // ===== v4.5: 工具栏弹出面板消息通道', start));
+    const endIdx = src.indexOf('// 24. 启动引导', start);
+    const panel = src.slice(start, endIdx > start ? endIdx : src.indexOf('\n  // ===== v4.5: 工具栏弹出面板消息通道', start));
     assert.ok(panel.length > 20000, 'R2d: 面板区间抽取结果过小, 抽取规则可能已失效');
     // 图标类码位区间 (排除: 箭头/数学符号等排版符号, 它们出现在注释与算式里且不是图标字形)
     const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2B00}-\u{2BFF}\u{2699}\u{26A0}\u{2714}\u{2795}\u{20E3}\u{FE0F}]/u;
@@ -5299,10 +5301,10 @@ setTimeout(() => {
   const optSrc = fs.readFileSync(path.join(ROOT, 'scripts/extension-src/options.js'), 'utf8');
 
   // ---- 0. 真源抽取（与 scripts/build-extension.js 用同一条抽块规则）----
-  const blockM = /\/\* v6\.4-SETTINGS-SCHEMA-START \*\/([\s\S]*?)\/\* v6\.4-SETTINGS-SCHEMA-END \*\//.exec(src);
+  const blockM = /\/\*!? v6\.4-SETTINGS-SCHEMA-START \*\/([\s\S]*?)\/\*!? v6\.4-SETTINGS-SCHEMA-END \*\//.exec(src);
   assert.ok(blockM, 'R1b: 用户脚本里必须有 v6.4-SETTINGS-SCHEMA-START/END 块');
   const SCHEMA = new Function(blockM[1] + '\nreturn SVI_SETTINGS_SCHEMA;')();
-  const dpM = /const DEFAULT_PREFS = (\{[\s\S]*?\n  \});/.exec(src);
+  const dpM = /(?:const|var) DEFAULT_PREFS = (\{[\s\S]*?\n  \});/.exec(src);
   assert.ok(dpM, 'R1b: 必须能定位 DEFAULT_PREFS');
   const DEFAULTS = new Function('return (' + dpM[1] + ')')();
 
@@ -5397,7 +5399,7 @@ setTimeout(() => {
 
   // ---- 3. AC③ schema 键面 ⟷ 面板键面 双向核对（防「面板有、options 没有」与「options 有、面板没有」）----
   {
-    const clsM = /class UIController \{([\s\S]*?)\n  \}\n/.exec(src);
+    const clsM = /(?:class UIController|var UIController = class) \{([\s\S]*?)\n  \};?\n/.exec(src);
     assert.ok(clsM, 'R1b: 必须能定位 UIController 类体');
     const roots = new Set(Object.keys(DEFAULTS));
     const panelKeys = new Set();
@@ -5437,7 +5439,7 @@ setTimeout(() => {
   //      （实测见 09-28-ui-overhaul research/03）。修法 = 显式委托 `window.__svi_image_engine`,
   //      守卫同时锚定委托形态在场, 防止有人改回 `this.` 形式。
   {
-    const clsM15 = /class UIController \{([\s\S]*?)\n  \}\n/.exec(src);
+    const clsM15 = /(?:class UIController|var UIController = class) \{([\s\S]*?)\n  \};?\n/.exec(src);
     assert.ok(clsM15, 'R15: 必须能定位 UIController 类体');
     // 剥掉块/行注释再判 —— 否则修复说明注释里的字样会误报（本守卫第一版就栽在这）
     const code15 = clsM15[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
@@ -5491,11 +5493,11 @@ setTimeout(() => {
   //      （详见 spec quality-guidelines §跨类死调用家族）。修法一律 = 显式委托 + try/catch。
   {
     const lines15c = src.split('\n');
-    const classRe15c = /^  class ([A-Za-z_$][\w$]*) \{/;
+    const classRe15c = /^  (?:class ([A-Za-z_$][\w$]*) \{|var ([A-Za-z_$][\w$]*) = class \{)/;
     const classes15c = [];
     for (let i = 0; i < lines15c.length; i++) {
       const m = classRe15c.exec(lines15c[i]);
-      if (m) classes15c.push({ name: m[1], start: i });
+      if (m) classes15c.push({ name: m[1] || m[2], start: i });
     }
     assert.ok(classes15c.length >= 12,
       'R15c: 类扫描应找到全部顶层类（现役 12 个）, 实得 ' + classes15c.length + ' —— 抽取规则可能已失效');
@@ -5503,7 +5505,7 @@ setTimeout(() => {
       const end = c + 1 < classes15c.length ? classes15c[c + 1].start : lines15c.length;
       let bodyEnd = end;
       for (let i = classes15c[c].start + 1; i < end; i++) {
-        if (lines15c[i] === '  }') { bodyEnd = i; break; }
+        if (lines15c[i] === '  }' || lines15c[i] === '  };') { bodyEnd = i; break; }
       }
       const body = lines15c.slice(classes15c[c].start, bodyEnd).join('\n');
       // 与 dev 工具同口径: 先剥块注释, 再逐行剥行注释
@@ -5549,13 +5551,13 @@ setTimeout(() => {
   {
     const grab = (re, what) => { const m = re.exec(optSrc); assert.ok(m, 'R1b: options.js 里必须能取到 ' + what); return m[1]; };
     assert.strictEqual(grab(/const PREFIX = '([^']+)';/, 'PREFIX'),
-      /const SVI_PREFIX = '([^']+)';/.exec(src)[1],
+      /(?:const|var) SVI_PREFIX = ['"]([^'"]+)['"];/.exec(src)[1],
       'R1b: options 页的存储前缀必须与内容脚本 SVI_PREFIX 一致');
     assert.strictEqual(Number(grab(/const CHUNK_SIZE = (\d+);/, 'CHUNK_SIZE')), svi.Store.CHUNK_SIZE,
       'R1b: options 页的分片预算必须与 Store.CHUNK_SIZE 一致（不一致会让大值读取拼不出来）');
     assert.strictEqual(grab(/const LOGICAL = '([^']+)';/, 'LOGICAL'), 'prefs',
       'R1b: options 页写的逻辑键必须就是内容脚本写的那个（Store.set(\'prefs\', …)）');
-    assert.ok(/Store\.set\('prefs'/.test(src), 'R1b: 内容脚本必须仍然把偏好写在逻辑键 prefs 上');
+    assert.ok(/Store\.set\(['"]prefs['"]/.test(src), 'R1b: 内容脚本必须仍然把偏好写在逻辑键 prefs 上');
     const savePrefsDebounce = Number(/function savePrefs\(\) \{[\s\S]*?setTimeout\(flushPrefsNow, (\d+)\)/.exec(src)[1]);
     assert.strictEqual(Number(grab(/const DEBOUNCE_MS = (\d+);/, 'DEBOUNCE_MS')), savePrefsDebounce,
       'R1b: options 页的写入防抖应与内容脚本 savePrefs 同值');
@@ -5848,11 +5850,105 @@ setTimeout(() => {
   assert.ok(/id="tier-basic"/.test(optHtml) && /id="tier-all"/.test(optHtml) && /id="opt-search"/.test(optHtml),
     '0.7.0: options.html 必须包含基础/全部切换与搜索框');
 
-  // 8) 0.7.1 src/ 模块目录与 compiled userscript 逐字节一致守卫（防止绕过 src/ 手改编译产物）
+  // 8) 0.7.2 真 ES Module 架构 + esbuild.build({ bundle: true }) 产物逐字节一致守卫
+  const esbuild = require('esbuild');
   const modIdx = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/modules.json'), 'utf8'));
-  const rebuilt = fs.readFileSync(path.join(ROOT, 'src', modIdx.meta), 'utf8')
-    + modIdx.modules.map((f) => fs.readFileSync(path.join(ROOT, 'src', modIdx.coreDir, f), 'utf8')).join('');
-  assert.strictEqual(rebuilt, src, '0.7.1: universal-smart-invert.user.js 必须与 src/ 编译源逐字节一致（请改 src/ 后跑 npm run build）');
+  const entryRel = modIdx.entry || 'entry/userscript.js';
+  assert.strictEqual(modIdx.modules.length, 24, '0.7.2: src/core 应有 24 个标准 ES Module');
+  for (const mf of modIdx.modules) {
+    assert.ok(!/^\d+-/.test(mf), '0.7.2: src/core ES Module 不得保留数字序号前缀: ' + mf);
+    const mCode = fs.readFileSync(path.join(ROOT, 'src', modIdx.coreDir, mf), 'utf8');
+    assert.ok(/\bexport\s+(?:default|const|let|var|function|async|class|\{)/.test(mCode),
+      '0.7.2: src/core/' + mf + ' 必须包含标准 ESM export');
+  }
+  const bundled = esbuild.buildSync({
+    entryPoints: [path.join(ROOT, 'src', entryRel)],
+    bundle: true,
+    format: 'iife',
+    target: 'es2020',
+    write: false,
+    charset: 'utf8',
+    legalComments: 'inline',
+    define: {
+      __SVI_VARIANT__: JSON.stringify('full'),
+      __SVI_TARGET__: JSON.stringify('userscript'),
+    },
+  });
+  const rebuilt = fs.readFileSync(path.join(ROOT, 'src', modIdx.meta), 'utf8') + '\n' + bundled.outputFiles[0].text;
+  assert.strictEqual(rebuilt, src, '0.7.2: universal-smart-invert.user.js 必须与 esbuild 真打包产物逐字节一致（请改 src/ 后跑 npm run build）');
+
+  // 8b) 0.7.2 全量 i18n 覆盖率门禁（11 分组 / 97 项 / 全量 UI 字典 100% 对称无缺失）
+  const loadEsmDict = (relPath) => {
+    const out = esbuild.buildSync({
+      entryPoints: [path.join(ROOT, relPath)],
+      bundle: true,
+      format: 'cjs',
+      platform: 'node',
+      write: false,
+    });
+    const mod = { exports: {} };
+    new Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require);
+    return mod.exports.default || mod.exports;
+  };
+  const schemaZh = loadEsmDict('src/i18n/schema-zh.js');
+  const schemaEn = loadEsmDict('src/i18n/schema-en.js');
+  const dictZh = loadEsmDict('src/i18n/zh-CN.js');
+  const dictEn = loadEsmDict('src/i18n/en.js');
+
+  const schBlockM = /\/\*!? v6\.4-SETTINGS-SCHEMA-START \*\/([\s\S]*?)\/\*!? v6\.4-SETTINGS-SCHEMA-END \*\//.exec(src);
+  assert.ok(schBlockM, '0.7.2: 必须能定位 SVI_SETTINGS_SCHEMA 块');
+  const schList = new Function(schBlockM[1] + '\nreturn SVI_SETTINGS_SCHEMA;')();
+  const expectedSchema = {};
+  for (const g of schList) {
+    expectedSchema['schema.group.' + g.id] = g.title;
+    for (const it of g.items) {
+      expectedSchema['schema.item.' + it.key + '.label'] = it.label;
+      if (it.hint) expectedSchema['schema.item.' + it.key + '.hint'] = it.hint;
+      if (it.unit) expectedSchema['schema.item.' + it.key + '.unit'] = it.unit;
+      if (it.addLabel) expectedSchema['schema.item.' + it.key + '.addLabel'] = it.addLabel;
+      if (it.removeLabel) expectedSchema['schema.item.' + it.key + '.removeLabel'] = it.removeLabel;
+      if (it.emptyText) expectedSchema['schema.item.' + it.key + '.emptyText'] = it.emptyText;
+      if (Array.isArray(it.options)) {
+        for (const o of it.options) {
+          expectedSchema['schema.opt.' + it.key + '.' + o[0]] = o[1];
+          if (o[2]) expectedSchema['schema.opt.' + it.key + '.' + o[0] + '.desc'] = o[2];
+        }
+      }
+      if (Array.isArray(it.fields)) {
+        for (const f of it.fields) {
+          if (f.placeholder) expectedSchema['schema.field.' + it.key + '.' + f.key + '.placeholder'] = f.placeholder;
+          if (Array.isArray(f.options)) {
+            for (const o of f.options) expectedSchema['schema.fieldOpt.' + it.key + '.' + f.key + '.' + o[0]] = o[1];
+          }
+        }
+      }
+      if (Array.isArray(it.display)) {
+        for (const d of it.display) {
+          if (d.alias) {
+            for (const [ak, av] of Object.entries(d.alias)) {
+              expectedSchema['schema.alias.' + it.key + '.' + d.key + '.' + ak] = av;
+            }
+          }
+        }
+      }
+    }
+  }
+  const expKeys = Object.keys(expectedSchema);
+  assert.deepStrictEqual(expKeys.filter((k) => schemaZh[k] !== expectedSchema[k]), [], '0.7.2: schema-zh.js 必须与 SVI_SETTINGS_SCHEMA 逐字一致');
+  assert.deepStrictEqual(expKeys.filter((k) => typeof schemaEn[k] !== 'string' || !schemaEn[k].trim()), [], '0.7.2: schema-en.js 必须完整翻译全部 schema 文案且无空串');
+  const zhKeys = Object.keys(dictZh);
+  const enKeys = Object.keys(dictEn);
+  assert.deepStrictEqual(zhKeys.filter((k) => !Object.prototype.hasOwnProperty.call(dictEn, k)), [], '0.7.2: en.js 缺少 zh-CN.js 中的键');
+  assert.deepStrictEqual(enKeys.filter((k) => !Object.prototype.hasOwnProperty.call(dictZh, k)), [], '0.7.2: zh-CN.js 缺少 en.js 中的键');
+  assert.deepStrictEqual(enKeys.filter((k) => typeof dictEn[k] !== 'string' || !dictEn[k].trim()), [], '0.7.2: en.js 不得含空译文');
+  assert.ok(svi.i18n && typeof svi.i18n.setLocale === 'function', '0.7.2: window.__svi.i18n 必须暴露');
+  const prevLoc = svi.i18n.getLocale();
+  svi.i18n.setLocale('en');
+  assert.strictEqual(svi.i18n.t('schema.group.appearance'), 'Appearance & Visuals');
+  assert.strictEqual(svi.i18n.tSchemaItem(schList[0].items[0]).label, 'Invert Preset');
+  svi.i18n.setLocale('zh-CN');
+  assert.strictEqual(svi.i18n.t('schema.group.appearance'), '外观与画面');
+  svi.i18n.setLocale(prevLoc);
 
   // 9) 0.7.1 genericMediaPrior 必须已真正接入 ImageInvertEngine.decideImage 主链
   const decideIdx = src.indexOf('async decideImage(');
@@ -5864,5 +5960,5 @@ setTimeout(() => {
   assert.ok(extMan.description.length <= 132 && extMan.description.endsWith('。'),
     '0.7.1: manifest.description 须完整以句号结尾且 <=132 字符, 实测 ' + extMan.description);
 
-  console.log('✓ 0.7.1 单测 passed: 真零白占位 / 守卫同步交接 / 三变体 / 通用视觉先验主链 / 预检硬边界 / LIMITATIONS.md / src 同构一致性 / manifest 无截断');
+  console.log('✓ 0.7.2 单测 passed: 24 真ESM模块 / esbuild真打包逐字节一致 / ' + expKeys.length + '条schema双语+全部UI词条100%对齐 / 通用视觉先验主链 / manifest 无截断');
 })();

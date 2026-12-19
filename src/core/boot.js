@@ -1,6 +1,38 @@
+import { DEFAULT_PREFS, LOGIN_SELECTORS, SCRIPT_VERSION, SVI_BUILD_VARIANT, SVI_PREFIX, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_ENABLED, closestContextHit, runtime } from './config-constants.js';
+import { Store } from './store.js';
+import { applyVideoTune, buildVideoTuneFilter, evaluateSitePower, flushPrefsNow, loadState, normalizeElementRules, savePrefs, scheduleActiveNow, setState, state, updateFontCss, updateImageFilterCss } from './state-prefs.js';
+import { ACTIONS, ACTION_MANUAL_SCOPE, MASK_PRESETS, REASON_ZH, SOURCES, actionEnabled, addManualOverride, applyDynamicThemeAdjust, applyInvertState, applyPageDim, applyResolvedAction, arbitrate, calibrate, corrections, effectiveSourceIds, enabledActions, firstMatchingElementRule, getMediaSrc, hash32, hideActionToast, hostMatchesPattern, hslToRgb, isAutoReason, isShieldedColor, learnGradingOn, learnedResolve, manualOverrideKey, manualStateFor, mapBorderToDark, mapDarkToLight, mapLightToDark, maskPseudoAvailable, maskShouldArm, maskedDarkContext, maybeAutoCalibrate, mergeRulesInto, parseColorString, pendingMask, processedLog, profileKey, pushUndo, readActionManual, recordProcessed, relLuminance, resolveElementAction, resolveStage, rgbToHsl, setPeekGate, shapePriorResolve, shapeSignature, shapeSizeBucket, shapeStore, showActionToast, siteMediaStore, sourceDistribution, syncMaskVars, undoEntry, undoLast, undoStack, whenBodyReady } from './utils-actions.js';
+import { BUILTIN_RULES, getSiteProfile, mountStyleNode, profileCache, resolveSiteProfile, sviStyleRoot, whenRootReady } from './site-rules.js';
+import { injectStyles } from './styles.js';
+import { ShadowDomRegistry, claimOwnership } from './shadow-dom.js';
+import { VideoProbeManager } from './video-probe.js';
+import { LuminanceDetector } from './luminance-detector.js';
+import { timelineLearner } from './timeline-learner.js';
+import { HILStateMachine } from './hil-state-machine.js';
+import { REGION_CACHE_MAX, REGION_DEFAULTS, REGION_MASK_VERSION, buildBgGuardInfo, buildLightTestCtx, buildRegionMask, classifyLightPixel, classifySmallElement, countGridGroup, deriveRegionExpr, evaluateImagePixelStats, evaluateImagePixels, genericMediaPrior, makeRegionMask, passesCoverGuard, passesImagePolicy, regionCacheClear, regionCacheDelete, regionCarve, regionCellGrid, regionClose, regionComponents, regionCoverage, regionDiagnostics, regionDilate, regionErode, regionGridRatio, regionMaskKey, regionMaskKeyFor, regionMaskTake, regionOpen, regionReasonFor, regionRectsExact, validateRegionMask } from './image-pixels.js';
+import { animatedProbe, animatedSpectrum, animatedStride, frameSequenceDecision, lookupSegment, mediaDominantViewport, mergeSegments, selectorStem, transformPixel } from './fx-math.js';
+import { isProvisionalDecision, localEvidence, ruleLearner } from './rule-learner.js';
+import { ImageInvertEngine } from './image-invert-engine.js';
+import { ImageFxEngine } from './image-fx-engine.js';
+import { VideoFxEngine, VideoPrefetchScanner } from './video-fx-engine.js';
+import { BgImageEngine } from './bg-image-engine.js';
+import { BackgroundReplaceEngine, applyPageDarkForSite, externalDarkThemeKind } from './bg-replace-engine.js';
+import { MediaCoverageEngine, REGION_RENDER_DEGRADES, RegionCorrection, RegionRenderEngine, regionBoxGrid, regionCalibrateNow, regionCalibrateRollback, regionCalibrationAdvice, regionCalibrationState, regionCellFromPoint, regionContentRect, regionCorrectionPatch, regionCorrectionStore, regionDiffFromFlip, regionDiffStats, regionMutexVerdict, regionRenderExpr, regionRenderOnSceneChange, regionRenderTryMount, regionRenderUnmount, regionRootVerdict } from './media-coverage-region.js';
+import { StatsManager } from './stats-manager.js';
+import { SviControls } from './ui-controls-schema.js';
+import { UIController } from './ui-controller.js';
+
   // ==========================================
   // 24. 启动引导 (共存握手 + 鲁棒启动 + 引擎错误隔离 + 调试句柄)
   // ==========================================
+
+  let _booted = false;
+  export let pendingMaskGate = () => ({ armed: false, reason: '未初始化' });
+  export let bootEngines = () => {};
+
+  export function boot() {
+    if (_booted) return;
+    _booted = true;
 
   // 共存握手 (R9-core): 存在新鲜异类认领 (插件/userscript) → 休眠启动, 杜绝双重滤镜
   if (!claimOwnership()) {
@@ -125,7 +157,7 @@
   }
 
   // 门判定 (把纯函数与运行时状态缝在一起)
-  function pendingMaskGate() {
+    pendingMaskGate = function pendingMaskGate() {
     try {
       const host = profileKey();
       const prof = getSiteProfile();
@@ -425,7 +457,7 @@
     //   「启动时正确、被外部改动后只改了一半」这类只在特定时序下显形的缺陷。
     const reapplyPrefsFromStore = () => {
       try {
-        state = loadState();
+        setState(loadState());
         // v6.6+ (修 09-27): 丢掉引导期可能落下的**空记忆**。siteMediaStore.load() 把首次读到的值
         //   永久记在 this.data；扩展形态下 Store 是异步后端，若那次读取发生在远端装载完成之前，
         //   记下来的就是空 {} → 同一页内 stats() 恒为 0 样本 → 门判恒「不武装」。
@@ -598,7 +630,7 @@
   }
 
   // v4.0: 引擎启动块 (开机启用 → 立即执行; 开机禁用 → 电源热启用时首启; 幂等)
-  function bootEngines() {
+    bootEngines = function bootEngines() {
     if (window.__svi.enginesBooted) return;
     window.__svi.enginesBooted = true;
     whenBodyReady(() => {
@@ -756,4 +788,5 @@
     });
   }
 
-})();
+
+  }

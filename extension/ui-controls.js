@@ -2,7 +2,7 @@
 // 供扩展设置页（options）复用同一套控件库 —— 单文件真源约束下的同源机制。
 (function () {
   'use strict';
-const SviControls = {
+var SviControls = {
     // 基础元素构造器: attrs 支持 class/style/on*/常用属性; children 支持 字符串/节点/数组/null
     h(tag, attrs, ...children) {
       const el = document.createElement(tag);
@@ -10,17 +10,21 @@ const SviControls = {
         for (const key of Object.keys(attrs)) {
           const v = attrs[key];
           if (v == null || v === false) continue;
-          if (key === 'class') {
+          if (key === "class") {
             el.className = String(v);
-          } else if (key === 'style' && typeof v === 'string') {
+          } else if (key === "style" && typeof v === "string") {
             el.style.cssText = v;
-          } else if (key.length > 2 && key.indexOf('on') === 0 && typeof v === 'function') {
+          } else if (key.length > 2 && key.indexOf("on") === 0 && typeof v === "function") {
             el.addEventListener(key.slice(2).toLowerCase(), v);
-          } else if (key === 'text') {
+          } else if (key === "text") {
             el.textContent = String(v);
-          } else if (key === 'checked' || key === 'value' || key === 'selected' || key === 'disabled') {
-            try { el[key] = v; } catch (e) { el.setAttribute(key, String(v)); }
-          } else if (key === 'min' || key === 'max' || key === 'step' || key === 'placeholder' || key === 'rows' || key === 'title' || key === 'id' || key === 'type' || key === 'colspan') {
+          } else if (key === "checked" || key === "value" || key === "selected" || key === "disabled") {
+            try {
+              el[key] = v;
+            } catch (e) {
+              el.setAttribute(key, String(v));
+            }
+          } else if (key === "min" || key === "max" || key === "step" || key === "placeholder" || key === "rows" || key === "title" || key === "id" || key === "type" || key === "colspan") {
             el.setAttribute(key, String(v));
           } else {
             el.setAttribute(key, String(v));
@@ -30,8 +34,11 @@ const SviControls = {
       const appendAll = (kids) => {
         for (const c of kids) {
           if (c == null || c === false) continue;
-          if (Array.isArray(c)) { appendAll(c); continue; }
-          if (typeof c === 'string' || typeof c === 'number') {
+          if (Array.isArray(c)) {
+            appendAll(c);
+            continue;
+          }
+          if (typeof c === "string" || typeof c === "number") {
             el.appendChild(document.createTextNode(String(c)));
           } else if (c.nodeType === 1) {
             el.appendChild(c);
@@ -41,13 +48,14 @@ const SviControls = {
       appendAll(children);
       return el;
     },
-
     labelBox(label, hint) {
-      return this.h('div', { class: 'svi-modal-label-box', style: 'width:auto;' },
-        this.h('div', { class: 'svi-modal-label', text: label }),
-        hint ? this.h('div', { class: 'svi-modal-hint', text: hint }) : null);
+      return this.h(
+        "div",
+        { class: "svi-modal-label-box", style: "width:auto;" },
+        this.h("div", { class: "svi-modal-label", text: label }),
+        hint ? this.h("div", { class: "svi-modal-hint", text: hint }) : null
+      );
     },
-
     // 区块: 标题行 + 行集合 (sync 收集)
     //   v6.4 R2d: 第 4 个参数是**图标名**(ICONS 的键) —— 区块标题此前带 emoji, 现改为内联 SVG。
     //   图标挂在标题 span **内部的最前**, 故 `.svi-sec-title span` 的 textContent 仍是纯标题文字
@@ -56,19 +64,18 @@ const SviControls = {
     //   v6.4 R2d: 图标挂在标题 span **内部最前**, 故 `.svi-sec-title span` 的 textContent 仍是纯标题文字
     //   (扩展设置页与 E2E 都按这个选择器读标题; SVG 不含文本节点, 不受影响)。
     sectionTitle(text, iconName) {
-      const title = this.h('div', { class: 'svi-sec-title' });
-      const span = this.h('span', { text: String(text) });
-      const ic = iconName ? this.icon(iconName, '', 'svi-sec-icon') : null;
-      if (ic) span.insertBefore(ic, span.firstChild || null); // 图标放最前
+      const title = this.h("div", { class: "svi-sec-title" });
+      const span = this.h("span", { text: String(text) });
+      const ic = iconName ? this.icon(iconName, "", "svi-sec-icon") : null;
+      if (ic) span.insertBefore(ic, span.firstChild || null);
       title.appendChild(span);
       return title;
     },
-
     // 区块: 标题行 + 行集合 (sync 收集); 第 4 个参数是图标名 (见 sectionTitle)
     section(title, hint, id, iconName) {
-      const el = this.h('div', { class: 'svi-modal-section', id: id || '' });
+      const el = this.h("div", { class: "svi-modal-section", id: id || "" });
       const secTitle = this.sectionTitle(title, iconName);
-      if (hint) secTitle.appendChild(this.h('span', { text: hint, style: 'font-size:10px; color:var(--svi-text-dim);' }));
+      if (hint) secTitle.appendChild(this.h("span", { text: hint, style: "font-size:10px; color:var(--svi-text-dim);" }));
       el.appendChild(secTitle);
       const syncs = [];
       return {
@@ -76,7 +83,7 @@ const SviControls = {
         add(row) {
           if (row && row.row) {
             el.appendChild(row.row);
-            if (typeof row.sync === 'function') syncs.push(row.sync);
+            if (typeof row.sync === "function") syncs.push(row.sync);
           } else if (row && row.nodeType === 1) {
             el.appendChild(row);
           }
@@ -84,29 +91,32 @@ const SviControls = {
         },
         syncAll() {
           for (const s of syncs) {
-            try { s(); } catch (e) { /* ignore */ }
+            try {
+              s();
+            } catch (e) {
+            }
           }
-        },
+        }
       };
     },
-
     // 开关行
     toggleRow(label, hint, getVal, onSet) {
-      const row = this.h('div', { class: 'svi-site-check-row' });
-      const cb = this.h('input', { type: 'checkbox', class: 'svi-check' });
-      cb.addEventListener('change', () => onSet(cb.checked));
+      const row = this.h("div", { class: "svi-site-check-row" });
+      const cb = this.h("input", { type: "checkbox", class: "svi-check" });
+      cb.addEventListener("change", () => onSet(cb.checked));
       row.append(this.labelBox(label, hint), cb);
       return {
         row,
-        sync() { cb.checked = !!getVal(); },
+        sync() {
+          cb.checked = !!getVal();
+        }
       };
     },
-
     // 滑动条 + 数值双向联动行 (v2.0 makeRow 的组件化)
     sliderRow(label, hint, getVal, onSet, min, max, step, unit) {
-      const row = this.h('div', { class: 'svi-modal-row' });
-      const slider = this.h('input', { type: 'range', class: 'svi-modal-slider', min: String(min), max: String(max), step: String(step) });
-      const numInput = this.h('input', { type: 'number', class: 'svi-modal-num-input', min: String(min), max: String(max), step: String(step) });
+      const row = this.h("div", { class: "svi-modal-row" });
+      const slider = this.h("input", { type: "range", class: "svi-modal-slider", min: String(min), max: String(max), step: String(step) });
+      const numInput = this.h("input", { type: "number", class: "svi-modal-num-input", min: String(min), max: String(max), step: String(step) });
       const syncVal = (val, fromSlider) => {
         let n = parseFloat(val);
         if (isNaN(n)) return;
@@ -115,10 +125,10 @@ const SviControls = {
         numInput.value = String(n);
         onSet(n);
       };
-      slider.addEventListener('input', () => syncVal(slider.value, true));
-      numInput.addEventListener('input', () => syncVal(numInput.value, false));
-      const controls = this.h('div', { class: 'svi-modal-controls' }, slider, numInput);
-      if (unit) controls.appendChild(this.h('span', { class: 'svi-modal-unit', text: unit }));
+      slider.addEventListener("input", () => syncVal(slider.value, true));
+      numInput.addEventListener("input", () => syncVal(numInput.value, false));
+      const controls = this.h("div", { class: "svi-modal-controls" }, slider, numInput);
+      if (unit) controls.appendChild(this.h("span", { class: "svi-modal-unit", text: unit }));
       row.append(this.labelBox(label, hint), controls);
       return {
         row,
@@ -126,28 +136,27 @@ const SviControls = {
           const v = getVal();
           slider.value = String(v);
           numInput.value = String(v);
-        },
+        }
       };
     },
-
     // 下拉选择行 (v3.3: 选项只留短名, 说明经 describe 字段在选项下方动态呈现)
     selectRow(label, hint, options, getVal, onSet) {
-      const row = this.h('div', { class: 'svi-modal-row' });
-      const select = this.h('select', { class: 'svi-modal-select' });
+      const row = this.h("div", { class: "svi-modal-row" });
+      const select = this.h("select", { class: "svi-modal-select" });
       for (const opt of options) {
-        const o = this.h('option', { value: opt.v });
+        const o = this.h("option", { value: opt.v });
         o.textContent = opt.label;
         select.appendChild(o);
       }
-      const describe = this.h('div', { class: 'svi-row-describe' });
+      const describe = this.h("div", { class: "svi-row-describe" });
       const syncDescribe = () => {
         const cur = options.find((o) => String(o.v) === String(select.value));
-        const text = (cur && cur.describe) ? cur.describe : '';
+        const text = cur && cur.describe ? cur.describe : "";
         describe.textContent = text;
-        describe.style.display = text ? '' : 'none';
+        describe.style.display = text ? "" : "none";
       };
-      select.addEventListener('change', () => onSet(select.value));
-      select.addEventListener('change', syncDescribe);
+      select.addEventListener("change", () => onSet(select.value));
+      select.addEventListener("change", syncDescribe);
       row.append(this.labelBox(label, hint), select, describe);
       return {
         row,
@@ -155,27 +164,24 @@ const SviControls = {
         sync() {
           select.value = String(getVal());
           syncDescribe();
-        },
+        }
       };
     },
-
     // 色卡网格 (含同步); items: [{id, label, color, dark?}]
     chipRow(items, isActive, onToggle) {
-      const grid = this.h('div', { class: 'svi-color-chips-grid' });
+      const grid = this.h("div", { class: "svi-color-chips-grid" });
       const chips = {};
       for (const item of items) {
-        const chip = this.h('div', { class: 'svi-color-chip' });
-        const swatch = this.h('div', {
-          class: 'svi-color-chip-swatch',
+        const chip = this.h("div", { class: "svi-color-chip" });
+        const swatch = this.h("div", {
+          class: "svi-color-chip-swatch",
           // 色卡描边走 token (item.color 本身是数据: 它描述被处理的画面, 见 R2c 的判定)
-          style: 'background: ' + (item.color || '#ffffff') + (item.dark ? '; border-color: rgba(var(--svi-white-rgb), 0.3);' : '') + ';',
+          style: "background: " + (item.color || "#ffffff") + (item.dark ? "; border-color: rgba(var(--svi-white-rgb), 0.3);" : "") + ";"
         });
-        const label = this.h('span', { text: item.label });
-        // v6.4 R2d: 勾选标记改用内联 SVG (与其它图标同一处实现; 图标缺失时退化为空 span, 不炸)
-        const check = this.icon('check', '', 'svi-color-chip-check')
-          || this.h('span', { class: 'svi-color-chip-check' });
+        const label = this.h("span", { text: item.label });
+        const check = this.icon("check", "", "svi-color-chip-check") || this.h("span", { class: "svi-color-chip-check" });
         chip.append(swatch, label, check);
-        chip.addEventListener('click', () => onToggle(item.id));
+        chip.addEventListener("click", () => onToggle(item.id));
         chips[item.id] = chip;
         grid.appendChild(chip);
       }
@@ -184,285 +190,300 @@ const SviControls = {
         chips,
         sync() {
           for (const item of items) {
-            if (chips[item.id]) chips[item.id].classList.toggle('active', !!isActive(item.id));
+            if (chips[item.id]) chips[item.id].classList.toggle("active", !!isActive(item.id));
           }
-        },
+        }
       };
     },
-
     // 按钮行 buttons: [{label, onClick, primary, danger, block}]
     btnRow(buttons) {
-      const row = this.h('div', { class: 'svi-btn-row-actions' });
+      const row = this.h("div", { class: "svi-btn-row-actions" });
       for (const b of buttons) {
-        const btn = this.h('button', {
-          class: 'svi-mini-btn' + (b.primary ? '' : '') + (b.danger ? ' danger' : ''),
+        const btn = this.h("button", {
+          class: "svi-mini-btn" + (b.primary ? "" : "") + (b.danger ? " danger" : "")
         });
-        // v6.4 R2d: 按钮可带图标 (b.icon = ICONS 的键)。图标是 SVG 节点, 不含文本,
-        //   故 textContent 仍等于 b.label —— 既有按 textContent 找按钮的 bench 断言不受影响。
-        const ic = b.icon ? this.icon(b.icon, '', 'svi-btn-icon') : null;
+        const ic = b.icon ? this.icon(b.icon, "", "svi-btn-icon") : null;
         if (ic) btn.appendChild(ic);
-        btn.appendChild(this.h('span', { text: String(b.label == null ? '' : b.label) }));
-        btn.addEventListener('click', (e) => {
+        btn.appendChild(this.h("span", { text: String(b.label == null ? "" : b.label) }));
+        btn.addEventListener("click", (e) => {
           e.stopPropagation();
           b.onClick(e);
         });
         row.appendChild(btn);
       }
-      return { row, sync() {} };
+      return { row, sync() {
+      } };
     },
-
     // 多行文本输入 (label + hint + textarea)
     textRow(label, hint, value, rows, onInput, placeholder) {
-      const row = this.h('div', {});
+      const row = this.h("div", {});
       if (label) row.appendChild(this.labelBox(label, hint));
-      const ta = this.h('textarea', { class: 'svi-modal-textarea', rows: String(rows || 3) });
+      const ta = this.h("textarea", { class: "svi-modal-textarea", rows: String(rows || 3) });
       if (placeholder) ta.placeholder = placeholder;
-      ta.addEventListener('change', () => onInput(ta.value));
+      ta.addEventListener("change", () => onInput(ta.value));
       row.appendChild(ta);
       return {
         row,
         ta,
-        sync() { ta.value = value(); },
+        sync() {
+          ta.value = value();
+        }
       };
     },
-
     // 提示行 (动态文本走 textContent)
     infoLine(text, cls) {
-      const el = this.h('div', { class: cls || 'svi-hint-line' });
-      el.textContent = String(text == null ? '' : text);
+      const el = this.h("div", { class: cls || "svi-hint-line" });
+      el.textContent = String(text == null ? "" : text);
       return {
         row: el,
         el,
-        setText(t) { el.textContent = String(t == null ? '' : t); },
-        sync() {},
+        setText(t2) {
+          el.textContent = String(t2 == null ? "" : t2);
+        },
+        sync() {
+        }
       };
     },
-
     // 拾色器行 (label + native color input; v3.3: 色值仅悬浮提示, 界面不显示十六进制)
     pickerRow(label, hint, getVal, onSet) {
-      const row = this.h('div', { class: 'svi-color-picker-row' });
-      const labelBox = this.h('div', { class: 'svi-color-picker-label' },
-        this.h('span', { text: label }),
-        hint ? this.h('span', { text: hint, style: 'font-size:10px; color:var(--svi-text-dim);' }) : null);
-      const previewCircle = this.h('div', { class: 'svi-color-preview-circle' });
-      const previewBox = this.h('div', { class: 'svi-color-preview-box' }, previewCircle);
-      const native = this.h('input', { type: 'color', class: 'svi-color-input-native' });
-      native.addEventListener('input', () => onSet(native.value));
-      const wrap = this.h('div', { class: 'svi-color-input-wrap' }, native, previewBox);
+      const row = this.h("div", { class: "svi-color-picker-row" });
+      const labelBox = this.h(
+        "div",
+        { class: "svi-color-picker-label" },
+        this.h("span", { text: label }),
+        hint ? this.h("span", { text: hint, style: "font-size:10px; color:var(--svi-text-dim);" }) : null
+      );
+      const previewCircle = this.h("div", { class: "svi-color-preview-circle" });
+      const previewBox = this.h("div", { class: "svi-color-preview-box" }, previewCircle);
+      const native = this.h("input", { type: "color", class: "svi-color-input-native" });
+      native.addEventListener("input", () => onSet(native.value));
+      const wrap = this.h("div", { class: "svi-color-input-wrap" }, native, previewBox);
       row.append(labelBox, wrap);
       return {
         row,
         native,
         sync() {
-          const v = getVal() || '#ffffff';
+          const v = getVal() || "#ffffff";
           native.value = v;
           previewCircle.style.background = v;
           previewBox.title = v.toUpperCase();
-        },
+        }
       };
     },
-  
     // ---- v6.4 新增控件 (DR 词汇表的其余部分; 三处消费点共用同一 DOM 语义) ----
     //   全部走既有 class 词汇与 token 变量 —— 不在 JS 里写颜色字面量 (那种漂移 test.js 会抓)。
-
     // 分组卡: 标题 + 描述 + 控件槽 (popup / options 的主要骨架)
     group(title, desc, id) {
-      const g = this.section(title, '', id);
-      if (desc) g.el.appendChild(this.h('div', { class: 'svi-modal-hint', text: desc }));
+      const g = this.section(title, "", id);
+      if (desc) g.el.appendChild(this.h("div", { class: "svi-modal-hint", text: desc }));
       return g;
     },
-
     // 多态开关: 多个互斥档位 (chip 形态)
     multiSwitch(label, hint, options, getVal, onSet) {
-      const row = this.h('div', { class: 'svi-modal-row' }, this.labelBox(label, hint));
-      const wrap = this.h('div', { class: 'svi-chip-wrap' });
+      const row = this.h("div", { class: "svi-modal-row" }, this.labelBox(label, hint));
+      const wrap = this.h("div", { class: "svi-chip-wrap" });
       const chips = [];
       for (const opt of options) {
-        const chip = this.h('button', { type: 'button', class: 'svi-chip', text: opt.label });
-        chip.addEventListener('click', () => { onSet(opt.value); sync(); });
-        chips.push({ chip: chip, value: opt.value });
+        const chip = this.h("button", { type: "button", class: "svi-chip", text: opt.label });
+        chip.addEventListener("click", () => {
+          onSet(opt.value);
+          sync();
+        });
+        chips.push({ chip, value: opt.value });
         wrap.appendChild(chip);
       }
       const sync = () => {
         const cur = getVal();
-        for (const c of chips) c.chip.classList.toggle('active', c.value === cur);
+        for (const c of chips) c.chip.classList.toggle("active", c.value === cur);
       };
       row.appendChild(wrap);
       sync();
-      return { row: row, sync: sync };
+      return { row, sync };
     },
-
     // 导航按钮 (进入子页 / 打开设置页)
     navButton(label, hint, onClick) {
-      const btn = this.h('button', { type: 'button', class: 'svi-btn svi-btn-nav', text: label });
-      btn.addEventListener('click', onClick);
-      const row = this.h('div', { class: 'svi-modal-row' }, this.labelBox(label, hint), btn);
-      return { row: row, sync: () => {} };
+      const btn = this.h("button", { type: "button", class: "svi-btn svi-btn-nav", text: label });
+      btn.addEventListener("click", onClick);
+      const row = this.h("div", { class: "svi-modal-row" }, this.labelBox(label, hint), btn);
+      return { row, sync: () => {
+      } };
     },
-
     // 重置按钮
     resetButton(label, hint, onReset) {
-      const btn = this.h('button', { type: 'button', class: 'svi-btn svi-btn-reset', text: label });
-      btn.addEventListener('click', onReset);
-      const row = this.h('div', { class: 'svi-modal-row' }, this.labelBox(label, hint), btn);
-      return { row: row, sync: () => {} };
+      const btn = this.h("button", { type: "button", class: "svi-btn svi-btn-reset", text: label });
+      btn.addEventListener("click", onReset);
+      const row = this.h("div", { class: "svi-modal-row" }, this.labelBox(label, hint), btn);
+      return { row, sync: () => {
+      } };
     },
-
     // 折叠面板: 标题行可点, 内容默认收起
     collapsible(title, hint, collapsed) {
-      const el = this.h('div', { class: 'svi-modal-section svi-collapsible' });
-      const head = this.h('div', { class: 'svi-sec-title svi-collapsible-head' },
-        this.h('span', { text: title }),
-        hint ? this.h('span', { class: 'svi-collapsible-hint', text: hint }) : null);
-      const body = this.h('div', { class: 'svi-collapsible-body' });
+      const el = this.h("div", { class: "svi-modal-section svi-collapsible" });
+      const head = this.h(
+        "div",
+        { class: "svi-sec-title svi-collapsible-head" },
+        this.h("span", { text: title }),
+        hint ? this.h("span", { class: "svi-collapsible-hint", text: hint }) : null
+      );
+      const body = this.h("div", { class: "svi-collapsible-body" });
       let open = collapsed !== true;
-      const apply = () => { body.style.display = open ? '' : 'none'; head.classList.toggle('open', open); };
-      head.addEventListener('click', () => { open = !open; apply(); });
+      const apply = () => {
+        body.style.display = open ? "" : "none";
+        head.classList.toggle("open", open);
+      };
+      head.addEventListener("click", () => {
+        open = !open;
+        apply();
+      });
       apply();
       el.appendChild(head);
       el.appendChild(body);
       const syncs = [];
       return {
-        el: el,
+        el,
         add(row) {
           if (row && row.row) {
             body.appendChild(row.row);
-            if (typeof row.sync === 'function') syncs.push(row.sync);
+            if (typeof row.sync === "function") syncs.push(row.sync);
           } else if (row && row.nodeType === 1) {
             body.appendChild(row);
           }
           return row;
         },
-        syncAll() { for (const f of syncs) { try { f(); } catch (e) { /* ignore */ } } },
-        setOpen(v) { open = !!v; apply(); },
+        syncAll() {
+          for (const f of syncs) {
+            try {
+              f();
+            } catch (e) {
+            }
+          }
+        },
+        setOpen(v) {
+          open = !!v;
+          apply();
+        }
       };
     },
-
     // 消息条 (诊断 / 提示; 三种语义色由 token 提供)
     messageBar(text, kind) {
-      const k = kind === 'error' ? 'error' : (kind === 'warn' ? 'warn' : (kind === 'ok' ? 'ok' : 'info'));
-      return this.h('div', { class: 'svi-msg svi-msg-' + k, text: text });
+      const k = kind === "error" ? "error" : kind === "warn" ? "warn" : kind === "ok" ? "ok" : "info";
+      return this.h("div", { class: "svi-msg svi-msg-" + k, text });
     },
-
     // 复选行 (checkbox; 与开关语义不同: 可多选、无即时副作用)
     checkRow(label, hint, getVal, onSet) {
-      const box = this.h('input', { type: 'checkbox', class: 'svi-check' });
-      const setVal = () => { box.checked = getVal() === true; };
-      box.addEventListener('change', () => onSet(box.checked));
+      const box = this.h("input", { type: "checkbox", class: "svi-check" });
+      const setVal = () => {
+        box.checked = getVal() === true;
+      };
+      box.addEventListener("change", () => onSet(box.checked));
       setVal();
-      const row = this.h('div', { class: 'svi-modal-row' }, this.labelBox(label, hint), box);
-      return { row: row, sync: setVal };
+      const row = this.h("div", { class: "svi-modal-row" }, this.labelBox(label, hint), box);
+      return { row, sync: setVal };
     },
-
     // 颜色选择: 原生取色器 + 十六进制输入 (与既有 pickerRow 同源, 供 popup/options 复用)
-    colorPicker(label, hint, getVal, onSet) { return this.pickerRow(label, hint, getVal, onSet); },
-
+    colorPicker(label, hint, getVal, onSet) {
+      return this.pickerRow(label, hint, getVal, onSet);
+    },
     // 快捷键录入: 聚焦后按组合键即录 (不引入任何绘制手势)
     shortcutRow(label, hint, getVal, onSet) {
-      const input = this.h('input', { type: 'text', class: 'svi-input svi-shortcut', readonly: 'readonly' });
-      const setVal = () => { input.value = String(getVal() || ''); };
-      input.addEventListener('keydown', (ev) => {
+      const input = this.h("input", { type: "text", class: "svi-input svi-shortcut", readonly: "readonly" });
+      const setVal = () => {
+        input.value = String(getVal() || "");
+      };
+      input.addEventListener("keydown", (ev) => {
         try {
           ev.preventDefault();
           const parts = [];
-          if (ev.ctrlKey) parts.push('Ctrl');
-          if (ev.altKey) parts.push('Alt');
-          if (ev.shiftKey) parts.push('Shift');
+          if (ev.ctrlKey) parts.push("Ctrl");
+          if (ev.altKey) parts.push("Alt");
+          if (ev.shiftKey) parts.push("Shift");
           const k = ev.key && ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
-          if (k && ['Control', 'Alt', 'Shift', 'Meta'].indexOf(k) < 0) parts.push(k);
+          if (k && ["Control", "Alt", "Shift", "Meta"].indexOf(k) < 0) parts.push(k);
           if (!parts.length) return;
-          onSet(parts.join('+'));
+          onSet(parts.join("+"));
           setVal();
-        } catch (e) { /* ignore */ }
+        } catch (e) {
+        }
       });
       setVal();
-      const row = this.h('div', { class: 'svi-modal-row' }, this.labelBox(label, hint), input);
-      return { row: row, sync: setVal };
+      const row = this.h("div", { class: "svi-modal-row" }, this.labelBox(label, hint), input);
+      return { row, sync: setVal };
     },
-
     // ---- v6.4 R2b 新增控件 (面板「自建 DOM」区收口所需的两类 + 图标) ----
-
     // 内联图标: 一律 SVG + fill:currentColor (颜色随 token / 继承色走, 不用 emoji 字形)。
     //   模板是**冻结的静态常量** (无插值 → 不构成注入面); 图标名不认识时返回 null,
     //   由调用点决定降级 (绝不抛异常 —— 一个缺失的图标不该让整块面板构建失败)。
     icon(name, title, cls) {
       const svg = this.ICONS ? this.ICONS[name] : null;
       if (!svg) return null;
-      const span = this.h('span', { class: cls ? 'svi-icon ' + cls : 'svi-icon', title: title || '' });
-      // innerHTML 只吃**冻结的静态常量**(无插值) —— 有插值的 DOM 构建一律走 DOM API (XSS 纪律)
+      const span = this.h("span", { class: cls ? "svi-icon " + cls : "svi-icon", title: title || "" });
       span.innerHTML = svg;
       return span;
     },
-
     // 颜色列表 (色卡增删): getList → ['#rrggbb', ...]; onChange(nextArray) 收**整份新列表**。
     //   为什么收整份而不是「增一项 / 删一项」: 两个动作都落在同一个存储键上, 且都要触发一次重扫,
     //   让调用点自己决定怎么持久化 (面板 = savePrefs + 重扫; 设置页 = 写 prefs)。
     //   控件只负责「把列表画出来 + 把用户的新列表交回去」(与其余行工厂同一种 {row, sync} 契约)。
     colorList(label, hint, getList, onChange, opts) {
       const o = opts || {};
-      const addLabel = o.addLabel || '添加';
-      const emptyText = o.emptyText || '暂无颜色';
+      const addLabel = o.addLabel || "添加";
+      const emptyText = o.emptyText || "暂无颜色";
       const read = () => {
         const v = getList();
         return Array.isArray(v) ? v.slice() : [];
       };
-      const box = this.h('div', { class: 'svi-color-list' });
-      const native = this.h('input', { type: 'color', class: 'svi-color-input-native', value: o.value || '#ffffff' });
-      // Step C 主修 (09-28-ui-overhaul R3): 隐形 <input type=color> 是 absolute + inset:0,
-      //   它会被**最近的 positioned 祖先**圈住 —— 旧结构把它直接放进无 position 的
-      //   .svi-color-picker-controls → 圈不住, 铺满整个视口, 任何点击都被它吞掉
-      //   （"面板莫名取色器、关不掉"的实测根因, research/03 §5）。
-      //   只给容器补 position:relative 也不行 —— 那会连「添加」钮一起盖住（添加永远点不到）。
-      //   故与 pickerRow 同构: 用 .svi-color-input-wrap（自带 position:relative）包住
-      //   native + 预览色块 —— 点色块开取色器, 「添加」钮可点。原生 input 保留
-      //   （hasPicker 现任绿灯断言不动, 属 design §3.5 的免门主修路径）。
-      const previewCircle = this.h('div', { class: 'svi-color-preview-circle' });
+      const box = this.h("div", { class: "svi-color-list" });
+      const native = this.h("input", { type: "color", class: "svi-color-input-native", value: o.value || "#ffffff" });
+      const previewCircle = this.h("div", { class: "svi-color-preview-circle" });
       previewCircle.style.background = native.value;
-      native.addEventListener('input', () => { previewCircle.style.background = native.value; });
-      const wrap = this.h('div', { class: 'svi-color-input-wrap' }, native,
-        this.h('div', { class: 'svi-color-preview-box' }, previewCircle));
-      const addBtn = this.h('button', { class: 'svi-mini-btn', text: addLabel });
-      const form = this.h('div', { class: 'svi-color-picker-row' },
-        this.h('div', { class: 'svi-color-picker-label' }, this.h('span', { text: addLabel })),
-        this.h('div', { class: 'svi-color-picker-controls' }, wrap, addBtn));
-      const row = this.h('div', { class: 'svi-modal-row' }, this.labelBox(label, hint), box, form);
-
+      native.addEventListener("input", () => {
+        previewCircle.style.background = native.value;
+      });
+      const wrap = this.h(
+        "div",
+        { class: "svi-color-input-wrap" },
+        native,
+        this.h("div", { class: "svi-color-preview-box" }, previewCircle)
+      );
+      const addBtn = this.h("button", { class: "svi-mini-btn", text: addLabel });
+      const form = this.h(
+        "div",
+        { class: "svi-color-picker-row" },
+        this.h("div", { class: "svi-color-picker-label" }, this.h("span", { text: addLabel })),
+        this.h("div", { class: "svi-color-picker-controls" }, wrap, addBtn)
+      );
+      const row = this.h("div", { class: "svi-modal-row" }, this.labelBox(label, hint), box, form);
       const render = () => {
-        box.textContent = '';
+        box.textContent = "";
         const cur = read();
         if (!cur.length) {
-          box.appendChild(this.h('div', { class: 'svi-hint-line', text: emptyText }));
+          box.appendChild(this.h("div", { class: "svi-hint-line", text: emptyText }));
           return;
         }
         cur.forEach((hex, idx) => {
-          // 色值来自存储层 → 走 DOM 属性赋值而非 innerHTML (XSS 加固, 与面板原实现同一条纪律)
           const hexText = String(hex);
-          const dot = this.h('span', { class: 'svi-color-dot' });
+          const dot = this.h("span", { class: "svi-color-dot" });
           if (/^#[0-9a-fA-F]{6}$/.test(hexText)) dot.style.backgroundColor = hexText;
-          const x = this.icon('close', '移除', 'svi-shield-x') || this.h('span', { class: 'svi-shield-x', text: '移除' });
-          x.addEventListener('click', () => {
+          const x = this.icon("close", "移除", "svi-shield-x") || this.h("span", { class: "svi-shield-x", text: "移除" });
+          x.addEventListener("click", () => {
             const next = read();
             next.splice(idx, 1);
             onChange(next);
             render();
           });
-          box.appendChild(this.h('span', { class: 'svi-shield-chip' }, dot, this.h('span', { text: hexText }), x));
+          box.appendChild(this.h("span", { class: "svi-shield-chip" }, dot, this.h("span", { text: hexText }), x));
         });
       };
-
-      addBtn.addEventListener('click', () => {
-        const hex = String(native.value || '');
+      addBtn.addEventListener("click", () => {
+        const hex = String(native.value || "");
         const cur = read();
-        // 原生取色器只会给出 #rrggbb; 这里仍校验一次, 因为它同时是「存储里那份」的形状门
         if (!/^#[0-9a-fA-F]{6}$/.test(hex) || cur.indexOf(hex) >= 0) return;
         onChange(cur.concat(hex));
         render();
       });
-
       render();
-      return { row: row, sync: render };
+      return { row, sync: render };
     },
-
     // 结构化列表编辑器 (增 / 删): 面板「元素级规则」与设置页共用同一 DOM 语义。
     //   spec = {
     //     getList: () => [...],
@@ -483,50 +504,49 @@ const SviControls = {
         const v = s.getList ? s.getList() : [];
         return Array.isArray(v) ? v : [];
       };
-      const box = this.h('div', { class: 'svi-list-box' });
+      const box = this.h("div", { class: "svi-list-box" });
       const inputs = {};
       const inputOrder = [];
-      const form = this.h('div', { class: s.formCls || 'svi-er-form' });
+      const form = this.h("div", { class: s.formCls || "svi-er-form" });
       for (const f of fields) {
-        if (f.kind === 'select') {
-          const sel = this.h('select', { class: 'svi-modal-select' });
+        if (f.kind === "select") {
+          const sel = this.h("select", { class: "svi-modal-select" });
           const opts = Array.isArray(f.options) ? f.options : [];
-          for (const opt of opts) sel.appendChild(this.h('option', { value: opt[0], text: opt[1] }));
-          sel.value = f.value != null ? String(f.value) : String((opts[0] || [''])[0]);
+          for (const opt of opts) sel.appendChild(this.h("option", { value: opt[0], text: opt[1] }));
+          sel.value = f.value != null ? String(f.value) : String((opts[0] || [""])[0]);
           inputs[f.key] = sel;
           inputOrder.push(f.key);
           form.appendChild(sel);
         } else {
-          const inp = this.h('input', { type: 'text', class: 'svi-modal-text', placeholder: f.placeholder || '' });
+          const inp = this.h("input", { type: "text", class: "svi-modal-text", placeholder: f.placeholder || "" });
           inputs[f.key] = inp;
           inputOrder.push(f.key);
           form.appendChild(inp);
         }
       }
-      const addBtn = this.h('button', { class: 'svi-mini-btn', text: s.addLabel || '添加' });
+      const addBtn = this.h("button", { class: "svi-mini-btn", text: s.addLabel || "添加" });
       form.appendChild(addBtn);
-      const row = this.h('div', { class: 'svi-modal-row' }, this.labelBox(label, hint), box, form);
-
+      const row = this.h("div", { class: "svi-modal-row" }, this.labelBox(label, hint), box, form);
       const render = () => {
-        box.textContent = '';
+        box.textContent = "";
         const cur = read();
         if (!cur.length) {
-          box.appendChild(this.h('div', { class: 'svi-hint-line', text: s.emptyText || '暂无条目' }));
+          box.appendChild(this.h("div", { class: "svi-hint-line", text: s.emptyText || "暂无条目" }));
           return;
         }
         cur.forEach((item, idx) => {
-          const line = this.h('div', { class: 'svi-learned-row' });
+          const line = this.h("div", { class: "svi-learned-row" });
           for (const seg of display) {
-            const raw = String((item && item[seg.key] != null) ? item[seg.key] : '');
+            const raw = String(item && item[seg.key] != null ? item[seg.key] : "");
             const aliasMap = seg.alias || {};
             const clsMap = seg.aliasCls || {};
             const text = Object.prototype.hasOwnProperty.call(aliasMap, raw) ? aliasMap[raw] : raw;
-            const el = this.h('span', { class: (seg.cls || '') + (clsMap[raw] ? ' ' + clsMap[raw] : ''), text: text });
-            if (seg.titleKey) el.title = String((item && item[seg.titleKey]) || '');
+            const el = this.h("span", { class: (seg.cls || "") + (clsMap[raw] ? " " + clsMap[raw] : ""), text });
+            if (seg.titleKey) el.title = String(item && item[seg.titleKey] || "");
             line.appendChild(el);
           }
-          const del = this.h('button', { class: 'svi-mini-btn danger', text: s.removeLabel || '删除' });
-          del.addEventListener('click', (ev) => {
+          const del = this.h("button", { class: "svi-mini-btn danger", text: s.removeLabel || "删除" });
+          del.addEventListener("click", (ev) => {
             ev.stopPropagation();
             if (s.onRemove) s.onRemove(idx);
             render();
@@ -535,27 +555,19 @@ const SviControls = {
           box.appendChild(line);
         });
       };
-
-      addBtn.addEventListener('click', () => {
+      addBtn.addEventListener("click", () => {
         const values = {};
-        for (const key of inputOrder) values[key] = String(inputs[key].value == null ? '' : inputs[key].value);
-        if (s.onAdd && s.onAdd(values) === false) return; // 被调用点拒绝: 保留输入, 让它自己解释原因
-        // 只清空文本输入 (下拉保留上次选择 —— 连续添加多条同类规则时不用重选)
+        for (const key of inputOrder) values[key] = String(inputs[key].value == null ? "" : inputs[key].value);
+        if (s.onAdd && s.onAdd(values) === false) return;
         for (const key of inputOrder) {
-          if (String(inputs[key].tagName || '').toLowerCase() === 'input') inputs[key].value = '';
+          if (String(inputs[key].tagName || "").toLowerCase() === "input") inputs[key].value = "";
         }
         render();
       });
-
       render();
-      return { row: row, sync: render };
-    },
+      return { row, sync: render };
+    }
   };
-
-  // 图标路径表 (静态常量; 与 icon() 同源, 是「不留 emoji 字形」的唯一图标实现点)。
-  //   fill:currentColor —— 颜色随所在元素的 color 走, 故按钮态/危险态自动跟随 token。
-  //   词汇表按「面板里实际用过的 emoji」逐一对应 (v6.4 R2d), 全部 16×16 网格、与文字同高。
-  //   线画图标用 stroke + fill:none, 实心图标用 fill —— 两类都吃 currentColor。
   SviControls.ICONS = Object.freeze({
     close: '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M3.5 3.5 L12.5 12.5 M12.5 3.5 L3.5 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
     trash: '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M3 4.5 H13 M6.5 4.5 V3 H9.5 V4.5 M4.5 4.5 L5.2 13 H10.8 L11.5 4.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
@@ -583,7 +595,7 @@ const SviControls = {
     check: '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M3.2 8.4 L6.4 11.6 L12.8 4.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
     power: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 2.2 V7.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><path d="M4.5 4.5 a4.7 4.7 0 1 0 7 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg>',
     font: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3.2 13 L7.2 3.2 L11.2 13 M4.9 9.7 H9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
-    clock: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 4.3 V8.2 L10.7 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+    clock: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 4.3 V8.2 L10.7 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
   });
   window.SviControls = SviControls;
 })();

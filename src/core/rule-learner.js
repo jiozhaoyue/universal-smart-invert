@@ -1,3 +1,7 @@
+import { Store } from './store.js';
+import { state } from './state-prefs.js';
+import { selectorStem } from './fx-math.js';
+
   // ==========================================
   // 14. 自学习规则引擎 (RuleLearner - R4: 学习手动修正, 告别手写规则)
   //     svi:learned = { [host]: { rules: [{stem, action: 'invert'|'protect', hits, lastAt}] } }
@@ -5,8 +9,13 @@
   // ==========================================
   class RuleLearner {
     constructor() {
+      this.data = {};
+    }
+
+    reload() {
       this.data = Store.get('learned', {});
       if (!this.data || typeof this.data !== 'object' || Array.isArray(this.data)) this.data = {};
+      return this.data;
     }
 
     _hostData(host) {
@@ -151,7 +160,7 @@
   }
 
   // 顶层实例 (启动引导与 UI 直接引用; 经 window.__svi.RuleLearner 暴露)
-  const ruleLearner = new RuleLearner();
+  export const ruleLearner = new RuleLearner();
 
   // ==========================================
   // 14.5 v4.6 本地证据分类 (R1/R2: 判定依据 = 本地已渲染状态, 与网络交付解耦)
@@ -161,7 +170,7 @@
   //   B  像素未解码但有布局盒 (占位图/懒加载)      → 本地保守判定: 只允许 keep 或既有规则结论
   //   C  连布局都没有 (未布局/隐藏/零尺寸)         → 只登记 pending, 由 load/IO/Mutation 唤醒
   // 只读无副作用: 绝不写属性/样式, 盒尺寸一次性读取, 不做强制布局; 祖先上下文仅 ≤3 层。
-  function localEvidence(el) {
+  export function localEvidence(el) {
     const ev = {
       tier: 'C',
       hasDecodedPixels: false,
@@ -229,7 +238,7 @@
 
   // 临时决策判定 (v4.6 C4/C5): 档 B 本地保守结论落快照时携带 provisional 标记 ——
   // 元素本地证据升级 (占位图解码完成) 时允许被权威结论 force 刷新; 同档输入绝不翻转。
-  function isProvisionalDecision(d) {
+  export function isProvisionalDecision(d) {
     return !!(d && d.provisional === true);
   }
 

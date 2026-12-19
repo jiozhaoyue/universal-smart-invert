@@ -22,7 +22,7 @@
   }
 
   // 启动裁定: 存在新鲜异类认领 → false (休眠启动); 否则可认领
-  function claimOwnership() {
+  export function claimOwnership() {
     const existing = readOwnerClaim();
     if (existing && existing.fresh && existing.kind !== OWNER_KIND) return false;
     try {
@@ -43,7 +43,7 @@
   }
 
   // Shadow DOM 注册表: attachShadow 幂等补丁 + 既有开放根收集 + 有界遍历
-  const ShadowDomRegistry = {
+  export const ShadowDomRegistry = {
     roots: new Set(),
     patched: false,
 

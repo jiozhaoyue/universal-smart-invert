@@ -1,7 +1,12 @@
+import { runtime } from './config-constants.js';
+import { buildVideoTuneFilter, getActiveFilter, state } from './state-prefs.js';
+import { getMediaSrc } from './utils-actions.js';
+import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-region.js';
+
   // ==========================================
   // 8. 主视频探针 (VideoProbeManager)
   // ==========================================
-  class VideoProbeManager {
+  export class VideoProbeManager {
     constructor() {
       this.currentVideo = null;
       this.observers = [];

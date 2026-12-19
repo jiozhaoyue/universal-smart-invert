@@ -1,7 +1,14 @@
+import { BGR_SKIP_TAGS_RE, LOGIN_SELECTORS } from './config-constants.js';
+import { state } from './state-prefs.js';
+import { applyDynamicThemeAdjust, bucketKey, isShieldedColor, mapBorderToDark, mapDarkToLight, mapLightToDark, parseColorString, parseShieldColors, quantizeRgb, relLuminance, requestIdle, rgbToHex } from './utils-actions.js';
+import { getSiteProfile, mountStyleNode } from './site-rules.js';
+import { mediaDominanceActive } from './video-fx-engine.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 19. 背景替换引擎 (BackgroundReplaceEngine - 163 等浅色站点, 登录块原样保护)
   // ==========================================
-  class BackgroundReplaceEngine {
+  export class BackgroundReplaceEngine {
     constructor() {
       this.active = false;
       this.activatedOnce = false;
@@ -364,7 +371,7 @@
   // Better Darker Docs (Google Docs/Sheets/Slides 专用暗色插件) 在 :root 挂 bdd-dark 类;
   // 其它通用主题扩展可能挂 data-darkreader-* / style.darkreader 等标记。命中时本插件让出
   // 页级改色, 只负责自己的媒体反色, 避免两套主题叠加。
-  function externalDarkThemeKind() {
+  export function externalDarkThemeKind() {
     try {
       if (typeof document === 'undefined' || !document.documentElement) return null;
       const de = document.documentElement;
@@ -381,7 +388,7 @@
   }
 
   // 站点级页级暗化的唯一入口 (取代原先各调用点直呼 applyBackgroundReplace)
-  function applyPageDarkForSite(want) {
+  export function applyPageDarkForSite(want) {
     let active = !!want;
     try {
       if (active && externalDarkThemeKind()) {

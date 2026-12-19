@@ -1,10 +1,18 @@
+import { runtime } from './config-constants.js';
+import { savePrefs, state } from './state-prefs.js';
+import { addManualOverride, getMediaSrc, hash32, manualOverrideKey, manualStateFor, profileKey, showToast } from './utils-actions.js';
+import { getSiteProfile, mountStyleNode } from './site-rules.js';
+import { decodeToCanvas } from './image-pixels.js';
+import { transformPixel } from './fx-math.js';
+import { StatsManager } from './stats-manager.js';
+
   // ==========================================
   // 16. 图片特效引擎 (ImageFxEngine - R1 部分反色/指定色反色/特效)
   //     投递: content:url(blob) 替换渲染 (不改 src, 不破坏懒加载);
   //     悬停还原 (:hover + JS 类双通道), Alt+点击 kill switch, Alt+Shift+拖拽区域选取;
   //     队列 ≤2 并发 FIFO, 缓存 LRU 200 (evict 撤销 blob URL), 解码上限 4096px
   // ==========================================
-  class ImageFxEngine {
+  export class ImageFxEngine {
     constructor() {
       this.queue = [];            // 待处理任务 FIFO
       this.queuedKeys = new Set();

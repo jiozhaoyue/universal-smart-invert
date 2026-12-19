@@ -40,6 +40,9 @@
   const ovVideoEl = document.getElementById('ov-video');
   const langSelectEl = document.getElementById('lang-select');
   const I18N = window.__sviI18n || null;
+  const tr = (key, fallback, vars) => (I18N && typeof I18N.t === 'function' ? I18N.t(key, fallback, vars) : (fallback !== undefined ? fallback : key));
+  const locGroup = (g) => (I18N && typeof I18N.tSchemaGroup === 'function' ? I18N.tSchemaGroup(g) : g.title);
+  const locItem = (it) => (I18N && typeof I18N.tSchemaItem === 'function' ? I18N.tSchemaItem(it) : it);
 
   let viewTier = 'basic'; // basic | all
   let searchQuery = '';
@@ -170,21 +173,21 @@
   }
 
   function scheduleSave() {
-    setStatus('保存中…', '');
+    setStatus(tr('status.saving', '保存中…'), '');
     clearTimeout(writeTimer);
     writeTimer = setTimeout(flush, DEBOUNCE_MS);
   }
 
   async function flush() {
     writeTimer = null;
-    if (!target) { setStatus('保存失败：扩展存储不可用', 'err'); return; }
+    if (!target) { setStatus(tr('options.saveFailedUnavailable', '保存失败：扩展存储不可用'), 'err'); return; }
     const raw = JSON.stringify(prefs);
-    if (await writeLogical(target, raw)) { await stampRev(target); setStatus('已保存', 'ok'); return; }
+    if (await writeLogical(target, raw)) { await stampRev(target); setStatus(tr('status.saved', '已保存'), 'ok'); return; }
     // sync 写失败（配额 / 限流）→ 再往 local 写一份兜底，但**不**改 target：
     // 下次改动仍优先写 sync，一旦恢复，主源就回到 sync（与内容脚本的 backend 链一致）。
     const local = areaList().find((a) => a.name === 'local');
-    if (local && local !== target && await writeLogical(local, raw)) { await stampRev(local); setStatus('已保存到本地存储（云同步受限）', ''); return; }
-    setStatus('保存失败（云同步受限且本地写入也失败）', 'err');
+    if (local && local !== target && await writeLogical(local, raw)) { await stampRev(local); setStatus(tr('options.savedLocalFallback', '已保存到本地存储（云同步受限）'), ''); return; }
+    setStatus(tr('options.saveFailedAll', '保存失败（云同步受限且本地写入也失败）'), 'err');
   }
 
   // v6.4 R2e: 盖上**版本旁路键** —— 内容脚本的跨界面同步靠它做新旧仲裁：
@@ -284,7 +287,7 @@
     // 时刻：面板里也是运行时构造的 0~23 数组（buildScheduleSection 内联），此处同构重建
     hour(item) {
       const hours = [];
-      for (let h = 0; h < 24; h++) hours.push({ v: String(h), label: h + ' 时', describe: '' });
+      for (let h = 0; h < 24; h++) hours.push({ v: String(h), label: tr('options.hourFmt', h + ' 时', { hour: h }), describe: '' });
       return C.selectRow(item.label, item.hint, hours,
         () => String(Math.round(Number(readVal(item)) || 0)),
         (v) => writeVal(item, Math.round(Number(v)) || 0));
@@ -331,27 +334,27 @@
         fields: item.fields, display: item.display,
         onAdd: (values) => {
           const selector = String(values.selector || '').trim();
-          if (!selector) { setStatus('请先填写元素特征', 'err'); return false; }
+          if (!selector) { setStatus(tr('options.ruleSelectorRequired', '请先填写元素特征'), 'err'); return false; }
           // 设置页不与任何站点绑定 → 只建「全部站点」规则; 本站维度的规则在页面内面板上添加
           const pattern = '*';
           const action = normAction(values.action);
           const list = readList();
           if (list.some((r) => r && r.pattern === pattern && r.selector === selector && r.action === action)) {
-            setStatus('该元素规则已存在', 'err');
+            setStatus(tr('options.ruleExists', '该元素规则已存在'), 'err');
             return false;
           }
           // 刻意不写 id: 它由内容脚本的 normalizeElementRules **单点派生** (hash32 pattern|selector|action),
           // 在扩展页再写一份 hash32 就是第二个实现点。落盘后再由内容脚本归一即可。
           list.push({ pattern, selector, action, note: '', createdAt: Date.now() });
           writeVal(item, list.slice(-200));
-          setStatus('元素规则已添加', 'ok');
+          setStatus(tr('options.ruleAdded', '元素规则已添加'), 'ok');
           return true;
         },
         onRemove: (idx) => {
           const list = readList();
           list.splice(idx, 1);
           writeVal(item, list);
-          setStatus('元素规则已删除', 'ok');
+          setStatus(tr('options.ruleRemoved', '元素规则已删除'), 'ok');
         },
       });
     },
@@ -362,19 +365,25 @@
   function updateOverview() {
     if (ovGuardEl) {
       const lv = getPath(prefs, 'flashGuardLevel') !== undefined ? getPath(prefs, 'flashGuardLevel') : getPath(DEFAULTS, 'flashGuardLevel');
-      ovGuardEl.textContent = lv === 'media' ? '文档黑底 + 媒体遮罩' : (lv === 'document' ? '仅文档黑底' : '已关闭');
+      ovGuardEl.textContent = lv === 'media'
+        ? tr('overview.guard.media', '文档黑底 + 媒体遮罩')
+        : (lv === 'document' ? tr('overview.guard.document', '仅文档黑底') : tr('overview.guard.off', '已关闭'));
     }
     if (ovVideoEl) {
       const autoOn = (getPath(prefs, 'autoDetect') !== undefined ? getPath(prefs, 'autoDetect') : getPath(DEFAULTS, 'autoDetect')) !== false;
       const syncOn = (getPath(prefs, 'videoSameFrameSync') !== undefined ? getPath(prefs, 'videoSameFrameSync') : getPath(DEFAULTS, 'videoSameFrameSync')) !== false;
       const pfOn = (getPath(prefs, 'videoPrefetchScan') !== undefined ? getPath(prefs, 'videoPrefetchScan') : getPath(DEFAULTS, 'videoPrefetchScan')) === true;
-      ovVideoEl.textContent = !autoOn ? '手动模式' : (syncOn ? '同帧零延迟' : '常规检测') + (pfOn ? ' + 预检' : '');
+      ovVideoEl.textContent = !autoOn
+        ? tr('overview.video.manual', '手动模式')
+        : (syncOn ? tr('overview.video.sameFrame', '同帧零延迟') : tr('overview.video.standard', '常规检测'))
+          + (pfOn ? tr('overview.video.prefetchSuffix', ' + 预检') : '');
     }
   }
 
   function itemMatches(item, q) {
     if (!q) return true;
-    const hay = [item.key, item.label, item.hint || ''].join(' ').toLowerCase();
+    const localized = locItem(item);
+    const hay = [item.key, item.label, item.hint || '', localized.label, localized.hint || ''].join(' ').toLowerCase();
     return hay.indexOf(q) !== -1;
   }
 
@@ -382,9 +391,9 @@
     const make = KINDS[item.kind];
     if (!make) {
       // 显式失败：schema 里出现没实现过的 kind 时必须看得见（静默跳过 = 设置项凭空消失）
-      return C.infoLine('未实现的控件类型: ' + item.kind + '（' + item.key + '）', 'svi-msg svi-msg-error');
+      return C.infoLine(tr('options.unimplementedKind', '未实现的控件类型: ' + item.kind + '（' + item.key + '）', { kind: item.kind, key: item.key }), 'svi-msg svi-msg-error');
     }
-    const ctl = make(item);
+    const ctl = make(locItem(item));
     rowCtl[item.key] = ctl; // v0.6.15 (D7): presetId ↔ 微调四键联动时按键回显
     const rowEl = ctl.row || ctl.el;
     if (rowEl && rowEl.dataset) rowEl.dataset.sviKey = item.key; // E2E / 单测的稳定锚点
@@ -414,7 +423,8 @@
       if (!items.length) continue;
 
       const startCollapsed = !q && viewTier === 'all';
-      const card = C.collapsible(group.title, items.length + ' / ' + group.items.length + ' 项', startCollapsed);
+      const gTitle = locGroup(group);
+      const card = C.collapsible(gTitle, tr('options.groupCount', items.length + ' / ' + group.items.length + ' 项', { shown: items.length, total: group.items.length }), startCollapsed);
       card.el.id = 'opt-group-' + group.id;
       for (const item of items) {
         card.add(buildItem(item));
@@ -422,7 +432,7 @@
       }
       synced.push(card);
       root.appendChild(card.el);
-      groupNodes.push({ id: group.id, title: group.title, n: items.length, el: card.el });
+      groupNodes.push({ id: group.id, title: gTitle, n: items.length, el: card.el });
     }
 
     if (navEl && groupNodes.length) {
@@ -441,14 +451,16 @@
     if (!shown) {
       const empty = document.createElement('div');
       empty.className = 'svi-opt-empty';
-      empty.textContent = q ? ('未找到匹配「' + searchQuery.trim() + '」的设置项') : '当前层级无可显示设置项';
+      empty.textContent = q
+        ? tr('options.emptyQuery', '未找到匹配「' + searchQuery.trim() + '」的设置项', { query: searchQuery.trim() })
+        : tr('empty.tier', '当前层级无可显示设置项');
       root.appendChild(empty);
     }
 
     if (countEl) {
       countEl.textContent = (showAll && !q)
-        ? ('全部 ' + totalAll + ' 项')
-        : ('显示 ' + shown + ' / 共 ' + totalAll + ' 项');
+        ? tr('options.countAll', '全部 ' + totalAll + ' 项', { total: totalAll })
+        : tr('options.countShown', '显示 ' + shown + ' / 共 ' + totalAll + ' 项', { shown, total: totalAll });
     }
     updateOverview();
     if (window.__sviOptions) window.__sviOptions.visibleCount = shown;
@@ -478,7 +490,9 @@
       langSelectEl.addEventListener('change', () => {
         I18N.setLocale(langSelectEl.value);
         I18N.applyDomI18n(document);
-        updateOverview();
+        build();
+        syncAll();
+        setStatus(tr('status.ready', '已就绪'), 'ok');
       });
     }
     if (searchEl) {
@@ -499,19 +513,20 @@
     }
     if (!root) return;
     if (!C || !SCHEMA.length) {
-      setStatus('设置清单不可用（构建产物缺失）', 'err');
+      setStatus(tr('options.schemaUnavailable', '设置清单不可用（构建产物缺失）'), 'err');
       return;
     }
     const found = await load();
     if (!target) {
-      setStatus('扩展存储不可用（本页需以扩展页方式打开）', 'err');
+      setStatus(tr('options.storageUnavailable', '扩展存储不可用（本页需以扩展页方式打开）'), 'err');
       return;
     }
     const totalItems = SCHEMA.reduce((acc, g) => acc + g.items.length, 0);
     bindToolbar();
+    if (I18N && typeof I18N.applyDomI18n === 'function') I18N.applyDomI18n(document);
     const count = build();
     syncAll();
-    setStatus(found ? '已就绪' : '已就绪（未读到已存偏好，按默认值显示）', found ? 'ok' : '');
+    setStatus(found ? tr('status.ready', '已就绪') : tr('status.readyDefault', '已就绪（未读到已存偏好，按默认值显示）'), found ? 'ok' : '');
     // 调试 / E2E 句柄（只读 + 立即落盘；不参与页面逻辑）
     window.__sviOptions = {
       schemaGroups: SCHEMA.length,

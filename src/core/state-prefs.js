@@ -1,3 +1,11 @@
+import { DEFAULT_PREFS, LEGACY_KEY, PREFS_KEY, PRESETS, runtime } from './config-constants.js';
+import { Store } from './store.js';
+import { hash32 } from './utils-actions.js';
+import { getSiteProfile } from './site-rules.js';
+import { applyPageDarkForSite } from './bg-replace-engine.js';
+import { RegionRenderEngine } from './media-coverage-region.js';
+import { bootEngines } from './boot.js';
+
   // ==========================================
   // 3. 状态持久化与偏好读写 (v3 → v4 迁移 + svi: 命名空间迁移)
   // ==========================================
@@ -9,11 +17,16 @@
     rounded: '"HarmonyOS Sans SC", "MiSans", "PingFang SC", "YouYuan", "幼圆", "Microsoft YaHei", sans-serif',
   };
 
-  let state = loadState();
-  try { Store.migrateLegacy(); } catch (e) { /* ignore */ }
-  try { Store.applyBackendPref(); } catch (e) { /* ignore */ }
+  export let state = JSON.parse(JSON.stringify(DEFAULT_PREFS));
+  export function setState(next) { state = next; return state; }
+  export function initStatePrefs() {
+    state = loadState();
+    try { Store.migrateLegacy(); } catch (e) { /* ignore */ }
+    try { Store.applyBackendPref(); } catch (e) { /* ignore */ }
+    return state;
+  }
 
-  function loadState() {
+  export function loadState() {
     const defaults = JSON.parse(JSON.stringify(DEFAULT_PREFS));
     let stored = null;
     let fromLegacy = false;
@@ -245,7 +258,7 @@
   }
 
   // 元素级规则归一化 (纯函数, 可单测): 过滤坏条目, 补齐 id, FIFO 上限 200 (保留最新)
-  function normalizeElementRules(list) {
+  export function normalizeElementRules(list) {
     const src = Array.isArray(list) ? list.slice(-200) : [];
     const out = [];
     const seen = new Set(); // v4.5: 按 (pattern|selector|action) 去重 —— 合并导入必须幂等
@@ -271,16 +284,16 @@
   }
 
   let savePrefsTimer = null;
-  let prefsRevision = 0;
+  export let prefsRevision = 0;
 
   // 所有偏好写入统一走防抖保存 (300ms)
-  function savePrefs() {
+  export function savePrefs() {
     prefsRevision++;
     clearTimeout(savePrefsTimer);
     savePrefsTimer = setTimeout(flushPrefsNow, 300);
   }
 
-  function flushPrefsNow() {
+  export function flushPrefsNow() {
     clearTimeout(savePrefsTimer);
     savePrefsTimer = null;
     // 遗留 v4 键双写 (回滚通道; v2.0 语义保持不变)
@@ -298,7 +311,7 @@
     } catch (e) { /* ignore */ }
   }
 
-  function getActiveFilter() {
+  export function getActiveFilter() {
     if (state.presetId === 'custom') {
       const b = Number(state.brightness || 0.92).toFixed(2);
       const c = Number(state.contrast || 0.90).toFixed(2);
@@ -310,7 +323,7 @@
     return p ? p.filter : PRESETS['soft-gray'].filter;
   }
 
-  function updateImageFilterCss() {
+  export function updateImageFilterCss() {
     const f = getActiveFilter();
     const t = (state.transitionMs && state.transitionMs > 0)
       ? `filter ${state.transitionMs}ms cubic-bezier(0.4, 0, 0.2, 1)`
@@ -337,7 +350,7 @@
 
   // ===== v3.2: 独立视频画面调节 (R1) =====
   // 纯函数: 由 videoTune 偏好构建 CSS filter 链; 关闭或全中性时返回 '' (零开销)
-  function buildVideoTuneFilter(t) {
+  export function buildVideoTuneFilter(t) {
     if (!t || t.enabled !== true) return '';
     const clamp = (v, lo, hi, def) => {
       const n = Number(v);
@@ -359,7 +372,7 @@
   }
 
   // 应用器: 同步 CSS 变量 + 门控类, 并让活动视频的内联滤镜重组 (反色链 + 画面调节链)
-  function applyVideoTune() {
+  export function applyVideoTune() {
     const tuneFilter = buildVideoTuneFilter(state.videoTune);
     if (document.documentElement) {
       document.documentElement.style.setProperty('--svi-video-tune', tuneFilter || 'none');
@@ -461,7 +474,7 @@
   }
 
   // ===== v4.2 P5: 定时模式 (时段外等同站点停用; 支持跨零点; 起止相同视为全天) =====
-  function scheduleActiveNow() {
+  export function scheduleActiveNow() {
     if (!state.scheduleEnabled) return true;
     const h = new Date().getHours();
     const s = Math.round(Number(state.scheduleStart) || 0);
@@ -470,7 +483,7 @@
     return s < e ? (h >= s && h < e) : (h >= s || h < e);
   }
 
-  function evaluateSitePower() {
+  export function evaluateSitePower() {
     let on = true;
     try { on = getSiteProfile().enabled !== false && scheduleActiveNow(); } catch (e) { /* ignore */ }
     applySitePower(on);
@@ -478,7 +491,7 @@
 
   // ===== v4.1: 字体覆盖与文字描边 =====
   // CSS 变量 + html 门类 (非 filter, 不触碰"禁止 html/body 滤镜"硬规则); 站点挂起即灭。
-  function updateFontCss() {
+  export function updateFontCss() {
     if (!document.documentElement) return;
     const on = state.fontOverride === true && runtime.siteActive !== false;
     const strokePx = Number(state.textStroke) || 0;

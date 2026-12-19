@@ -1,10 +1,13 @@
+import { LEGACY_KEY, PREFS_KEY, STATS_KEY, SVI_PREFIX } from './config-constants.js';
+import { state } from './state-prefs.js';
+
   // ==========================================
   // 2. 浏览器存储抽象层 (Store - R6: 云同步就绪 + 存储管理)
   //    后端链: chrome.storage.sync → GM_getValue/GM_setValue → localStorage
   //    异步后端 + 同步镜像: 读取零成本, 写入 400ms 防抖批量落盘
   //    命名空间: 全部持久化状态位于 'svi:' 前缀之下; 遗留键迁移后原样保留 (可回滚)
   // ==========================================
-  const Store = {
+  export const Store = {
     PREFIX: SVI_PREFIX,
     backend: 'memory',            // 'chrome-sync' | 'chrome-local' | 'gm' | 'local' | 'memory'
     mirror: new Map(),            // 逻辑键 → 已解析值 (内存镜像)
@@ -650,7 +653,6 @@
     },
   };
 
-  // 立即同步启动 (local/gm 后端零异步; chrome 后端由 boot 流程补 init)
-  Store.bootSync();
+  // 由 src/entry/userscript.js 的启动序列显式调用 Store.bootSync()，保证 ES Module 加载期零副作用。
 
 

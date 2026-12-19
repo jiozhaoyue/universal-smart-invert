@@ -1,7 +1,9 @@
+import { mountStyleNode } from './site-rules.js';
+
   // ==========================================
   // 6. 样式注入 (极简胶囊、控制卡片、高级设置弹窗)
   // ==========================================
-  function injectStyles() {
+  export function injectStyles() {
     const css = `
       :root {
         --svi-img-filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.90);
@@ -1644,6 +1646,14 @@
       }
       .svi4-search:focus { border-color: var(--svi-fg); }
       .svi4-search::placeholder { color: var(--svi-input-ph); }
+      .svi4-lang-select {
+        background: var(--svi-bg-deep);
+        color: var(--svi-text-strong);
+        border: var(--svi-border-w) solid var(--svi-border);
+        padding: 4px 6px;
+        font-size: var(--svi-fs-sm);
+        font-family: inherit;
+      }
       .svi4-cards {
         display: grid;
         grid-template-columns: repeat(3, 1fr);

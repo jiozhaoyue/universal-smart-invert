@@ -54,61 +54,55 @@ const VARIANT_META = {
   },
 };
 
-function assembleSource() {
+function loadMetaAndCount() {
   const manifest = JSON.parse(fs.readFileSync(MODULES_JSON, 'utf8'));
   const metaText = fs.readFileSync(path.join(SRC_DIR, manifest.meta), 'utf8');
-  const body = manifest.modules
-    .map((m) => fs.readFileSync(path.join(CORE_DIR, m), 'utf8'))
-    .join('');
-  return { metaText, body, moduleCount: manifest.modules.length };
+  return { metaText, entryFile: path.join(SRC_DIR, manifest.entry || 'entry/userscript.js'), moduleCount: manifest.modules.length };
 }
 
-function applyVariant(metaText, body, variant) {
-  let mOut = metaText;
-  let bOut = body;
-  if (variant !== 'full') {
-    const markerRe = /\/\* SVI_VARIANT_START \*\/'full'\/\* SVI_VARIANT_END \*\//;
-    if (!markerRe.test(bOut)) {
-      throw new Error('SVI_VARIANT_START/END marker not found in src/core modules');
-    }
-    bOut = bOut.replace(markerRe, `/* SVI_VARIANT_START */'${variant}'/* SVI_VARIANT_END */`);
-    const meta = VARIANT_META[variant];
-    mOut = mOut
-      .replace(/^(\/\/ @name\s+).*$/m, `$1${meta.name}`)
-      .replace(/^(\/\/ @name:zh-CN\s+).*$/m, `$1${meta.nameZh}`)
-      .replace(/^(\/\/ @name:en\s+).*$/m, `$1${meta.nameEn}`)
-      .replace(/^(\/\/ @name:ext\s+).*$/m, `$1${meta.name}`)
-      .replace(/^(\/\/ @description\s+)(.*)$/m, `$1$2${meta.descSuffix}`);
-  }
-  return { metaText: mOut, body: bOut };
+function applyVariantMeta(metaText, variant) {
+  if (variant === 'full') return metaText;
+  const meta = VARIANT_META[variant];
+  return metaText
+    .replace(/^(\/\/ @name\s+).*$/m, `$1${meta.name}`)
+    .replace(/^(\/\/ @name:zh-CN\s+).*$/m, `$1${meta.nameZh}`)
+    .replace(/^(\/\/ @name:en\s+).*$/m, `$1${meta.nameEn}`)
+    .replace(/^(\/\/ @name:ext\s+).*$/m, `$1${meta.name}`)
+    .replace(/^(\/\/ @description\s+)(.*)$/m, `$1$2${meta.descSuffix}`);
 }
 
-async function validateWithEsbuild(code, label) {
-  // Compile/syntax-check via esbuild without stripping comments/markers required by downstream guards.
-  await esbuild.transform(code, {
-    loader: 'js',
+async function bundleCoreUserscript(entryFile, variant, target) {
+  const res = await esbuild.build({
+    entryPoints: [entryFile],
+    bundle: true,
+    format: 'iife',
     target: 'es2020',
-    sourcefile: label,
+    write: false,
     charset: 'utf8',
     legalComments: 'inline',
+    define: {
+      __SVI_VARIANT__: JSON.stringify(variant),
+      __SVI_TARGET__: JSON.stringify(target),
+    },
   });
+  return res.outputFiles[0].text;
 }
 
-async function buildUserscript(metaText, body, variant) {
-  const v = applyVariant(metaText, body, variant);
-  await validateWithEsbuild(v.body, `universal-smart-invert.${variant}.js`);
-  const fullText = v.metaText + v.body;
+async function buildUserscript(metaText, entryFile, variant) {
+  const mOut = applyVariantMeta(metaText, variant);
+  const bundledBody = await bundleCoreUserscript(entryFile, variant, 'userscript');
+  const fullText = mOut + '\n' + bundledBody;
   fs.mkdirSync(DIST_US_DIR, { recursive: true });
   const distFile = path.join(DIST_US_DIR, `universal-smart-invert.${variant}.user.js`);
   fs.writeFileSync(distFile, fullText, 'utf8');
   if (variant === 'full') {
     fs.writeFileSync(USERSCRIPT_OUT, fullText, 'utf8');
-    console.log(`[build] esbuild userscript(full) -> universal-smart-invert.user.js (${fullText.length} bytes)`);
+    console.log(`[build] esbuild ESM bundle userscript(full) -> universal-smart-invert.user.js (${fullText.length} bytes)`);
   } else {
     fs.mkdirSync(DIST_VAR_DIR, { recursive: true });
     const varFile = path.join(DIST_VAR_DIR, `universal-smart-invert.${variant}.user.js`);
     fs.writeFileSync(varFile, fullText, 'utf8');
-    console.log(`[build] esbuild userscript(${variant}) -> dist/variants/universal-smart-invert.${variant}.user.js (${fullText.length} bytes)`);
+    console.log(`[build] esbuild ESM bundle userscript(${variant}) -> dist/variants/universal-smart-invert.${variant}.user.js (${fullText.length} bytes)`);
   }
 }
 
@@ -143,16 +137,16 @@ async function buildExtension(variant) {
 
 async function main() {
   const t0 = Date.now();
-  const { metaText, body, moduleCount } = assembleSource();
+  const { metaText, entryFile, moduleCount } = loadMetaAndCount();
   const variants = VARIANT_OPT === 'all' ? ['full', 'image', 'video'] : [VARIANT_OPT];
 
   // Always emit root full userscript first when extension target runs so extension is strictly derived from src/
   if (TARGET === 'userscript' || TARGET === 'all') {
     for (const variant of variants) {
-      await buildUserscript(metaText, body, variant);
+      await buildUserscript(metaText, entryFile, variant);
     }
   } else if (TARGET === 'extension') {
-    await buildUserscript(metaText, body, 'full');
+    await buildUserscript(metaText, entryFile, 'full');
   }
 
   if (TARGET === 'extension' || TARGET === 'all') {
