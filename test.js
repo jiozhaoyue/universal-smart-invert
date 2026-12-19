@@ -5787,3 +5787,66 @@ setTimeout(() => {
   console.log('✓ v6.4 R3 单测 passed: 三处路径 ' + targets.length + ' 个文件 emoji 码位为 0'
     + ' (清零档 7 段 / 保留档 3 段已写明理由) + 图标表仍在场');
 })();
+
+// ============================================================
+// 0.7.0 回归守卫: 真零白占位 / 守卫交接 / 通用先验 / 视频预检硬边界 / 三变体 / LIMITATIONS.md
+// ============================================================
+(function () {
+  const fs = require('fs');
+  const path = require('path');
+  const ROOT = __dirname;
+  const src = fs.readFileSync(path.join(ROOT, 'universal-smart-invert.user.js'), 'utf8');
+
+  // 1) 真·零白占位 CSS 必须压黑前景像素
+  const pendingCss = /html\[data-svi-masking\]\s*\[data-svi-pending\]:not\(\[data-svi-settled\]\)\s*\{([^}]+)\}/.exec(src);
+  assert.ok(pendingCss, '0.7.0: 必须保留 [data-svi-pending] CSS 规则');
+  assert.ok(/background:\s*var\(--svi-bg\)\s*!important/.test(pendingCss[1]), '0.7.0: pending 必须保留深色背景占位');
+  assert.ok(/filter:\s*brightness\(0\)\s*!important/.test(pendingCss[1]), '0.7.0: pending 必须压黑前景像素，防已解码白图闪白');
+
+  // 2) startScan 必须先判断 mediaDominanceActive() 再摘除 svi-flashguard，且首片同步执行 step()
+  const scanM = /startScan\(\)\s*\{([\s\S]*?)\n    \}/.exec(src);
+  assert.ok(scanM, '0.7.0: 必须能定位 BackgroundReplaceEngine.startScan');
+  const idxDom = scanM[1].indexOf('mediaDominanceActive()');
+  const idxGuard = scanM[1].indexOf('svi-flashguard');
+  assert.ok(idxDom > -1 && idxGuard > -1 && idxDom < idxGuard, '0.7.0: startScan 必须先检查 mediaDominanceActive() 再摘除守卫');
+  assert.ok(/\bstep\(\);/.test(scanM[1]), '0.7.0: startScan 必须同步执行首片 step()');
+
+  // 3) 变体常量
+  assert.strictEqual(svi.variant, 'full', '0.7.0: 主真源变体必须为 full');
+
+  // 4) genericMediaPrior 纯函数
+  const pNull = svi.genericMediaPrior(null);
+  assert.strictEqual(pNull.hint, 'neutral');
+  const pTiny = svi.genericMediaPrior({
+    nodeType: 1, tagName: 'IMG', clientWidth: 20, clientHeight: 20, naturalWidth: 20, naturalHeight: 20, closest: () => null,
+  });
+  assert.strictEqual(pTiny.hint, 'protect', '0.7.0: 极小图标应被通用先验保护');
+  const pSvg = svi.genericMediaPrior({
+    nodeType: 1, tagName: 'SVG', clientWidth: 320, clientHeight: 180, closest: (sel) => (sel.indexOf('article') >= 0 ? {} : null),
+  });
+  assert.strictEqual(pSvg.hint, 'diagram', '0.7.0: 文档内大 SVG 应识别为图表先验');
+
+  // 5) VideoPrefetchScanner 硬边界分类 (DRM / CORS / 直播 / blob / disabled)
+  const pf = new svi.VideoPrefetchScanner(null);
+  const prevPf = svi.prefs.videoPrefetchScan;
+  svi.prefs.videoPrefetchScan = false;
+  assert.strictEqual(pf.classifyEligibility({ duration: 60 }).reason, 'disabled');
+  svi.prefs.videoPrefetchScan = true;
+  assert.strictEqual(pf.classifyEligibility({ duration: Infinity }).reason, 'live');
+  assert.strictEqual(pf.classifyEligibility({ duration: 60, mediaKeys: {} }).reason, 'drm');
+  assert.strictEqual(pf.classifyEligibility({ duration: 60, currentSrc: 'blob:https://example.com/abc' }).reason, 'mse-blob');
+  assert.strictEqual(pf.classifyEligibility({ duration: 60, currentSrc: 'https://other-origin.example/v.mp4' }).reason, 'cors');
+  assert.strictEqual(pf.classifyEligibility({ duration: 60, currentSrc: 'https://other-origin.example/v.mp4', crossOrigin: 'anonymous' }).ok, true);
+  svi.prefs.videoPrefetchScan = prevPf;
+
+  // 6) LIMITATIONS.md 公开文档守卫
+  const lim = fs.readFileSync(path.join(ROOT, 'LIMITATIONS.md'), 'utf8');
+  assert.ok(/DRM/.test(lim) && /CORS/.test(lim) && /直播流/.test(lim), '0.7.0: LIMITATIONS.md 必须公开列出 DRM/CORS/直播流硬边界');
+
+  // 7) 分级设置前端关键锚点
+  const optHtml = fs.readFileSync(path.join(ROOT, 'scripts/extension-src/options.html'), 'utf8');
+  assert.ok(/id="tier-basic"/.test(optHtml) && /id="tier-all"/.test(optHtml) && /id="opt-search"/.test(optHtml),
+    '0.7.0: options.html 必须包含基础/全部切换与搜索框');
+
+  console.log('✓ 0.7.0 单测 passed: 真零白占位 / 守卫同步交接 / 三变体 / 通用视觉先验 / 预检硬边界 / LIMITATIONS.md / 分级设置页');
+})();

@@ -6,13 +6,13 @@
   // 注意：这里的标签文案**照搬面板自身的行定义**（构建期机械抽取，非另写一份），R2 面板重建后两处同源。
   const SVI_SETTINGS_SCHEMA = [
     { id: "appearance", title: "外观与画面", items: [
-      { key: "presetId", kind: "select", label: "反色预设", hint: "整体配色取向", options: [["soft-gray", "柔和灰"], ["amoled", "夜间纯黑"], ["custom", "自定义"]] },
-      { key: "hoverRestore", kind: "toggle", label: "悬停显示原图", hint: "悬停已反色图片时临时显示原图，移出后恢复反色视图" },
+      { key: "presetId", tier: "basic", kind: "select", label: "反色预设", hint: "整体配色取向", options: [["soft-gray", "柔和灰"], ["amoled", "夜间纯黑"], ["custom", "自定义"]] },
+      { key: "hoverRestore", tier: "basic", kind: "toggle", label: "悬停显示原图", hint: "悬停已反色图片时临时显示原图，移出后恢复反色视图" },
       { key: "brightness", kind: "slider", label: "画面亮度", hint: "反色后的暗化微调", min: 0.5, max: 1.5, step: 0.01, unit: "" },
       { key: "contrast", kind: "slider", label: "画面对比度", hint: "文字线条锐利度", min: 0.5, max: 1.5, step: 0.01, unit: "" },
       { key: "saturate", kind: "slider", label: "色彩饱和度", hint: "消除或保留颜色", min: 0, max: 2, step: 0.01, unit: "" },
       { key: "hueRotate", kind: "slider", label: "色相旋转", hint: "校正颜色谱系", min: 0, max: 360, step: 1, unit: "°" },
-      { key: "transitionMs", kind: "slider", label: "过渡动画时长", hint: "设为 0 毫秒即直接切换无渐变", min: 0, max: 1000, step: 10, unit: "毫秒" },
+      { key: "transitionMs", tier: "basic", kind: "slider", label: "过渡动画时长", hint: "设为 0 毫秒即直接切换无渐变", min: 0, max: 1000, step: 10, unit: "毫秒" },
       // bgReplace 的全局默认**刻意仍未上设置页**: 面板侧它的唯一入口是胶囊按钮「背景:开/关」三态
       //   (写的是站点覆盖, 不是这个全局键), 而 R1b 的双向断言要求「schema 的键必须在面板里也有落点」
       //   —— 上设置页就等于造出一个面板没有的设置项。这属既有 IA 缺口（全局默认只能靠导入改）,
@@ -21,11 +21,11 @@
     { id: "image", title: "图片反色", items: [
       // 面板**没有**给这个总开关建行：它由面板头部的胶囊快捷按钮「图片:开/关」承载（同一处 state 写点）。
       // 这里补上设置项 —— 标签取自 DEFAULT_PREFS 对该字段的注释，没有自造语义。
-      { key: "imageInvert", kind: "toggle", label: "图片反色（总开关）", hint: "全局总开关，本站覆盖（三态）可单独否决它。面板胶囊按钮 / 弹窗勾选走作用域感知写：常规态就是本开关；本站已被覆盖时它们的开合落在站点作用域" },
-      { key: "imagePolicy", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["balanced", "平衡", "默认。正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"], ["aggressive", "激进", "仅按尺寸判断，最接近早期版本的行为。"]] },
-      { key: "imgGeneralLight", kind: "toggle", label: "全浅色通用自适应检测", hint: "任何高明度浅底图表均自动识别反色" },
+      { key: "imageInvert", tier: "basic", kind: "toggle", label: "图片反色（总开关）", hint: "全局总开关，本站覆盖（三态）可单独否决它。面板胶囊按钮 / 弹窗勾选走作用域感知写：常规态就是本开关；本站已被覆盖时它们的开合落在站点作用域" },
+      { key: "imagePolicy", tier: "basic", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["balanced", "平衡", "默认。正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"], ["aggressive", "激进", "仅按尺寸判断，最接近早期版本的行为。"]] },
+      { key: "imgGeneralLight", tier: "basic", kind: "toggle", label: "全浅色通用自适应检测", hint: "任何高明度浅底图表均自动识别反色" },
       { key: "maskAware", kind: "toggle", label: "暗色遮罩感知", hint: "祖先有暗色蒙层且合成后已足够暗时不再反色图片，避免破坏原有合成观感；关闭立即回到旧行为并重扫" },
-      { key: "imgPresets", kind: "chipsOf", label: "预设浅色色卡", hint: "点击启用或禁用对应浅色系" },
+      { key: "imgPresets", tier: "basic", kind: "chipsOf", label: "预设浅色色卡", hint: "点击启用或禁用对应浅色系" },
       { key: "imgCustomColor", kind: "color", label: "目标色图拾色器", hint: "点击色块唤出调色盘" },
       { key: "imgTolerance", kind: "slider", label: "目标色容差", hint: "色图匹配置信范围", min: 10, max: 80, step: 1, unit: "" },
       { key: "imgLumCutoff", kind: "slider", label: "浅色明度线", hint: "判定浅色背景的明度底线", min: 150, max: 240, step: 1, unit: "" },
@@ -57,8 +57,8 @@
     ] },
     { id: "video", title: "视频反色", items: [
       // 同上：这个总开关在面板里是头部胶囊按钮「智能:开/关」（stateMachine.onUserToggleAuto），没有行定义
-      { key: "autoDetect", kind: "toggle", label: "视频智能自动反色检测", hint: "与面板头部「智能:开/关」胶囊按钮是同一个开关；关闭后不再自动判定视频是否白底，只保留手动「视频:开/关」" },
-      { key: "videoFxMode", kind: "select", label: "视频特效引擎", hint: "决定视频反色的呈现路径", options: [["off", "关闭", "走标准滤镜路径，兼容性最好。"], ["full", "完整反色", "显卡加速逐帧呈现完整反色。"], ["luma", "亮度反色", "显卡加速逐帧仅反色浅色像素。"], ["key", "键色反色", "显卡加速逐帧反色接近键色的像素。"]] },
+      { key: "autoDetect", tier: "basic", kind: "toggle", label: "视频智能自动反色检测", hint: "与面板头部「智能:开/关」胶囊按钮是同一个开关；关闭后不再自动判定视频是否白底，只保留手动「视频:开/关」" },
+      { key: "videoFxMode", tier: "basic", kind: "select", label: "视频特效引擎", hint: "决定视频反色的呈现路径", options: [["off", "关闭", "走标准滤镜路径，兼容性最好。"], ["full", "完整反色", "显卡加速逐帧呈现完整反色。"], ["luma", "亮度反色", "显卡加速逐帧仅反色浅色像素。"], ["key", "键色反色", "显卡加速逐帧反色接近键色的像素。"]] },
       { key: "sampleIntervalMs", kind: "slider", label: "检测采样周期", hint: "后台探测频次，支持逐帧检测时自动逐帧", min: 50, max: 2000, step: 25, unit: "毫秒" },
       { key: "whiteThreshold", kind: "slider", label: "白底面积占比", hint: "触发视频反色的面积阈值", min: 30, max: 95, step: 1, unit: "%" },
       { key: "lumThreshold", kind: "slider", label: "明度判定线", hint: "判定为白底的亮度下限", min: 160, max: 250, step: 1, unit: "" },
@@ -69,11 +69,15 @@
       { key: "videoTune.saturate", kind: "slider", label: "画面调节 · 饱和度", hint: "色彩浓淡，0 为黑白感", min: 0, max: 2, step: 0.01, unit: "" },
       { key: "videoTune.warmth", kind: "slider", label: "画面调节 · 暖色", hint: "暖黄夜读色调", min: 0, max: 1, step: 0.05, unit: "" },
       { key: "videoTune.grayscale", kind: "slider", label: "画面调节 · 黑白", hint: "去色程度", min: 0, max: 1, step: 0.05, unit: "" },
-      { key: "timelineMode", kind: "select", label: "时间线记忆", hint: "反色片段按视频指纹记忆，重放时提前布防", options: [["off", "关闭", "不做时间线记忆。"], ["reference", "参考", "自动提前布防，手动操作始终优先。"], ["takeover", "接管", "时间线记忆直接控制反色。"]] },
+      { key: "timelineMode", tier: "basic", kind: "select", label: "时间线记忆", hint: "反色片段按视频指纹记忆，重放时提前布防", options: [["off", "关闭", "不做时间线记忆。"], ["reference", "参考", "自动提前布防，手动操作始终优先。"], ["takeover", "接管", "时间线记忆直接控制反色。"]] },
       { key: "frameSequence", kind: "toggle", label: "帧序列判定", hint: "用最近几帧的滑动窗做判定：① 转场白闪不再误触发反色；② 明确在涨的跨阈帧提前一帧切换（感知上\"场景一变颜色就对了\"）。关闭则回到单帧判定" },
       { key: "frameWindow", kind: "slider", label: "序列窗帧数", hint: "窗口越大越稳、反应越慢（至少 3 帧才启用两个门）", min: 2, max: 8, step: 1, unit: "帧" },
       { key: "sceneDelta", kind: "slider", label: "场景跃变门", hint: "相邻帧白占比变化超过此值才算\"场景变了\"（提前切换的依据）", min: 0.1, max: 0.9, step: 0.05, unit: "" },
       { key: "flashWhiteSkip", kind: "toggle", label: "转场白闪不切换", hint: "转场常有一两帧接近纯白：窗口内白帧占比不足时判为闪光，不触发反色（避免一闪一闪）" },
+      { key: "videoSameFrameSync", tier: "basic", kind: "toggle", label: "同帧零延迟判定（WebGL）", hint: "视频帧像素可读时，在绘制上屏前同步判定并切换反色，消除 1~2 帧白闪延迟；跨域/DRM 视频自动回退 CSS 路径" },
+      { key: "videoSwitchCooldownMs", kind: "slider", label: "连续快切冷却", hint: "自动路径两次反色切换的最短间隔，抑制连续快速切换造成的灰闪/白闪（0 为不限）", min: 0, max: 1000, step: 20, unit: "ms" },
+      { key: "videoSeekMask", tier: "basic", kind: "toggle", label: "拖动进度条瞬时压暗", hint: "seeking 期间临时压暗视频画面，seeked 并完成首帧判定后立即恢复（600ms 硬超时防卡黑）" },
+      { key: "videoPrefetchScan", kind: "toggle", label: "后台流式预检（实验）", hint: "仅对同源/放行 CORS、非 DRM、非直播的有限时长视频生效，提前扫描前方窗口写入时间线；会增加额外带宽与解码开销，默认关闭" },
     ] },
     // 原色屏蔽 (v6.4 R2b 补): shieldColors 此前是面板**手写 DOM** 的色卡列表控件,
     //   机械抽取抓不到它 → R2b 起由 SviControls.colorList 承载, 两处同一份形状声明。
@@ -100,12 +104,12 @@
         ] },
     ] },
     { id: "lists", title: "站点名单", items: [
-      { key: "siteMode", kind: "select", label: "站点管理模式", hint: "控制脚本在哪些站点生效", options: [["all", "全部启用", "所有站点默认启用。"], ["blacklist", "黑名单", "名单内站点停用，其余站点启用。"], ["whitelist", "白名单", "仅名单内站点启用，其余停用。"]] },
-      { key: "siteBlacklist", kind: "text", label: "黑名单域名", hint: "每行一个，如 *.163.com", rows: 3 },
-      { key: "siteWhitelist", kind: "text", label: "白名单域名", hint: "每行一个", rows: 3 },
+      { key: "siteMode", tier: "basic", kind: "select", label: "站点管理模式", hint: "控制脚本在哪些站点生效", options: [["all", "全部启用", "所有站点默认启用。"], ["blacklist", "黑名单", "名单内站点停用，其余站点启用。"], ["whitelist", "白名单", "仅名单内站点启用，其余停用。"]] },
+      { key: "siteBlacklist", tier: "basic", kind: "text", label: "黑名单域名", hint: "每行一个，如 *.163.com", rows: 3 },
+      { key: "siteWhitelist", tier: "basic", kind: "text", label: "白名单域名", hint: "每行一个", rows: 3 },
     ] },
     { id: "theme", title: "动态主题调节", items: [
-      { key: "flashGuardLevel", kind: "select", label: "加载前保护（防白闪）", hint: "页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底。"], ["media", "文档黑底 + 元素遮罩", "另对新插入的媒体先深色占位，判定后放行（默认）。"]] },
+      { key: "flashGuardLevel", tier: "basic", kind: "select", label: "加载前保护（防白闪）", hint: "页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底。"], ["media", "文档黑底 + 元素遮罩", "另对新插入的媒体先深色占位，判定后放行（默认）。"]] },
       { key: "maskPending", kind: "toggle", label: "元素遮罩（pending 遮罩）", hint: "media 档下对\"本站已知会反色\"的新插入媒体先用深色占住它的位置（不是把它藏起来——藏起来只会露出背后的白底），等判定出结果再放行。临时结论不算数，只有权威结论（或预算兜底）才摘罩；判定失败立即放行原图。三层预算兜底：总时长 / 元素数 / 单元素超时。按 Esc（有东西被遮住时）或点下方按钮可一次性显示全部并暂停本会话" },
       { key: "maskBudgetMs", kind: "slider", label: "遮罩总时长预算", hint: "超过即全部摘罩放行（防\"页面一直白/一直黑\"）", min: 200, max: 5000, step: 100, unit: "ms" },
       { key: "maskMaxElements", kind: "slider", label: "遮罩元素数上限", hint: "同时最多遮住多少个元素（超出部分不打标）", min: 1, max: 500, step: 1, unit: "个" },
@@ -115,12 +119,12 @@
       { key: "bgContrast", kind: "slider", label: "页面对比度", hint: "动态主题生成配色的整体对比度倍率", min: 0.7, max: 1.5, step: 0.05, unit: "倍" },
     ] },
     { id: "readability", title: "字体与可读性", items: [
-      { key: "fontOverride", kind: "toggle", label: "字体覆盖", hint: "全站强制使用所选字体，代码块与图标不受影响" },
+      { key: "fontOverride", tier: "basic", kind: "toggle", label: "字体覆盖", hint: "全站强制使用所选字体，代码块与图标不受影响" },
       { key: "fontFamilyPreset", kind: "select", label: "字体风格", hint: "字体覆盖开启时使用的字体族", options: [["sans", "无衬线", "系统默认无衬线，界面最清晰。"], ["serif", "衬线", "宋体质感，适合长文阅读。"], ["mono", "等宽", "等宽字体，代码风格。"], ["rounded", "圆体", "圆滑字形，柔和护眼。"]] },
       { key: "textStroke", kind: "slider", label: "文字描边", hint: "给正文文字加细描边提升对比，0 为关闭", min: 0, max: 1, step: 0.05, unit: "px" },
     ] },
     { id: "schedule", title: "定时模式", items: [
-      { key: "scheduleEnabled", kind: "toggle", label: "定时启停", hint: "仅在设定时段自动启用反色，时段外自动停用 (每分钟热切换)" },
+      { key: "scheduleEnabled", tier: "basic", kind: "toggle", label: "定时启停", hint: "仅在设定时段自动启用反色，时段外自动停用 (每分钟热切换)" },
       // v0.6.15 (design.md D9) 登记: scheduleStart/End 在面板侧是 buildScheduleSection 运行时内联的
       //   0~23 裸 select（非行工厂），设置页侧走 kind:"hour" 同构重建 —— 行为一致、形态分叉，刻意保留。
       { key: "scheduleStart", kind: "hour", label: "开始时刻", hint: "进入启用时段的小时" },
@@ -285,7 +289,11 @@ const SVI_DEFAULTS = {
   "regionCorrect": false,
   "regionCalibrate": false,
   "regionCalibrateMinSamples": 5,
-  "regionCalibrateStep": 0.005
+  "regionCalibrateStep": 0.005,
+  "videoSameFrameSync": true,
+  "videoSwitchCooldownMs": 180,
+  "videoSeekMask": true,
+  "videoPrefetchScan": false
 };
 const SVI_IMG_COLOR_PRESETS = [
   {

@@ -3,7 +3,7 @@
  * universal-smart-invert — browser extension content script
  * GENERATED FILE — DO NOT EDIT.
  * Built by scripts/build-extension.js from universal-smart-invert.user.js
- * Source version: 0.6.17
+ * Source version: 0.7.0
  *
  * Prelude contract (see scripts/build-extension.js header):
  *   - EXT_MODE (wrapper scope)   → core claims coexistence kind 'ext'
@@ -119,7 +119,12 @@
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  const SCRIPT_VERSION = '0.6.17';
+  const SCRIPT_VERSION = '0.7.0';
+  // 构建变体门: full(合体版) | image(纯图片专精) | video(纯视频专精)。
+  // scripts/build-variants.js 在派生构建时替换本常量；主真源始终为 'full'。
+  const SVI_BUILD_VARIANT = /* SVI_VARIANT_START */'full'/* SVI_VARIANT_END */;
+  const VARIANT_IMAGE_ENABLED = SVI_BUILD_VARIANT !== 'video';
+  const VARIANT_VIDEO_ENABLED = SVI_BUILD_VARIANT !== 'image';
   const PREFS_KEY = 'universal_smart_invert_v4';   // v2.0 遗留偏好键 (迁移源, 迁移后原样保留以便回滚)
   const LEGACY_KEY = 'universal_smart_invert_v3';  // v1.x 旧键 (仅读取迁移, 保留不删以便回滚)
   const STATS_KEY = 'universal_smart_invert_stats_v1'; // v2.0 遗留统计键 (保留写入以兼容回滚)
@@ -358,11 +363,17 @@
     regionHeartbeatMs: 1000,     // 视频/GIF 掩码重算心跳 (200 ~ 5000)
     regionOverlayMax: 8,         // 全局覆盖层上限 (1 ~ 50)
     regionStaticOnly: false,     // 仅静态图 (视频/GIF 不挂覆盖层, 规避场景渐变时的掩码滞后)
-    // v6.3 纠正与自校准 —— 默认全关 (不纠正也完全可用)
+    // ===== v6.3 纠正与自校准 —— 默认全关 (不纠正也完全可用) =====
     regionCorrect: false,        // 区域纠正模式 (默认关; 需用户主动进入)
     regionCalibrate: false,      // 用纠正数据自校准 (默认关)
     regionCalibrateMinSamples: 5, // 累积门: 样本数达到才评估
     regionCalibrateStep: 0.005,  // 单次调整幅度上限 (面积门步长)
+
+    // ===== 0.7.0 视频同帧零延迟判定、快切冷却与实验预检 =====
+    videoSameFrameSync: true,    // WebGL 可读视频在绘制上屏前同帧判定并切换 u_mode（零帧延迟）
+    videoSwitchCooldownMs: 180,  // 连续快速切换最短冷却时长 (ms, 0~1000)，抑制快切灰闪/白闪
+    videoSeekMask: true,         // seek 拖动期间瞬时压暗保护，避免跨场景跳变白闪
+    videoPrefetchScan: false,    // 实验模式: 对同源/CORS 非 DRM 有限时长视频后台预检未来窗口
   };
 
   // 运行时状态 (仅存于内存, 每个标签页独立, 绝不写入存储 —— 标签页隔离)
@@ -1217,7 +1228,7 @@
     merged.animAllLightRatio = clampNumber(merged.animAllLightRatio, 0.6, 1, 0.9);
     merged.frameSampleCap = Math.round(clampNumber(merged.frameSampleCap, 4, 200, 60));
     merged.animDecodeBudgetMs = Math.round(clampNumber(merged.animDecodeBudgetMs, 10, 300, 40));
-    animRecheckMs: Math.round(clampNumber(merged.animRecheckMs, 5, 600, 30));
+    merged.animRecheckMs = Math.round(clampNumber(merged.animRecheckMs, 5, 600, 30));
 
     // v5.5 字段规范化: 加载前遮罩三档 + **旧布尔无损迁移**
     //   迁移规则: flashGuard=true → 'document' (= v4.6.1 行为), false → 'off', 缺失 → 'document'。
@@ -1253,6 +1264,11 @@
     merged.regionCalibrate = merged.regionCalibrate === true;
     merged.regionCalibrateMinSamples = Math.round(clampNumber(merged.regionCalibrateMinSamples, 2, 100, 5));
     merged.regionCalibrateStep = clampNumber(merged.regionCalibrateStep, 0.001, 0.05, 0.005);
+    // 0.7.0 字段规范化: 视频同帧判定 / 快切冷却 / seek 压暗 / 实验预检
+    merged.videoSameFrameSync = merged.videoSameFrameSync !== false;
+    merged.videoSwitchCooldownMs = Math.round(clampNumber(merged.videoSwitchCooldownMs, 0, 1000, 180));
+    merged.videoSeekMask = merged.videoSeekMask !== false;
+    merged.videoPrefetchScan = merged.videoPrefetchScan === true;
     // 标签页隔离: 运行时状态绝不入库
     delete merged.invertActive;
 
@@ -3005,12 +3021,11 @@
   };
 
   // ==========================================
-  // 4.9 v5.5 加载前遮罩 (任务 v5-5)
+  // 4.9 v5.5 加载前遮罩 (0.7.0 修复前景像素真遮罩)
   //     设计: .trellis/tasks/09-25-v5-mask-guard/design.md
   //
-  //     **形态硬约束**: 真·"首帧前遮罩"只有扩展形态 (document_start) 能做到。
-  //     用户脚本 @run-at document-end, 脚本运行时首屏元素已渲染 —— 只能覆盖"脚本启动之后
-  //     动态插入的元素", 首屏由文档级黑底兜底。面板必须显式标注这个差异。
+  //     **形态说明**: 用户脚本与扩展均已设为 document-start；扩展形态可稳定抢在首帧前
+  //     完成文档黑底与媒体遮罩，油猴脚本受管理器注入时机影响可能略晚，详见 LIMITATIONS.md。
   // ==========================================
   const SITE_MEDIA_KEY = 'siteMedia';
   const SITE_MEDIA_MAX = 200;
@@ -5299,9 +5314,20 @@
              pointer-events:none 保留原设计意图: 不留下可点击的占位块 (点击落到背后元素上)。
              注意: img 的 CSS 滤镜作用于元素含背景, 但摘罩与上滤镜同处一个同步块
              (applyDecision 内先 finalizeInvert 后 settle), 不产生两者并存的绘制帧。 --- */
+      /* --- 0.7.0 真·零白占位遮罩: 同时铺深色底 + 压黑前景像素 (filter:brightness(0)) ---
+         修复旧版仅设 background 时已解码白图前景依然刺眼闪白的缺陷；不改 opacity 避免透出背后白底，
+         摘罩与挂反色滤镜同处一个同步块，无闪烁交接帧。 --- */
       html[data-svi-masking] [data-svi-pending]:not([data-svi-settled]) {
         background: var(--svi-bg) !important;
+        filter: brightness(0) !important;
+        transition: none !important;
         pointer-events: none;
+      }
+
+      /* --- 0.7.0 视频 seek 瞬时压暗保护 (防止拖动进度条跨场景瞬间刺眼白闪) --- */
+      video[data-svi-seeking="1"] {
+        filter: brightness(0.18) !important;
+        transition: none !important;
       }
 
       /* --- 区域选取框 (与 rect 反色框共用视觉, 独立类避免影响既有选择器) --- */      .svi-mask-select {
@@ -6113,9 +6139,48 @@
       this.lastDominantAt = 0;
       this.mediaDominant = false;
       this.lastWhiteAt = 0;      // rVFC 路径的时间维迟滞
+      this.lastSwitchAt = 0;     // 0.7.0 连续快切冷却时间戳
+      this._boundSeekVideo = null;
+      this._seekTimer = null;
       this._frameLoopRunning = false;
       this.startLoop();
       this.startFrameLoop();
+    }
+
+    // 0.7.0 seek 瞬时压暗保护: 拖动进度条跨场景跳转时临时压暗，seeked 或 600ms 超时即撤，防止刺眼白闪
+    bindSeekGuard(video) {
+      if (!video || this._boundSeekVideo === video || typeof video.addEventListener !== 'function') return;
+      this._boundSeekVideo = video;
+      const clearSeek = () => {
+        if (this._seekTimer) { clearTimeout(this._seekTimer); this._seekTimer = null; }
+        try { video.removeAttribute('data-svi-seeking'); } catch (e) { /* ignore */ }
+      };
+      const onSeeking = () => {
+        if (state.videoSeekMask === false || !state.autoDetect) return;
+        const prof = getSiteProfile();
+        if (prof.enabled === false || prof.videoInvert === false || prof.disableVideoAuto) return;
+        try { video.setAttribute('data-svi-seeking', '1'); } catch (e) { /* ignore */ }
+        if (this._seekTimer) clearTimeout(this._seekTimer);
+        this._seekTimer = setTimeout(clearSeek, 600);
+      };
+      const onSeeked = () => {
+        // 先跑一次即时判定再揭罩 (同帧尽可能对齐目标场景)
+        try {
+          if (state.autoDetect && this.detector) {
+            const r = this.detector.detect(video);
+            if (r) {
+              this._seq = [r.whiteRatio];
+              this.applySceneResult(r, true, true);
+            }
+          }
+        } catch (e) { /* ignore */ }
+        clearSeek();
+      };
+      try {
+        video.addEventListener('seeking', onSeeking);
+        video.addEventListener('seeked', onSeeked);
+        video.addEventListener('emptied', clearSeek);
+      } catch (e) { /* ignore */ }
     }
 
     // —— 统一反色状态迁移 (所有生效路径经此收口; 时间线在生效期间记录片段) ——
@@ -6127,7 +6192,15 @@
         }
         return;
       }
+      // 0.7.0 连续快速切换冷却: 仅约束自动检测路径 (手动 / 时间线 / seek 即时切不受阻)
+      if (source === 'auto') {
+        const cooldown = Math.max(0, Math.min(1000, Number(state.videoSwitchCooldownMs) || 0));
+        if (cooldown > 0 && this.lastSwitchAt && (Date.now() - this.lastSwitchAt < cooldown)) {
+          return;
+        }
+      }
       runtime.invertActive = active;
+      this.lastSwitchAt = Date.now();
       // v6.2: 反色状态发生变化 = v5-4 意义上的"场景变了" → 通知区域层重算掩码 (节流在引擎里)。
       //   放在这里是因为这是**所有**视频状态迁移的唯一收口; 关开关时这一行只是一次布尔判断。
       try { if (active) regionRenderOnSceneChange(video); } catch (e) { /* ignore */ }
@@ -6219,6 +6292,7 @@
       if (!video || document.hidden) return;
       if (runtime.siteActive === false) return; // v4.2: 站点电源/定时档挂起闸
       this._lastFrameAt = Date.now(); // rVFC 链活性标记 (轮询互斥判定 + 死链复活看门狗)
+      this.bindSeekGuard(video);
       this.updateMediaDominance(video);
       const profile = getSiteProfile();
       if (profile.enabled === false || profile.videoInvert === false) return;
@@ -6242,8 +6316,14 @@
       const video = this.probe.updateActiveVideo();
       if (!video) return;
 
+      this.bindSeekGuard(video);
       this.updateMediaDominance(video);
       this.applyTimeline(video, runtime.userRejectedScene);
+      // 0.7.0 实验模式: 按需驱动后台流式预检 (默认关闭，遇 DRM/CORS/直播自动降级)
+      try {
+        const pf = window.__svi && window.__svi.engines ? window.__svi.engines.prefetch : null;
+        if (pf) pf.startFor(video);
+      } catch (e) { /* ignore */ }
 
       if (!state.autoDetect || profile.disableVideoAuto || (this.detector && this.detector.isCorsRestricted)) {
         this.ui && this.ui.updateStatusBadge();
@@ -6284,8 +6364,8 @@
       this.startFrameLoop();
     }
 
-    // 场景判定结果应用; timeBased=true 时使用时间维退出迟滞 (rVFC 高频路径)
-    applySceneResult(result, timeBased) {
+    // 场景判定结果应用; timeBased=true 时使用时间维退出迟滞 (rVFC 高频路径); immediate=true 跳过退出迟滞与冷却 (seeked)
+    applySceneResult(result, timeBased, immediate) {
       const newScene = result.scene;
 
       if (newScene !== runtime.currentDetectedScene) {
@@ -6303,7 +6383,7 @@
           return;
         }
         if (!runtime.invertActive) {
-          this.setInvertState(this.probe && this.probe.currentVideo, true, 'auto');
+          this.setInvertState(this.probe && this.probe.currentVideo, true, immediate ? 'seek' : 'auto');
           StatsManager.count('videoAutoActivations');
           StatsManager.record('video-auto', 'white_slide 激活');
         }
@@ -6316,7 +6396,10 @@
           return;
         }
         if (runtime.invertActive) {
-          if (timeBased) {
+          if (immediate) {
+            this.setInvertState(this.probe && this.probe.currentVideo, false, 'seek');
+            StatsManager.record('video-auto', 'seek 恢复 normal 画面');
+          } else if (timeBased) {
             const hysteresisMs = state.exitHysteresisMs || 1500;
             if (Date.now() - this.lastWhiteAt >= hysteresisMs) {
               this.setInvertState(this.probe && this.probe.currentVideo, false, 'auto');
@@ -6913,6 +6996,50 @@
     // balanced —— 结构性三条统一委托 passesCoverGuard (唯一定义处)
     if (maxDim < 96) return false;
     return passesCoverGuard(info);
+  }
+
+  // —— 0.7.0 通用视觉与语义先验 (零名单、零网站类名依赖，导出 window.__svi 供单测) ——
+  // 替代「手写网站/选择器决策树」：仅凭几何比例、圆角、HTML 标准语义容器与媒体类型给出软先验。
+  // 返回 { hint: 'protect' | 'diagram' | 'neutral', score: number, reason: string }
+  function genericMediaPrior(el) {
+    if (!el || el.nodeType !== 1) return { hint: 'neutral', score: 0, reason: 'no-el' };
+    try {
+      const tag = String(el.tagName || '').toLowerCase();
+      const size = mediaClientSize(el);
+      const w = size[0] || Number(el.naturalWidth) || 0;
+      const h = size[1] || Number(el.naturalHeight) || 0;
+      const maxDim = Math.max(w, h);
+      const ratio = (w > 0 && h > 0) ? (w / h) : 1;
+      // 1) 圆形小/中图 (头像特征): 几乎正方形 + 高圆角
+      if (maxDim > 0 && maxDim <= 180 && ratio >= 0.8 && ratio <= 1.25) {
+        try {
+          const cs = typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(el) : null;
+          if (cs && cs.borderRadius) {
+            const br = String(cs.borderRadius);
+            const pct = br.match(/([0-9.]+)%/);
+            const px = br.match(/([0-9.]+)px/);
+            if ((pct && parseFloat(pct[1]) >= 45) || (px && maxDim > 0 && parseFloat(px[1]) >= maxDim * 0.42)) {
+              return { hint: 'protect', score: -0.6, reason: 'round-avatar' };
+            }
+          }
+        } catch (e) { /* ignore */ }
+      }
+      // 2) 极小图标
+      if (maxDim > 0 && maxDim < 32) {
+        return { hint: 'protect', score: -0.5, reason: 'tiny-icon' };
+      }
+      // 3) 语义文档容器内的矢量图 / 中大图 (架构图、公式、论文插图)
+      const inDoc = !!(el.closest && el.closest('article, main, pre, figure, code, [role="article"], [role="main"]'));
+      if (tag === 'svg' && maxDim >= 64) {
+        return { hint: 'diagram', score: inDoc ? 0.7 : 0.4, reason: inDoc ? 'doc-svg' : 'large-svg' };
+      }
+      if (inDoc && maxDim >= 180) {
+        return { hint: 'diagram', score: 0.45, reason: 'doc-figure' };
+      }
+      return { hint: 'neutral', score: 0, reason: 'none' };
+    } catch (e) {
+      return { hint: 'neutral', score: 0, reason: 'err' };
+    }
   }
 
   // 网格分组计数 (纯函数, 导出单测): 同父容器内同标签且尺寸 ±8px 的元素分组计数 (含自身);
@@ -10123,7 +10250,10 @@
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0 ? 0.0 : (mx - mn) / mx;
           float mask = 1.0;
-          if (u_mode > 0.5 && u_mode < 1.5) {
+          if (u_mode < -0.5) {
+            // 0.7.0 同帧零延迟直通: 非白底帧当帧不反色 (仅保留画面调节)
+            mask = 0.0;
+          } else if (u_mode > 0.5 && u_mode < 1.5) {
             mask = step(u_lumCutoff, lum * 255.0) * (1.0 - step(u_satCutoff, sat));
           } else if (u_mode > 1.5 && u_mode < 2.5) {
             vec3 dpx = c * 255.0 - u_key * 255.0;
@@ -10246,8 +10376,21 @@
         return;
       }
       gl.viewport(0, 0, st.canvas.width, st.canvas.height);
+      // 0.7.0 同帧零延迟判定: 在绘制上屏前同步采样当前视频帧决定是否反色，消除 1~2 帧白闪延迟
+      let effectiveMode = st.mode;
+      if (state.videoSameFrameSync !== false && state.autoDetect && !runtime.userRejectedScene) {
+        try {
+          const det = window.__svi && window.__svi.engines ? window.__svi.engines.detector : null;
+          if (det && !det.isCorsRestricted) {
+            const sample = det.detect(st.video);
+            if (sample && sample.scene === 'normal') {
+              effectiveMode = -1; // 当帧直通原色
+            }
+          }
+        } catch (e) { /* 降级保持 st.mode */ }
+      }
       const p = state.imgFxParams || {};
-      gl.uniform1f(uni.u_mode, st.mode);
+      gl.uniform1f(uni.u_mode, effectiveMode);
       gl.uniform1f(uni.u_lumCutoff, p.lumCutoff != null ? p.lumCutoff : 190);
       gl.uniform1f(uni.u_satCutoff, p.satCutoff != null ? p.satCutoff : 0.30);
       const keyRgb = hexToRgb(p.keyColor || '#ffffff');
@@ -10344,6 +10487,175 @@
     captureProcessedStream(video) {
       const source = (this.state && this.state.active && this.state.video === video) ? this.state.canvas : video;
       return source.captureStream(30);
+    }
+  }
+
+  // ==========================================
+  // 17.5 后台流式预检器 (0.7.0 实验模式 · videoPrefetchScan，默认关闭)
+  //      硬边界（公开见 LIMITATIONS.md）：仅适用于同源 / 放行 CORS、非 DRM、非直播的有限时长视频；
+  //      遇到 DRM/CORS/直播/无 src 自动静默退出并写入诊断 reason，绝不偷跑流量或卡死主播放器。
+  // ==========================================
+  class VideoPrefetchScanner {
+    constructor(timeline) {
+      this.timeline = timeline || null;
+      this.status = 'idle'; // idle | scanning | degraded
+      this.reason = 'disabled';
+      this.scannedSegs = 0;
+      this._probeVideo = null;
+      this._canvas = null;
+      this._ctx = null;
+      this._timer = null;
+      this._activeKey = '';
+      this._nextTime = 0;
+      this._openWhiteStart = null;
+    }
+
+    classifyEligibility(video) {
+      if (!state.videoPrefetchScan) return { ok: false, reason: 'disabled' };
+      if (!video) return { ok: false, reason: 'no-video' };
+      const dur = Number(video.duration);
+      if (!isFinite(dur) || dur <= 0) return { ok: false, reason: 'live' };
+      if (video.mediaKeys) return { ok: false, reason: 'drm' };
+      const src = String(video.currentSrc || video.src || '');
+      if (!src) return { ok: false, reason: 'no-src' };
+      if (video.srcObject || src.indexOf('blob:') === 0) return { ok: false, reason: 'mse-blob' };
+      try {
+        const u = new URL(src, location.href);
+        if (u.origin !== location.origin && !video.crossOrigin) {
+          return { ok: false, reason: 'cors' };
+        }
+      } catch (e) {
+        return { ok: false, reason: 'cors' };
+      }
+      return { ok: true, reason: 'eligible', src, duration: dur };
+    }
+
+    startFor(video) {
+      const check = this.classifyEligibility(video);
+      if (!check.ok) {
+        this.status = check.reason === 'disabled' ? 'idle' : 'degraded';
+        this.reason = check.reason;
+        this.stop(false);
+        return false;
+      }
+      const key = this.timeline ? this.timeline.storageKey(video) : check.src;
+      if (this._activeKey === key && this._probeVideo) return true;
+      this.stop(true);
+      this._activeKey = key;
+      this.status = 'scanning';
+      this.reason = 'ok';
+      this._nextTime = Math.max(0, (Number(video.currentTime) || 0) + 2);
+      this._openWhiteStart = null;
+      try {
+        const pv = document.createElement('video');
+        pv.muted = true;
+        pv.preload = 'auto';
+        pv.playsInline = true;
+        if (video.crossOrigin) pv.crossOrigin = video.crossOrigin;
+        pv.src = check.src;
+        this._probeVideo = pv;
+        this._canvas = document.createElement('canvas');
+        this._canvas.width = 16;
+        this._canvas.height = 16;
+        this._ctx = this._canvas.getContext('2d', { willReadFrequently: true });
+        this._scheduleStep(video, check.duration);
+        return true;
+      } catch (e) {
+        this.status = 'degraded';
+        this.reason = 'unsupported';
+        this.stop(false);
+        return false;
+      }
+    }
+
+    _scheduleStep(mainVideo, duration) {
+      if (this.status !== 'scanning' || !this._probeVideo || !state.videoPrefetchScan) return;
+      const pv = this._probeVideo;
+      const nowT = Number(mainVideo.currentTime) || 0;
+      const horizon = Math.min(duration - 0.5, nowT + 15);
+      if (this._nextTime < nowT + 1) this._nextTime = Math.min(horizon, nowT + 2);
+      if (this._nextTime > horizon) {
+        this._timer = setTimeout(() => this._scheduleStep(mainVideo, duration), 1000);
+        return;
+      }
+      const targetT = this._nextTime;
+      this._nextTime += 1.0;
+      const onSeeked = () => {
+        try {
+          if (!this._ctx || !this._probeVideo) return;
+          this._ctx.drawImage(pv, 0, 0, 16, 16);
+          const data = this._ctx.getImageData(0, 0, 16, 16).data;
+          const total = 256;
+          let white = 0;
+          let satSum = 0;
+          const lumTh = state.lumThreshold || 210;
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i], g = data[i + 1], b = data[i + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+            satSum += mx === 0 ? 0 : (mx - mn) / mx;
+            if (lum > lumTh) white++;
+          }
+          const isWhite = (white / total) >= ((state.whiteThreshold || 60) / 100) && (satSum / total) <= 0.22;
+          if (isWhite && this._openWhiteStart === null) {
+            this._openWhiteStart = Math.max(0, targetT - 0.5);
+          } else if (!isWhite && this._openWhiteStart !== null && this.timeline) {
+            const t0 = this._openWhiteStart;
+            const t1 = targetT;
+            this._openWhiteStart = null;
+            if (t1 - t0 >= 0.4) {
+              const entry = this.timeline.data[this._activeKey] || {
+                dur: String(Math.round(duration * 10) / 10), segs: [], updatedAt: 0,
+              };
+              entry.segs.push([t0, t1]);
+              entry.segs = mergeSegments(entry.segs, this.timeline.MERGE_GAP_MS);
+              entry.updatedAt = Date.now();
+              this.timeline.data[this._activeKey] = entry;
+              this.scannedSegs += 1;
+            }
+          }
+        } catch (e) {
+          this.status = 'degraded';
+          this.reason = 'cors';
+          this.stop(false);
+          return;
+        }
+        this._timer = setTimeout(() => this._scheduleStep(mainVideo, duration), 120);
+      };
+      pv.addEventListener('seeked', onSeeked, { once: true });
+      pv.addEventListener('error', () => {
+        this.status = 'degraded';
+        this.reason = 'decode-error';
+        this.stop(false);
+      }, { once: true });
+      try { pv.currentTime = targetT; } catch (e) {
+        this.status = 'degraded';
+        this.reason = 'seek-error';
+        this.stop(false);
+      }
+    }
+
+    stop(resetStatus) {
+      if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+      if (this._probeVideo) {
+        try { this._probeVideo.removeAttribute('src'); this._probeVideo.load(); } catch (e) { /* ignore */ }
+        this._probeVideo = null;
+      }
+      this._activeKey = '';
+      this._openWhiteStart = null;
+      if (resetStatus) {
+        this.status = 'idle';
+        this.reason = state.videoPrefetchScan ? 'idle' : 'disabled';
+      }
+    }
+
+    diagnostics() {
+      return {
+        enabled: !!state.videoPrefetchScan,
+        status: this.status,
+        reason: this.reason,
+        scannedSegs: this.scannedSegs,
+      };
     }
   }
 
@@ -10851,11 +11163,17 @@
     }
 
     // 空闲分片全量扫描: 每片 400 元素, 整页预算 4000, 隐藏时暂停
+    // 0.7.0 修复: 先通过 mediaDominance 门与 els 检查，再摘除 #svi-flashguard 并**同步完成首片采样 + applyCss()**，
+    //            确保同一任务内无缝交接，彻底消除「先摘黑底 → 推迟到 requestIdle 才扫」的白闪窗口。
     startScan() {
       if (!document.body) return;
-      // 防闪光守卫 (html/body 黑底 !important) 在场时采样会误判 body 为深色。
-      // 先同步摘掉守卫并立即完成首片采样 + applyCss (同一任务内无白闪窗口),
-      // 否则会与守卫的"等底色桶就绪才交接"互相等待死锁 2.5~8s。
+      if (mediaDominanceActive()) {
+        // 媒体主导时推迟整页扫描，不提前摘除防白闪守卫
+        setTimeout(() => { if (this.active) this.startScan(); }, 3000);
+        return;
+      }
+      const gen = ++this.scanGen;
+      // 摘除防闪光守卫 (html/body 黑底 !important 在场会误判 body 为深色)
       try {
         const de0 = document.documentElement;
         if (de0 && de0.dataset && de0.dataset.sviFlashguard) {
@@ -10864,12 +11182,6 @@
           delete de0.dataset.sviFlashguard;
         }
       } catch (e) { /* ignore */ }
-      if (mediaDominanceActive()) {
-        // 媒体主导时推迟整页扫描
-        setTimeout(() => { if (this.active) this.startScan(); }, 3000);
-        return;
-      }
-      const gen = ++this.scanGen;
       let els = [];
       try {
         // 包含 html/body 自身 (body 的浅色背景是页面底色, 必须参与替换)
@@ -10903,7 +11215,8 @@
           requestIdle(step, 1000);
         }
       };
-      requestIdle(step, 1000);
+      // 首片同步执行 (与摘除守卫同一任务内完成，消除白闪空窗)
+      step();
     }
 
     // 增量子树扫描 (MutationObserver 防抖后调用)
@@ -12640,13 +12953,13 @@
   // 注意：这里的标签文案**照搬面板自身的行定义**（构建期机械抽取，非另写一份），R2 面板重建后两处同源。
   const SVI_SETTINGS_SCHEMA = [
     { id: "appearance", title: "外观与画面", items: [
-      { key: "presetId", kind: "select", label: "反色预设", hint: "整体配色取向", options: [["soft-gray", "柔和灰"], ["amoled", "夜间纯黑"], ["custom", "自定义"]] },
-      { key: "hoverRestore", kind: "toggle", label: "悬停显示原图", hint: "悬停已反色图片时临时显示原图，移出后恢复反色视图" },
+      { key: "presetId", tier: "basic", kind: "select", label: "反色预设", hint: "整体配色取向", options: [["soft-gray", "柔和灰"], ["amoled", "夜间纯黑"], ["custom", "自定义"]] },
+      { key: "hoverRestore", tier: "basic", kind: "toggle", label: "悬停显示原图", hint: "悬停已反色图片时临时显示原图，移出后恢复反色视图" },
       { key: "brightness", kind: "slider", label: "画面亮度", hint: "反色后的暗化微调", min: 0.5, max: 1.5, step: 0.01, unit: "" },
       { key: "contrast", kind: "slider", label: "画面对比度", hint: "文字线条锐利度", min: 0.5, max: 1.5, step: 0.01, unit: "" },
       { key: "saturate", kind: "slider", label: "色彩饱和度", hint: "消除或保留颜色", min: 0, max: 2, step: 0.01, unit: "" },
       { key: "hueRotate", kind: "slider", label: "色相旋转", hint: "校正颜色谱系", min: 0, max: 360, step: 1, unit: "°" },
-      { key: "transitionMs", kind: "slider", label: "过渡动画时长", hint: "设为 0 毫秒即直接切换无渐变", min: 0, max: 1000, step: 10, unit: "毫秒" },
+      { key: "transitionMs", tier: "basic", kind: "slider", label: "过渡动画时长", hint: "设为 0 毫秒即直接切换无渐变", min: 0, max: 1000, step: 10, unit: "毫秒" },
       // bgReplace 的全局默认**刻意仍未上设置页**: 面板侧它的唯一入口是胶囊按钮「背景:开/关」三态
       //   (写的是站点覆盖, 不是这个全局键), 而 R1b 的双向断言要求「schema 的键必须在面板里也有落点」
       //   —— 上设置页就等于造出一个面板没有的设置项。这属既有 IA 缺口（全局默认只能靠导入改）,
@@ -12655,11 +12968,11 @@
     { id: "image", title: "图片反色", items: [
       // 面板**没有**给这个总开关建行：它由面板头部的胶囊快捷按钮「图片:开/关」承载（同一处 state 写点）。
       // 这里补上设置项 —— 标签取自 DEFAULT_PREFS 对该字段的注释，没有自造语义。
-      { key: "imageInvert", kind: "toggle", label: "图片反色（总开关）", hint: "全局总开关，本站覆盖（三态）可单独否决它。面板胶囊按钮 / 弹窗勾选走作用域感知写：常规态就是本开关；本站已被覆盖时它们的开合落在站点作用域" },
-      { key: "imagePolicy", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["balanced", "平衡", "默认。正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"], ["aggressive", "激进", "仅按尺寸判断，最接近早期版本的行为。"]] },
-      { key: "imgGeneralLight", kind: "toggle", label: "全浅色通用自适应检测", hint: "任何高明度浅底图表均自动识别反色" },
+      { key: "imageInvert", tier: "basic", kind: "toggle", label: "图片反色（总开关）", hint: "全局总开关，本站覆盖（三态）可单独否决它。面板胶囊按钮 / 弹窗勾选走作用域感知写：常规态就是本开关；本站已被覆盖时它们的开合落在站点作用域" },
+      { key: "imagePolicy", tier: "basic", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["balanced", "平衡", "默认。正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"], ["aggressive", "激进", "仅按尺寸判断，最接近早期版本的行为。"]] },
+      { key: "imgGeneralLight", tier: "basic", kind: "toggle", label: "全浅色通用自适应检测", hint: "任何高明度浅底图表均自动识别反色" },
       { key: "maskAware", kind: "toggle", label: "暗色遮罩感知", hint: "祖先有暗色蒙层且合成后已足够暗时不再反色图片，避免破坏原有合成观感；关闭立即回到旧行为并重扫" },
-      { key: "imgPresets", kind: "chipsOf", label: "预设浅色色卡", hint: "点击启用或禁用对应浅色系" },
+      { key: "imgPresets", tier: "basic", kind: "chipsOf", label: "预设浅色色卡", hint: "点击启用或禁用对应浅色系" },
       { key: "imgCustomColor", kind: "color", label: "目标色图拾色器", hint: "点击色块唤出调色盘" },
       { key: "imgTolerance", kind: "slider", label: "目标色容差", hint: "色图匹配置信范围", min: 10, max: 80, step: 1, unit: "" },
       { key: "imgLumCutoff", kind: "slider", label: "浅色明度线", hint: "判定浅色背景的明度底线", min: 150, max: 240, step: 1, unit: "" },
@@ -12691,8 +13004,8 @@
     ] },
     { id: "video", title: "视频反色", items: [
       // 同上：这个总开关在面板里是头部胶囊按钮「智能:开/关」（stateMachine.onUserToggleAuto），没有行定义
-      { key: "autoDetect", kind: "toggle", label: "视频智能自动反色检测", hint: "与面板头部「智能:开/关」胶囊按钮是同一个开关；关闭后不再自动判定视频是否白底，只保留手动「视频:开/关」" },
-      { key: "videoFxMode", kind: "select", label: "视频特效引擎", hint: "决定视频反色的呈现路径", options: [["off", "关闭", "走标准滤镜路径，兼容性最好。"], ["full", "完整反色", "显卡加速逐帧呈现完整反色。"], ["luma", "亮度反色", "显卡加速逐帧仅反色浅色像素。"], ["key", "键色反色", "显卡加速逐帧反色接近键色的像素。"]] },
+      { key: "autoDetect", tier: "basic", kind: "toggle", label: "视频智能自动反色检测", hint: "与面板头部「智能:开/关」胶囊按钮是同一个开关；关闭后不再自动判定视频是否白底，只保留手动「视频:开/关」" },
+      { key: "videoFxMode", tier: "basic", kind: "select", label: "视频特效引擎", hint: "决定视频反色的呈现路径", options: [["off", "关闭", "走标准滤镜路径，兼容性最好。"], ["full", "完整反色", "显卡加速逐帧呈现完整反色。"], ["luma", "亮度反色", "显卡加速逐帧仅反色浅色像素。"], ["key", "键色反色", "显卡加速逐帧反色接近键色的像素。"]] },
       { key: "sampleIntervalMs", kind: "slider", label: "检测采样周期", hint: "后台探测频次，支持逐帧检测时自动逐帧", min: 50, max: 2000, step: 25, unit: "毫秒" },
       { key: "whiteThreshold", kind: "slider", label: "白底面积占比", hint: "触发视频反色的面积阈值", min: 30, max: 95, step: 1, unit: "%" },
       { key: "lumThreshold", kind: "slider", label: "明度判定线", hint: "判定为白底的亮度下限", min: 160, max: 250, step: 1, unit: "" },
@@ -12703,11 +13016,15 @@
       { key: "videoTune.saturate", kind: "slider", label: "画面调节 · 饱和度", hint: "色彩浓淡，0 为黑白感", min: 0, max: 2, step: 0.01, unit: "" },
       { key: "videoTune.warmth", kind: "slider", label: "画面调节 · 暖色", hint: "暖黄夜读色调", min: 0, max: 1, step: 0.05, unit: "" },
       { key: "videoTune.grayscale", kind: "slider", label: "画面调节 · 黑白", hint: "去色程度", min: 0, max: 1, step: 0.05, unit: "" },
-      { key: "timelineMode", kind: "select", label: "时间线记忆", hint: "反色片段按视频指纹记忆，重放时提前布防", options: [["off", "关闭", "不做时间线记忆。"], ["reference", "参考", "自动提前布防，手动操作始终优先。"], ["takeover", "接管", "时间线记忆直接控制反色。"]] },
+      { key: "timelineMode", tier: "basic", kind: "select", label: "时间线记忆", hint: "反色片段按视频指纹记忆，重放时提前布防", options: [["off", "关闭", "不做时间线记忆。"], ["reference", "参考", "自动提前布防，手动操作始终优先。"], ["takeover", "接管", "时间线记忆直接控制反色。"]] },
       { key: "frameSequence", kind: "toggle", label: "帧序列判定", hint: "用最近几帧的滑动窗做判定：① 转场白闪不再误触发反色；② 明确在涨的跨阈帧提前一帧切换（感知上\"场景一变颜色就对了\"）。关闭则回到单帧判定" },
       { key: "frameWindow", kind: "slider", label: "序列窗帧数", hint: "窗口越大越稳、反应越慢（至少 3 帧才启用两个门）", min: 2, max: 8, step: 1, unit: "帧" },
       { key: "sceneDelta", kind: "slider", label: "场景跃变门", hint: "相邻帧白占比变化超过此值才算\"场景变了\"（提前切换的依据）", min: 0.1, max: 0.9, step: 0.05, unit: "" },
       { key: "flashWhiteSkip", kind: "toggle", label: "转场白闪不切换", hint: "转场常有一两帧接近纯白：窗口内白帧占比不足时判为闪光，不触发反色（避免一闪一闪）" },
+      { key: "videoSameFrameSync", tier: "basic", kind: "toggle", label: "同帧零延迟判定（WebGL）", hint: "视频帧像素可读时，在绘制上屏前同步判定并切换反色，消除 1~2 帧白闪延迟；跨域/DRM 视频自动回退 CSS 路径" },
+      { key: "videoSwitchCooldownMs", kind: "slider", label: "连续快切冷却", hint: "自动路径两次反色切换的最短间隔，抑制连续快速切换造成的灰闪/白闪（0 为不限）", min: 0, max: 1000, step: 20, unit: "ms" },
+      { key: "videoSeekMask", tier: "basic", kind: "toggle", label: "拖动进度条瞬时压暗", hint: "seeking 期间临时压暗视频画面，seeked 并完成首帧判定后立即恢复（600ms 硬超时防卡黑）" },
+      { key: "videoPrefetchScan", kind: "toggle", label: "后台流式预检（实验）", hint: "仅对同源/放行 CORS、非 DRM、非直播的有限时长视频生效，提前扫描前方窗口写入时间线；会增加额外带宽与解码开销，默认关闭" },
     ] },
     // 原色屏蔽 (v6.4 R2b 补): shieldColors 此前是面板**手写 DOM** 的色卡列表控件,
     //   机械抽取抓不到它 → R2b 起由 SviControls.colorList 承载, 两处同一份形状声明。
@@ -12734,12 +13051,12 @@
         ] },
     ] },
     { id: "lists", title: "站点名单", items: [
-      { key: "siteMode", kind: "select", label: "站点管理模式", hint: "控制脚本在哪些站点生效", options: [["all", "全部启用", "所有站点默认启用。"], ["blacklist", "黑名单", "名单内站点停用，其余站点启用。"], ["whitelist", "白名单", "仅名单内站点启用，其余停用。"]] },
-      { key: "siteBlacklist", kind: "text", label: "黑名单域名", hint: "每行一个，如 *.163.com", rows: 3 },
-      { key: "siteWhitelist", kind: "text", label: "白名单域名", hint: "每行一个", rows: 3 },
+      { key: "siteMode", tier: "basic", kind: "select", label: "站点管理模式", hint: "控制脚本在哪些站点生效", options: [["all", "全部启用", "所有站点默认启用。"], ["blacklist", "黑名单", "名单内站点停用，其余站点启用。"], ["whitelist", "白名单", "仅名单内站点启用，其余停用。"]] },
+      { key: "siteBlacklist", tier: "basic", kind: "text", label: "黑名单域名", hint: "每行一个，如 *.163.com", rows: 3 },
+      { key: "siteWhitelist", tier: "basic", kind: "text", label: "白名单域名", hint: "每行一个", rows: 3 },
     ] },
     { id: "theme", title: "动态主题调节", items: [
-      { key: "flashGuardLevel", kind: "select", label: "加载前保护（防白闪）", hint: "页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底。"], ["media", "文档黑底 + 元素遮罩", "另对新插入的媒体先深色占位，判定后放行（默认）。"]] },
+      { key: "flashGuardLevel", tier: "basic", kind: "select", label: "加载前保护（防白闪）", hint: "页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底。"], ["media", "文档黑底 + 元素遮罩", "另对新插入的媒体先深色占位，判定后放行（默认）。"]] },
       { key: "maskPending", kind: "toggle", label: "元素遮罩（pending 遮罩）", hint: "media 档下对\"本站已知会反色\"的新插入媒体先用深色占住它的位置（不是把它藏起来——藏起来只会露出背后的白底），等判定出结果再放行。临时结论不算数，只有权威结论（或预算兜底）才摘罩；判定失败立即放行原图。三层预算兜底：总时长 / 元素数 / 单元素超时。按 Esc（有东西被遮住时）或点下方按钮可一次性显示全部并暂停本会话" },
       { key: "maskBudgetMs", kind: "slider", label: "遮罩总时长预算", hint: "超过即全部摘罩放行（防\"页面一直白/一直黑\"）", min: 200, max: 5000, step: 100, unit: "ms" },
       { key: "maskMaxElements", kind: "slider", label: "遮罩元素数上限", hint: "同时最多遮住多少个元素（超出部分不打标）", min: 1, max: 500, step: 1, unit: "个" },
@@ -12749,12 +13066,12 @@
       { key: "bgContrast", kind: "slider", label: "页面对比度", hint: "动态主题生成配色的整体对比度倍率", min: 0.7, max: 1.5, step: 0.05, unit: "倍" },
     ] },
     { id: "readability", title: "字体与可读性", items: [
-      { key: "fontOverride", kind: "toggle", label: "字体覆盖", hint: "全站强制使用所选字体，代码块与图标不受影响" },
+      { key: "fontOverride", tier: "basic", kind: "toggle", label: "字体覆盖", hint: "全站强制使用所选字体，代码块与图标不受影响" },
       { key: "fontFamilyPreset", kind: "select", label: "字体风格", hint: "字体覆盖开启时使用的字体族", options: [["sans", "无衬线", "系统默认无衬线，界面最清晰。"], ["serif", "衬线", "宋体质感，适合长文阅读。"], ["mono", "等宽", "等宽字体，代码风格。"], ["rounded", "圆体", "圆滑字形，柔和护眼。"]] },
       { key: "textStroke", kind: "slider", label: "文字描边", hint: "给正文文字加细描边提升对比，0 为关闭", min: 0, max: 1, step: 0.05, unit: "px" },
     ] },
     { id: "schedule", title: "定时模式", items: [
-      { key: "scheduleEnabled", kind: "toggle", label: "定时启停", hint: "仅在设定时段自动启用反色，时段外自动停用 (每分钟热切换)" },
+      { key: "scheduleEnabled", tier: "basic", kind: "toggle", label: "定时启停", hint: "仅在设定时段自动启用反色，时段外自动停用 (每分钟热切换)" },
       // v0.6.15 (design.md D9) 登记: scheduleStart/End 在面板侧是 buildScheduleSection 运行时内联的
       //   0~23 裸 select（非行工厂），设置页侧走 kind:"hour" 同构重建 —— 行为一致、形态分叉，刻意保留。
       { key: "scheduleStart", kind: "hour", label: "开始时刻", hint: "进入启用时段的小时" },
@@ -14501,6 +14818,43 @@
         (on) => { state.flashWhiteSkip = !!on; savePrefs(); showToast(on ? '转场白闪门已开启' : '转场白闪门已关闭'); });
       sec.add(flashRow);
       this.rowSyncs.push(() => flashRow.sync());
+
+      // ===== 0.7.0 视频同帧零延迟判定、快切冷却、seek 压暗与实验预检 =====
+      const sameFrameRow = SviControls.toggleRow('同帧零延迟判定（WebGL）',
+        '视频帧像素可读时，在绘制上屏前同步判定并切换反色，消除 1~2 帧白闪延迟；跨域/DRM 视频自动回退 CSS 路径',
+        () => state.videoSameFrameSync !== false,
+        (on) => { state.videoSameFrameSync = !!on; savePrefs(); showToast(on ? '已开启同帧零延迟判定' : '已关闭同帧零延迟判定'); });
+      sec.add(sameFrameRow);
+      this.rowSyncs.push(() => sameFrameRow.sync());
+
+      const cooldownRow = SviControls.sliderRow('连续快切冷却',
+        '自动路径两次反色切换的最短间隔，抑制连续快速切换造成的灰闪/白闪（0 为不限）',
+        () => state.videoSwitchCooldownMs,
+        (v) => { state.videoSwitchCooldownMs = Math.round(v); savePrefs(); },
+        0, 1000, 20, 'ms');
+      sec.add(cooldownRow);
+      this.rowSyncs.push(() => cooldownRow.sync());
+
+      const seekMaskRow = SviControls.toggleRow('拖动进度条瞬时压暗',
+        'seeking 期间临时压暗视频画面，seeked 并完成首帧判定后立即恢复（600ms 硬超时防卡黑）',
+        () => state.videoSeekMask !== false,
+        (on) => { state.videoSeekMask = !!on; savePrefs(); showToast(on ? '已开启拖动压暗保护' : '已关闭拖动压暗保护'); });
+      sec.add(seekMaskRow);
+      this.rowSyncs.push(() => seekMaskRow.sync());
+
+      const prefetchRow = SviControls.toggleRow('后台流式预检（实验）',
+        '仅对同源/放行 CORS、非 DRM、非直播的有限时长视频生效，提前扫描前方窗口写入时间线；会增加额外带宽与解码开销，默认关闭',
+        () => state.videoPrefetchScan === true,
+        (on) => {
+          state.videoPrefetchScan = !!on;
+          savePrefs();
+          if (!on) {
+            try { window.__svi && window.__svi.engines && window.__svi.engines.prefetch && window.__svi.engines.prefetch.stop(true); } catch (e) { /* ignore */ }
+          }
+          showToast(on ? '已开启后台流式预检（仅限无 DRM/CORS 可读视频）' : '已关闭后台流式预检');
+        });
+      sec.add(prefetchRow);
+      this.rowSyncs.push(() => prefetchRow.sync());
 
       return sec.el;
     }
@@ -16882,11 +17236,9 @@
   whenRootReady(setupFlashGuard);
 
   // ==========================================
-  // v5.5 元素级 pending 遮罩 (任务 v5-5)
-  //   **形态硬约束**: 真·"首帧前遮罩"只有扩展形态 (document_start) 能做到。
-  //   用户脚本 @run-at document-end, 脚本运行时首屏元素已渲染 —— 本函数**刻意不做首屏扫描**,
-  //   因此首屏元素不会被遮 (它们已渲染, 藏了反而是"图片迟现")。首屏由文档级黑底兜底。
-  //   面板会显式标注这个差异。
+  // v5.5 元素级 pending 遮罩 (0.7.0 抢先深色 + 前景压黑真遮罩)
+  //   扩展形态在 document_start 稳定抢先首帧；油猴脚本也已在 @run-at document-start
+  //   挂载，并同步扫描当前 DOM + 监听新增节点，尽力杜绝白色占位。
   // ==========================================
   function tagInlineMedia(node) {
     if (!node || node.nodeType !== 1) return;
@@ -17029,6 +17381,7 @@
   // 调试与单测句柄 (始终暴露, 纯逻辑可直接在 Node 中通过环境桩单测)
   window.__svi = {
     version: SCRIPT_VERSION,
+    variant: SVI_BUILD_VARIANT,
     runtime,
     // v6.6 样式挂载契约 (单测/bench 契约): 唯一挂载入口 + 根就绪重放
     mountStyleNode,
@@ -17065,7 +17418,9 @@
     mediaDominantViewport,
     // v3.1 纯函数与引擎导出 (单测契约): 图片策略门 / 网格分组计数 / 统一决策管线引擎
     passesImagePolicy,
+    genericMediaPrior,
     countGridGroup,
+    VideoPrefetchScanner,
     // v0.6.7 两条判定路径共用的封面/骨架豁免 (单测契约; <img> 与 background-image 同源)
     passesCoverGuard,
     buildBgGuardInfo,
@@ -17330,6 +17685,7 @@
               ok: true,
               dormant: !!window.__svi.dormant,
               version: SCRIPT_VERSION,
+              variant: SVI_BUILD_VARIANT,
               host: profileKey(),
               siteActive: runtime.siteActive !== false && getSiteProfile().enabled !== false,
               imageOn: state.imageInvert !== false && getSiteProfile().imageInvert !== false,
@@ -17417,65 +17773,85 @@
     try { ShadowDomRegistry.collectExisting(1000); } catch (e) { /* ignore */ }
 
     // 每个引擎独立错误隔离: 任何一个初始化失败绝不拖垮其它引擎
+    // 0.7.0 构建变体门: image 变体跳过视频引擎循环，video 变体跳过图片扫描引擎
     let probeManager = null;
     let detector = null;
     let stateMachine = null;
     let videoFxEngine = null;
+    let prefetchScanner = null;
     let imageEngine = null;
     let imageFxEngine = null;
     let bgImageEngine = null;
     let bgrEngine = null;
     let mediaCoverage = null;
 
-    try {
-      probeManager = new VideoProbeManager();
-      window.__svi.engines.video = probeManager;
-      // v3.2: 引擎就绪后应用视频画面调节 (此时才有活动视频可重组内联链)
-      applyVideoTune();
-    } catch (e) {
-      console.warn('[SmartInvert] VideoProbeManager init failed:', e);
+    if (VARIANT_VIDEO_ENABLED) {
+      try {
+        probeManager = new VideoProbeManager();
+        window.__svi.engines.video = probeManager;
+        // v3.2: 引擎就绪后应用视频画面调节 (此时才有活动视频可重组内联链)
+        applyVideoTune();
+      } catch (e) {
+        console.warn('[SmartInvert] VideoProbeManager init failed:', e);
+      }
+
+      try {
+        detector = new LuminanceDetector();
+        window.__svi.engines.detector = detector;
+      } catch (e) {
+        console.warn('[SmartInvert] LuminanceDetector init failed:', e);
+      }
+
+      try {
+        videoFxEngine = new VideoFxEngine(probeManager);
+        window.__svi.engines.videoFx = videoFxEngine;
+      } catch (e) {
+        console.warn('[SmartInvert] VideoFxEngine init failed:', e);
+      }
+
+      try {
+        prefetchScanner = new VideoPrefetchScanner(timelineLearner);
+        window.__svi.engines.prefetch = prefetchScanner;
+      } catch (e) {
+        console.warn('[SmartInvert] VideoPrefetchScanner init failed:', e);
+      }
+
+      try {
+        stateMachine = new HILStateMachine(probeManager, detector, uiController, videoFxEngine);
+        window.__svi.engines.hil = stateMachine;
+      } catch (e) {
+        console.warn('[SmartInvert] HILStateMachine init failed:', e);
+      }
     }
 
-    try {
-      detector = new LuminanceDetector();
-      window.__svi.engines.detector = detector;
-    } catch (e) {
-      console.warn('[SmartInvert] LuminanceDetector init failed:', e);
-    }
+    if (VARIANT_IMAGE_ENABLED) {
+      try {
+        imageEngine = new ImageInvertEngine();
+        window.__svi.engines.image = imageEngine;
+      } catch (e) {
+        console.warn('[SmartInvert] ImageInvertEngine init failed:', e);
+      }
 
-    try {
-      videoFxEngine = new VideoFxEngine(probeManager);
-      window.__svi.engines.videoFx = videoFxEngine;
-    } catch (e) {
-      console.warn('[SmartInvert] VideoFxEngine init failed:', e);
-    }
+      try {
+        imageFxEngine = new ImageFxEngine();
+        window.__svi.engines.imageFx = imageFxEngine;
+      } catch (e) {
+        console.warn('[SmartInvert] ImageFxEngine init failed:', e);
+      }
 
-    try {
-      stateMachine = new HILStateMachine(probeManager, detector, uiController, videoFxEngine);
-      window.__svi.engines.hil = stateMachine;
-    } catch (e) {
-      console.warn('[SmartInvert] HILStateMachine init failed:', e);
-    }
+      try {
+        bgImageEngine = new BgImageEngine();
+        window.__svi.engines.bgImage = bgImageEngine;
+      } catch (e) {
+        console.warn('[SmartInvert] BgImageEngine init failed:', e);
+      }
 
-    try {
-      imageEngine = new ImageInvertEngine();
-      window.__svi.engines.image = imageEngine;
-    } catch (e) {
-      console.warn('[SmartInvert] ImageInvertEngine init failed:', e);
-    }
-
-    try {
-      imageFxEngine = new ImageFxEngine();
-      window.__svi.engines.imageFx = imageFxEngine;
-    } catch (e) {
-      console.warn('[SmartInvert] ImageFxEngine init failed:', e);
-    }
-
-    try {
-      bgImageEngine = new BgImageEngine();
-      window.__svi.engines.bgImage = bgImageEngine;
-    } catch (e) {
-      console.warn('[SmartInvert] BgImageEngine init failed:', e);
+      try {
+        mediaCoverage = new MediaCoverageEngine();
+        window.__svi.engines.mediaCoverage = mediaCoverage;
+      } catch (e) {
+        console.warn('[SmartInvert] MediaCoverageEngine init failed:', e);
+      }
     }
 
     try {
@@ -17483,13 +17859,6 @@
       window.__svi.engines.bgReplace = bgrEngine;
     } catch (e) {
       console.warn('[SmartInvert] BackgroundReplaceEngine init failed:', e);
-    }
-
-    try {
-      mediaCoverage = new MediaCoverageEngine();
-      window.__svi.engines.mediaCoverage = mediaCoverage;
-    } catch (e) {
-      console.warn('[SmartInvert] MediaCoverageEngine init failed:', e);
     }
 
     // UI 仅在顶层框架构建; iframe 中引擎静默运行

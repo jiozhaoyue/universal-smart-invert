@@ -37,7 +37,15 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'universal-smart-invert.user.js');
-const OUT_DIR = path.join(ROOT, 'extension');
+
+// 0.7.0 构建变体参数: --variant=full|image|video (默认 full → 输出 extension/, 保持既有 ID 与门禁零变化)
+const VARIANT_ARG = process.argv.find((a) => a.indexOf('--variant=') === 0);
+const VARIANT = VARIANT_ARG ? VARIANT_ARG.split('=')[1].trim() : 'full';
+if (['full', 'image', 'video'].indexOf(VARIANT) === -1) {
+  console.error('[build-extension] ERROR: 未知 --variant=' + VARIANT + ' (仅支持 full | image | video)');
+  process.exit(1);
+}
+const OUT_DIR = VARIANT === 'full' ? path.join(ROOT, 'extension') : path.join(ROOT, 'dist', 'variants', VARIANT);
 const CONTENT_OUT = path.join(OUT_DIR, 'content.js');
 const MANIFEST_OUT = path.join(OUT_DIR, 'manifest.json');
 
@@ -230,10 +238,15 @@ function main() {
     }
   }
 
-  // Core body: strip the metadata block, keep everything else byte-for-byte.
-  const body = source
+  // Core body: strip the metadata block, inject variant flag if non-full.
+  let body = source
     .replace(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/, '')
     .trim();
+  if (VARIANT !== 'full') {
+    const markerRe = /\/\* SVI_VARIANT_START \*\/'full'\/\* SVI_VARIANT_END \*\//;
+    if (!markerRe.test(body)) fail('SVI_VARIANT_START/END marker not found in userscript');
+    body = body.replace(markerRe, `/* SVI_VARIANT_START */'${VARIANT}'/* SVI_VARIANT_END */`);
+  }
 
   const content = prelude(version).replace('__BODY__', () => body);
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -242,7 +255,11 @@ function main() {
   // 扩展显示名:优先取 header 中的 @name:ext(显式短名,便于同时满足两个引擎);
   // 回退时按 **Firefox** 上限裁剪 —— 单份 manifest 同时服务 Chromium 与 Firefox,
   // 故取两者中更严的上限 (Chrome 75 / Firefox 45)。
-  const extName = meta['name:ext'] || clip(meta.name, MAX_NAME_FIREFOX);
+  const variantSuffix = VARIANT === 'image' ? ' (Image Only)' : (VARIANT === 'video' ? ' (Video Only)' : '');
+  const baseExtName = VARIANT === 'image'
+    ? '智能图片反色 (Smart Image Invert)'
+    : (VARIANT === 'video' ? '智能视频反色 (Smart Video Invert)' : (meta['name:ext'] || clip(meta.name, MAX_NAME_FIREFOX)));
+  const extName = baseExtName;
   if (extName.length > MAX_NAME_FIREFOX) {
     fail('扩展显示名超过 Firefox 上限 ' + MAX_NAME_FIREFOX + ' 字符 (当前 ' + extName.length
       + '): "' + extName + '" —— 请修短 header 里的 @name:ext');
@@ -251,7 +268,7 @@ function main() {
     manifest_version: 3,
     name: extName,
     version: version,
-    description: clip(meta.description, MAX_DESCRIPTION),
+    description: clip(meta.description + variantSuffix, MAX_DESCRIPTION),
     icons: {},
     // v4.5: 工具栏弹出面板 (与页面内设置面板语义一致的消息通道)
     action: {
@@ -312,7 +329,9 @@ function main() {
       }
     }
     manifest.key = keyInfo.key;
-    geckoId = keyInfo.geckoId || null;
+    geckoId = VARIANT === 'full'
+      ? (keyInfo.geckoId || null)
+      : (keyInfo.geckoId ? keyInfo.geckoId.replace('@', `-${VARIANT}@`) : null);
   }
   if (!geckoId) {
     fail('scripts/extension-key.json 缺少 geckoId —— Firefox MV3 签名必需'
@@ -346,6 +365,8 @@ function main() {
   //   这是本仓「绝不分叉产物目录」约束下的唯一写法。可用性由 web-ext lint + 双引擎实载把关。
   manifest.host_permissions = ['<all_urls>'];
   manifest.background = { service_worker: 'sw.js', scripts: ['sw.js'] };
+  // 变体构建使用独立目录且不复写 full 版的 manifest.key（避免两个扩展抢同一 ID）
+  if (VARIANT !== 'full' && manifest.key) delete manifest.key;
   fs.writeFileSync(MANIFEST_OUT, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
   // v4.5: popup / options sources live in scripts/extension-src/ and are copied —
@@ -513,6 +534,18 @@ function main() {
     + 'window.SVI_IMG_COLOR_PRESETS = SVI_IMG_COLOR_PRESETS;\n'
     + 'window.SVI_PRESET_PARAMS = SVI_PRESET_PARAMS;\n', 'utf8');
 
+  // 变体输出目录需要拷贝 icons
+  if (VARIANT !== 'full') {
+    const srcIcons = path.join(ROOT, 'extension', 'icons');
+    const dstIcons = path.join(OUT_DIR, 'icons');
+    if (fs.existsSync(srcIcons)) {
+      fs.mkdirSync(dstIcons, { recursive: true });
+      for (const s of ICON_SIZES) {
+        const f = path.join(srcIcons, `icon${s}.png`);
+        if (fs.existsSync(f)) fs.copyFileSync(f, path.join(dstIcons, `icon${s}.png`));
+      }
+    }
+  }
   // Icons are produced by scripts/gen-icons.js; verify presence so the
   // manifest never references missing files in an unpacked load.
   const missingIcons = ICON_SIZES
@@ -523,7 +556,7 @@ function main() {
       + ') — run: node scripts/gen-icons.js');
   }
 
-  console.log('[build-extension] userscript : ' + path.relative(ROOT, SRC));
+  console.log('[build-extension] userscript : ' + path.relative(ROOT, SRC) + ' (variant=' + VARIANT + ')');
   console.log('[build-extension] version    : ' + version);
   console.log('[build-extension] ext id     : ' + (extId || '(无 scripts/extension-key.json —— 扩展 ID 将由浏览器随机分配)')
     + (extId ? ' (由公钥真源推导, 任何机器上可复现)' : ''));

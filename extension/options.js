@@ -31,6 +31,16 @@
   const root = document.getElementById('svi-options-root');
   const statusEl = document.getElementById('status');
   const verEl = document.getElementById('ver');
+  const tierBasicBtn = document.getElementById('tier-basic');
+  const tierAllBtn = document.getElementById('tier-all');
+  const searchEl = document.getElementById('opt-search');
+  const countEl = document.getElementById('opt-count');
+  const navEl = document.getElementById('opt-nav');
+  const ovGuardEl = document.getElementById('ov-guard');
+  const ovVideoEl = document.getElementById('ov-video');
+
+  let viewTier = 'basic'; // basic | all
+  let searchQuery = '';
 
   // ============================================================
   // 1. 存储桥（Store 协议的最小复刻：只碰 prefs 一个逻辑键）
@@ -347,6 +357,25 @@
 
   let synced = [];
 
+  function updateOverview() {
+    if (ovGuardEl) {
+      const lv = getPath(prefs, 'flashGuardLevel') !== undefined ? getPath(prefs, 'flashGuardLevel') : getPath(DEFAULTS, 'flashGuardLevel');
+      ovGuardEl.textContent = lv === 'media' ? '文档黑底 + 媒体遮罩' : (lv === 'document' ? '仅文档黑底' : '已关闭');
+    }
+    if (ovVideoEl) {
+      const autoOn = (getPath(prefs, 'autoDetect') !== undefined ? getPath(prefs, 'autoDetect') : getPath(DEFAULTS, 'autoDetect')) !== false;
+      const syncOn = (getPath(prefs, 'videoSameFrameSync') !== undefined ? getPath(prefs, 'videoSameFrameSync') : getPath(DEFAULTS, 'videoSameFrameSync')) !== false;
+      const pfOn = (getPath(prefs, 'videoPrefetchScan') !== undefined ? getPath(prefs, 'videoPrefetchScan') : getPath(DEFAULTS, 'videoPrefetchScan')) === true;
+      ovVideoEl.textContent = !autoOn ? '手动模式' : (syncOn ? '同帧零延迟' : '常规检测') + (pfOn ? ' + 预检' : '');
+    }
+  }
+
+  function itemMatches(item, q) {
+    if (!q) return true;
+    const hay = [item.key, item.label, item.hint || ''].join(' ').toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
   function buildItem(item) {
     const make = KINDS[item.kind];
     if (!make) {
@@ -360,26 +389,92 @@
     return ctl;
   }
 
-  function build() {
+  function build(forceAll) {
     if (!root) return 0;
     root.textContent = '';
+    if (navEl) navEl.textContent = '';
     synced = [];
     for (const k of Object.keys(rowCtl)) delete rowCtl[k]; // 重建后旧句柄全部作废
-    let count = 0;
+
+    const q = String(searchQuery || '').trim().toLowerCase();
+    const showAll = !!forceAll || viewTier === 'all' || !!q;
+    let totalAll = 0;
+    let shown = 0;
+    const groupNodes = [];
+
     for (const group of SCHEMA) {
-      const card = C.collapsible(group.title, group.items.length + ' 项', false);
-      for (const item of group.items) {
+      totalAll += group.items.length;
+      const items = group.items.filter((it) => {
+        if (!itemMatches(it, q)) return false;
+        if (!showAll && it.tier !== 'basic') return false;
+        return true;
+      });
+      if (!items.length) continue;
+
+      const defaultOpen = !!q || viewTier === 'basic';
+      const card = C.collapsible(group.title, items.length + ' / ' + group.items.length + ' 项', defaultOpen);
+      card.el.id = 'opt-group-' + group.id;
+      for (const item of items) {
         card.add(buildItem(item));
-        count++;
+        shown++;
       }
       synced.push(card);
       root.appendChild(card.el);
+      groupNodes.push({ id: group.id, title: group.title, n: items.length, el: card.el });
     }
-    return count;
+
+    if (navEl && groupNodes.length) {
+      for (const g of groupNodes) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'svi-opt-nav-btn';
+        b.textContent = g.title + ' (' + g.n + ')';
+        b.addEventListener('click', () => {
+          try { g.el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { g.el.scrollIntoView(); }
+        });
+        navEl.appendChild(b);
+      }
+    }
+
+    if (!shown) {
+      const empty = document.createElement('div');
+      empty.className = 'svi-opt-empty';
+      empty.textContent = q ? ('未找到匹配「' + searchQuery.trim() + '」的设置项') : '当前层级无可显示设置项';
+      root.appendChild(empty);
+    }
+
+    if (countEl) {
+      countEl.textContent = (showAll && !q)
+        ? ('全部 ' + totalAll + ' 项')
+        : ('显示 ' + shown + ' / 共 ' + totalAll + ' 项');
+    }
+    updateOverview();
+    if (window.__sviOptions) window.__sviOptions.visibleCount = shown;
+    return shown;
   }
 
   function syncAll() {
     for (const card of synced) card.syncAll();
+    updateOverview();
+  }
+
+  function bindToolbar() {
+    const setTier = (t) => {
+      viewTier = t;
+      if (tierBasicBtn) tierBasicBtn.setAttribute('aria-pressed', t === 'basic' ? 'true' : 'false');
+      if (tierAllBtn) tierAllBtn.setAttribute('aria-pressed', t === 'all' ? 'true' : 'false');
+      build();
+      syncAll();
+    };
+    if (tierBasicBtn) tierBasicBtn.addEventListener('click', () => setTier('basic'));
+    if (tierAllBtn) tierAllBtn.addEventListener('click', () => setTier('all'));
+    if (searchEl) {
+      searchEl.addEventListener('input', () => {
+        searchQuery = searchEl.value || '';
+        build();
+        syncAll();
+      });
+    }
   }
 
   // ============================================================
@@ -399,18 +494,22 @@
       setStatus('扩展存储不可用（本页需以扩展页方式打开）', 'err');
       return;
     }
+    const totalItems = SCHEMA.reduce((acc, g) => acc + g.items.length, 0);
+    bindToolbar();
     const count = build();
     syncAll();
     setStatus(found ? '已就绪' : '已就绪（未读到已存偏好，按默认值显示）', found ? 'ok' : '');
     // 调试 / E2E 句柄（只读 + 立即落盘；不参与页面逻辑）
     window.__sviOptions = {
       schemaGroups: SCHEMA.length,
-      itemCount: count,
+      itemCount: totalItems,
+      visibleCount: count,
       defaultKeys: Object.keys(DEFAULTS).length,
       storageArea: () => (target ? target.name : null),
       prefs: () => prefs,
       saveNow: flush,
       render: build,
+      setTier: (t) => { viewTier = t === 'all' ? 'all' : 'basic'; build(); syncAll(); },
     };
   })();
 })();

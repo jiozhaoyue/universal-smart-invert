@@ -141,7 +141,11 @@ const SVI_DEFAULTS = {
   "regionCorrect": false,
   "regionCalibrate": false,
   "regionCalibrateMinSamples": 5,
-  "regionCalibrateStep": 0.005
+  "regionCalibrateStep": 0.005,
+  "videoSameFrameSync": true,
+  "videoSwitchCooldownMs": 180,
+  "videoSeekMask": true,
+  "videoPrefetchScan": false
 };
 
 const $ = (id) => document.getElementById(id);

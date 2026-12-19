@@ -1043,6 +1043,23 @@ function startServer() {
       return v > 0 ? v : null;
     }, BOOT_TIMEOUT_MS, 'options 页渲染完成');
 
+    // 7-0a. 0.7.0 分级设置验证: 默认打开只展示基础设置 (18 项)，点击「全部（含高级）」后展示全部项
+    const basicInfo = await O.ev(`(() => ({
+      total: window.__sviOptions.itemCount,
+      visible: window.__sviOptions.visibleCount,
+      basicPressed: document.getElementById('tier-basic')?.getAttribute('aria-pressed'),
+      allPressed: document.getElementById('tier-all')?.getAttribute('aria-pressed'),
+    }))()`);
+    assert.strictEqual(basicInfo.basicPressed, 'true', 'options 默认应处于基础设置模式');
+    assert.ok(basicInfo.visible > 0 && basicInfo.visible < basicInfo.total,
+      'options 基础模式展示数应严格小于总项数, 实测 ' + JSON.stringify(basicInfo));
+    await O.ev(`document.getElementById('tier-all').click()`);
+    await waitFor(async () => {
+      const v = await O.ev('window.__sviOptions.visibleCount === window.__sviOptions.itemCount');
+      return v ? true : null;
+    }, BOOT_TIMEOUT_MS, '切换全部模式渲染完所有设置项');
+    console.log('    分级设置: 默认基础 ' + basicInfo.visible + ' 项 → 切换全部 ' + basicInfo.total + ' 项 ✓');
+
     // 7-0. --shots：整页（captureBeyondViewport）—— options 页很长，视口截图会丢掉大半
     await saveShot(O, 'options-full', true);
 
@@ -1350,6 +1367,8 @@ function startServer() {
       try {
         const v = await O.ev(`(() => {
           if (!window.__sviOptions) return null;
+          const allBtn = document.getElementById('tier-all');
+          if (allBtn && allBtn.getAttribute('aria-pressed') !== 'true') allBtn.click();
           const num = document.querySelector('[data-svi-key="maskHoverOpacity"] input[type=number]');
           return num ? num.value : null;
         })()`);
