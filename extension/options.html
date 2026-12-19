@@ -1755,6 +1755,14 @@
       padding: 1px 6px;
     }
     header .spacer { flex: 1; min-width: 12px; }
+    #lang-select {
+      background: var(--svi-bg-deep);
+      color: var(--svi-text-strong);
+      border: var(--svi-border-w) solid var(--svi-border);
+      padding: 3px 8px;
+      font: inherit;
+      font-size: var(--svi-fs-sm);
+    }
     #status { font-size: var(--svi-fs-sm); color: var(--svi-text-dim); }
     #status.ok { color: var(--svi-success-bright); }
     #status.err { color: var(--svi-error-bright); }
@@ -1883,42 +1891,47 @@
 </head>
 <body>
   <header>
-    <h1>智能反色 · 设置</h1>
+    <h1 data-i18n="app.settingsTitle">智能反色 · 设置</h1>
     <span class="ver" id="ver"></span>
     <span class="spacer"></span>
-    <span id="status">读取中…</span>
+    <select id="lang-select" aria-label="Language">
+      <option value="auto" data-i18n="lang.auto">跟随浏览器</option>
+      <option value="zh-CN">简体中文</option>
+      <option value="en">English</option>
+    </select>
+    <span id="status" data-i18n="status.loading">读取中…</span>
   </header>
 
   <div class="svi-opt-shell">
     <div class="svi-opt-overview" aria-label="核心定位与能力概览">
       <div class="svi-opt-stat">
-        <div class="k">定位与共存</div>
-        <div class="v">媒体反色专精 + 抢先兜底</div>
-        <div class="sub">检测到 Dark Reader / Better Darker Docs 等暗色插件时自动让出页级改色；否则保留抢先黑底兜底。</div>
+        <div class="k" data-i18n="overview.role.k">定位与共存</div>
+        <div class="v" data-i18n="overview.role.v">媒体反色专精 + 抢先兜底</div>
+        <div class="sub" data-i18n="overview.role.sub">检测到 Dark Reader / Better Darker Docs 等暗色插件时自动让出页级改色；否则保留抢先黑底兜底。</div>
       </div>
       <div class="svi-opt-stat">
-        <div class="k">防白闪与遮罩</div>
+        <div class="k" data-i18n="overview.guard.k">防白闪与遮罩</div>
         <div class="v" id="ov-guard">—</div>
-        <div class="sub">文档黑底与媒体前景压黑占位同步生效，避免白色占位闪屏；判定落定后同帧切换。</div>
+        <div class="sub" data-i18n="overview.guard.sub">文档黑底与媒体前景压黑占位同步生效，避免白色占位闪屏；判定落定后同帧切换。</div>
       </div>
       <div class="svi-opt-stat">
-        <div class="k">视频防护</div>
+        <div class="k" data-i18n="overview.video.k">视频防护</div>
         <div class="v" id="ov-video">—</div>
-        <div class="sub">WebGL 可读视频同帧零延迟判定；DRM、严格 CORS 与直播流受浏览器限制无法预检未来帧（见 LIMITATIONS.md）。</div>
+        <div class="sub" data-i18n="overview.video.sub">WebGL 可读视频同帧零延迟判定；DRM、严格 CORS 与直播流受浏览器限制无法预检未来帧（见 LIMITATIONS.md）。</div>
       </div>
       <div class="svi-opt-stat">
-        <div class="k">规则机制</div>
-        <div class="v">通用视觉先验优先</div>
-        <div class="sub">不再依赖穷举站点决策树；靠像素/几何/语义先验 + 手动点击学习，内置规则仅保留少量硬例外。</div>
+        <div class="k" data-i18n="overview.rules.k">规则机制</div>
+        <div class="v" data-i18n="overview.rules.v">通用视觉先验优先</div>
+        <div class="sub" data-i18n="overview.rules.sub">不再依赖穷举站点决策树；靠像素/几何/语义先验 + 手动点击学习，内置规则仅保留少量硬例外。</div>
       </div>
     </div>
 
     <div class="svi-opt-toolbar">
       <div class="svi-opt-tiers" role="group" aria-label="设置层级">
-        <button type="button" class="svi-opt-tier-btn" id="tier-basic" aria-pressed="true">基础设置</button>
-        <button type="button" class="svi-opt-tier-btn" id="tier-all" aria-pressed="false">全部（含高级）</button>
+        <button type="button" class="svi-opt-tier-btn" id="tier-basic" aria-pressed="true" data-i18n="tier.basic">基础设置</button>
+        <button type="button" class="svi-opt-tier-btn" id="tier-all" aria-pressed="false" data-i18n="tier.all">全部（含高级）</button>
       </div>
-      <input type="search" class="svi-opt-search" id="opt-search" placeholder="搜索设置项（如：白闪、视频、预检、区域、遮罩、定时）" aria-label="搜索设置项">
+      <input type="search" class="svi-opt-search" id="opt-search" placeholder="搜索设置项（如：白闪、视频、预检、区域、遮罩、定时）" data-i18n-placeholder="search.placeholder" aria-label="搜索设置项">
       <span class="svi-opt-count" id="opt-count">—</span>
     </div>
 
@@ -1934,6 +1947,7 @@
   </div>
 
   <!-- 均为扩展设置页自有脚本（不进 manifest content_scripts；顺序不可调换） -->
+  <script src="i18n.js"></script>
   <script src="settings-schema.js"></script>
   <script src="ui-controls.js"></script>
   <script src="options.js"></script>

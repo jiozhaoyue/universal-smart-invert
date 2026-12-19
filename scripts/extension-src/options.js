@@ -38,6 +38,8 @@
   const navEl = document.getElementById('opt-nav');
   const ovGuardEl = document.getElementById('ov-guard');
   const ovVideoEl = document.getElementById('ov-video');
+  const langSelectEl = document.getElementById('lang-select');
+  const I18N = window.__sviI18n || null;
 
   let viewTier = 'basic'; // basic | all
   let searchQuery = '';
@@ -468,6 +470,17 @@
     };
     if (tierBasicBtn) tierBasicBtn.addEventListener('click', () => setTier('basic'));
     if (tierAllBtn) tierAllBtn.addEventListener('click', () => setTier('all'));
+    if (langSelectEl && I18N) {
+      try {
+        const saved = localStorage.getItem('svi:locale');
+        langSelectEl.value = saved || 'auto';
+      } catch (e) { /* ignore */ }
+      langSelectEl.addEventListener('change', () => {
+        I18N.setLocale(langSelectEl.value);
+        I18N.applyDomI18n(document);
+        updateOverview();
+      });
+    }
     if (searchEl) {
       searchEl.addEventListener('input', () => {
         searchQuery = searchEl.value || '';

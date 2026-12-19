@@ -47,6 +47,7 @@ From **one canonical `src/` tree (25 modular source files + `src/userscript.meta
 4. **Tiered Settings UI (Basic / All + Search)**
    - The extension options page (`options.html`) defaults to **18 Basic settings**, with a one-click toggle to **All (97 settings across 11 groups)**, live search, quick group jump buttons, and an overview status strip.
    - Popup, options page, and in-page panel share one single source of truth for design tokens, `SviControls`, and `svi:prefs` storage.
+   - **i18n (`zh-CN` / `en`)**: True ES Module `src/i18n/` bundled by `esbuild` into `extension/i18n.js`, plus MV3 `_locales/{zh_CN,en}/messages.json` and a live language switcher in `options.html`.
 
 ---
 

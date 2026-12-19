@@ -1,0 +1,10 @@
+{
+  "extName": {
+    "message": "Universal Smart Video & Image Invert",
+    "description": "Extension display name"
+  },
+  "extDescription": {
+    "message": "Media-first smart inversion with proactive flash guard, 3 variants, same-frame sync & tiered UI.",
+    "description": "Extension description"
+  }
+}

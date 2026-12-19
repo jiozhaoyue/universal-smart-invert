@@ -267,6 +267,7 @@ function main() {
   const manifest = {
     manifest_version: 3,
     name: extName,
+    default_locale: 'zh_CN',
     version: version,
     description: clip(meta.description + variantSuffix, MAX_DESCRIPTION),
     icons: {},
@@ -513,6 +514,18 @@ function main() {
   const swFrom = path.join(popupSrcDir, 'sw.js');
   if (!fs.existsSync(swFrom)) fail('sw.js source missing: ' + path.relative(ROOT, swFrom));
   fs.writeFileSync(path.join(OUT_DIR, 'sw.js'), fs.readFileSync(swFrom, 'utf8'), 'utf8');
+
+  // 0.7.2: 拷贝 MV3 官方国际化字典 _locales/{zh_CN,en}/messages.json
+  const localesSrc = path.join(popupSrcDir, '_locales');
+  if (fs.existsSync(localesSrc)) {
+    for (const loc of fs.readdirSync(localesSrc)) {
+      const srcMsg = path.join(localesSrc, loc, 'messages.json');
+      if (!fs.existsSync(srcMsg)) continue;
+      const dstDir = path.join(OUT_DIR, '_locales', loc);
+      fs.mkdirSync(dstDir, { recursive: true });
+      fs.writeFileSync(path.join(dstDir, 'messages.json'), fs.readFileSync(srcMsg, 'utf8'), 'utf8');
+    }
+  }
 
   const schemaOut = 'settings-schema.js';
   const controlsOut = 'ui-controls.js';

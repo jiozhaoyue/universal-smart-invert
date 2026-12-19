@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "name": "全网通用智能视频与图片反色 (Universal Smart Invert)",
+  "default_locale": "zh_CN",
   "version": "0.7.1",
   "description": "全网通用智能视频与图片反色 (0.7.1, AGPL-3.0)。独立媒体反色专精，兼容外部暗色插件，含抢先防白闪、三变体、同帧判定与分级设置。",
   "icons": {

@@ -203,18 +203,18 @@
 <body class="available">
   <header>
     <span class="logo"></span>
-    <h1>智能反色</h1>
+    <h1 data-i18n="app.name">智能反色</h1>
     <span class="variant" id="variant-badge" hidden>—</span>
     <span class="ver" id="ver">—</span>
   </header>
 
   <nav class="tabs" role="tablist">
-    <button class="tab" id="tab-btn-filter" role="tab" data-tab="filter" aria-selected="true">反色</button>
-    <button class="tab" id="tab-btn-sites" role="tab" data-tab="sites" aria-selected="false">本站</button>
-    <button class="tab" id="tab-btn-more" role="tab" data-tab="more" aria-selected="false">更多</button>
+    <button class="tab" id="tab-btn-filter" role="tab" data-tab="filter" aria-selected="true" data-i18n="tab.filter">反色</button>
+    <button class="tab" id="tab-btn-sites" role="tab" data-tab="sites" aria-selected="false" data-i18n="tab.sites">本站</button>
+    <button class="tab" id="tab-btn-more" role="tab" data-tab="more" aria-selected="false" data-i18n="tab.more">更多</button>
   </nav>
 
-  <div id="unavailable">本页不可用（浏览器内部页面，或内容脚本尚未加载）</div>
+  <div id="unavailable" data-i18n="popup.unavailable">本页不可用（浏览器内部页面，或内容脚本尚未加载）</div>
 
   <!-- 页签一：反色（高频项） -->
   <section class="panel" id="panel-filter" data-panel="filter" role="tabpanel">
@@ -274,6 +274,7 @@
     <div class="kv"><span class="k">能力边界</span><span class="v">见仓库 LIMITATIONS.md</span></div>
   </section>
 
+  <script src="i18n.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
