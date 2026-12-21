@@ -1,3 +1,4 @@
+import { tText } from '../i18n/index.js';
   // ==========================================
   // 22. UI 组件库 (R5: 去重全部模态/面板构建; 行返回 {row, sync()}, 区块聚合 syncAll)
   //     XSS 加固: 动态数据一律 textContent/DOM API, 绝不 innerHTML 插值
@@ -25,7 +26,7 @@
       // 面板**没有**给这个总开关建行：它由面板头部的胶囊快捷按钮「图片:开/关」承载（同一处 state 写点）。
       // 这里补上设置项 —— 标签取自 DEFAULT_PREFS 对该字段的注释，没有自造语义。
       { key: "imageInvert", tier: "basic", kind: "toggle", label: "图片反色（总开关）", hint: "全局总开关，本站覆盖（三态）可单独否决它。面板胶囊按钮 / 弹窗勾选走作用域感知写：常规态就是本开关；本站已被覆盖时它们的开合落在站点作用域" },
-      { key: "imagePolicy", tier: "basic", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["balanced", "平衡", "默认。正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"], ["aggressive", "激进", "仅按尺寸判断，最接近早期版本的行为。"]] },
+      { key: "imagePolicy", tier: "basic", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["aggressive", "激进（默认）", "默认。白底封面、缩略图、卡片与正文均按像素自动反色（最接近早期版本）。"], ["balanced", "平衡", "正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"]] },
       { key: "imgGeneralLight", tier: "basic", kind: "toggle", label: "全浅色通用自适应检测", hint: "任何高明度浅底图表均自动识别反色" },
       { key: "maskAware", kind: "toggle", label: "暗色遮罩感知", hint: "祖先有暗色蒙层且合成后已足够暗时不再反色图片，避免破坏原有合成观感；关闭立即回到旧行为并重扫" },
       { key: "imgPresets", tier: "basic", kind: "chipsOf", label: "预设浅色色卡", hint: "点击启用或禁用对应浅色系" },
@@ -384,6 +385,7 @@
 
     // 提示行 (动态文本走 textContent)
     infoLine(text, cls) {
+      text = tText(text);
       const el = this.h('div', { class: cls || 'svi-hint-line' });
       el.textContent = String(text == null ? '' : text);
       return {
@@ -545,8 +547,29 @@
       const svg = this.ICONS ? this.ICONS[name] : null;
       if (!svg) return null;
       const span = this.h('span', { class: cls ? 'svi-icon ' + cls : 'svi-icon', title: title || '' });
-      // innerHTML 只吃**冻结的静态常量**(无插值) —— 有插值的 DOM 构建一律走 DOM API (XSS 纪律)
-      span.innerHTML = svg;
+      // 优先纯 DOM createElementNS 构造 SVG，兼容 YouTube/Google 等 Trusted Types 严格站点
+      try {
+        const NS = 'http://www.w3.org/2000/svg';
+        const svgEl = document.createElementNS(NS, 'svg');
+        const openTag = svg.match(/<svg\s+([^>]*)>/i);
+        if (openTag) {
+          for (const m of openTag[1].matchAll(/([\w:-]+)="([^"]*)"/g)) {
+            svgEl.setAttribute(m[1], m[2]);
+          }
+        }
+        for (const m of svg.matchAll(/<(path|circle|rect|line|polyline|polygon)\s+([^>]*?)\s*\/?>(?:<\/\1>)?/gi)) {
+          const child = document.createElementNS(NS, m[1].toLowerCase());
+          for (const a of m[2].matchAll(/([\w:-]+)="([^"]*)"/g)) {
+            child.setAttribute(a[1], a[2]);
+          }
+          svgEl.appendChild(child);
+        }
+        if (svgEl.childNodes.length) {
+          span.appendChild(svgEl);
+          return span;
+        }
+      } catch (e) { /* fallback */ }
+      try { span.innerHTML = svg; } catch (e) { /* TrustedHTML fallback */ }
       return span;
     },
 
@@ -555,9 +578,10 @@
     //   让调用点自己决定怎么持久化 (面板 = savePrefs + 重扫; 设置页 = 写 prefs)。
     //   控件只负责「把列表画出来 + 把用户的新列表交回去」(与其余行工厂同一种 {row, sync} 契约)。
     colorList(label, hint, getList, onChange, opts) {
+      label = tText(label); hint = tText(hint);
       const o = opts || {};
-      const addLabel = o.addLabel || '添加';
-      const emptyText = o.emptyText || '暂无颜色';
+      const addLabel = tText(o.addLabel || '添加');
+      const emptyText = tText(o.emptyText || '暂无颜色');
       const read = () => {
         const v = getList();
         return Array.isArray(v) ? v.slice() : [];

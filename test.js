@@ -651,7 +651,7 @@ for (const p of requiredRules) {
 }
 for (const p of ['youtube.com', 'douyin.com', 'iqiyi.com', 'youku.com', 'v.qq.com']) {
   const rule = svi.BUILTIN_RULES.find((r) => r.pattern === p);
-  assert.ok(rule && rule.disableVideoAuto === true, p + ' must disable video auto');
+  assert.ok(rule && rule.disableVideoAuto === false, p + ' must allow video auto detect (per-video CORS fallback)');
 }
 const biliRule = svi.BUILTIN_RULES.find((r) => r.pattern === 'bilibili.com');
 assert.ok(biliRule.bgImageSelectors.length >= 2, 'bilibili comment bg-image thumbnail selectors required');
@@ -1276,7 +1276,7 @@ assert.ok(/^[0-9a-f]{8}$/.test(svi.hash32('anything')), 'hash output is 8 hex ch
 // ============================================================
 
 // —— 9a. v3.1 新偏好默认值与规范化 ——
-assert.strictEqual(svi.prefs.imagePolicy, 'balanced', 'imagePolicy defaults to balanced');
+assert.strictEqual(svi.prefs.imagePolicy, 'aggressive', 'imagePolicy defaults to aggressive so white covers/cards auto-invert');
 assert.strictEqual(svi.prefs.hoverRestore, false, 'hoverRestore defaults to false (悬停显示原图默认关闭)');
 assert.strictEqual(svi.prefs.eagerScanBudget, 80, 'eagerScanBudget defaults to 80');
 
@@ -1512,13 +1512,16 @@ const sameParentSibs = (self, n, w, h) => {
   assert.strictEqual(engine.decisionBySrc.get(srcC).verdict, 'skip', 'tiny img skipped');
   assert.strictEqual(engine.decisionBySrc.get(srcC).reason, 'tiny', 'tiny reason recorded');
 
-  // 9d-4. 策略门 (balanced): 同父 ≥4 同尺寸兄弟 → 封面网格跳过
+  // 9d-4. 策略门 (balanced): 同父 ≥4 同尺寸兄弟 → 封面网格跳过; aggressive 默认放行封面进入像素分析
+  const prevPolicy = svi.prefs.imagePolicy;
+  svi.prefs.imagePolicy = 'balanced';
   const srcD = 'https://mail.163.com/static/cover-1.png';
   const imgD = makeImgStub({ src: srcD, w: 100, h: 100 });
   imgD.parentElement = sameParentSibs(imgD, 5, 100, 100);
   await engine.decideImage(imgD, srcD);
   assert.strictEqual(engine.decisionBySrc.get(srcD).verdict, 'skip', 'grid-repeated cover skipped in balanced mode');
   assert.strictEqual(engine.decisionBySrc.get(srcD).reason, 'policy', 'policy reason recorded');
+  svi.prefs.imagePolicy = prevPolicy;
 
   // 9d-5. 手动覆盖最高优先 (覆盖 > 全部门)
   const srcE = 'https://mail.163.com/static/manual.png';
@@ -1555,6 +1558,8 @@ const sameParentSibs = (self, n, w, h) => {
   assert.strictEqual(engine.decisionBySrc.get(srcG).reason, 'analysis-failed', 'failure skip reason recorded');
 
   // 9d-8. 确定性: 同一输入两次管线执行结果一致 (克隆桩, 跨执行同决策)
+  const prevPolicyDet = svi.prefs.imagePolicy;
+  svi.prefs.imagePolicy = 'balanced';
   const runOnce = async () => {
     const srcX = 'https://mail.163.com/static/cover-det.png';
     const el = makeImgStub({ src: srcX, w: 120, h: 90 });
@@ -1565,6 +1570,7 @@ const sameParentSibs = (self, n, w, h) => {
   };
   const run1 = await runOnce();
   const run2 = await runOnce();
+  svi.prefs.imagePolicy = prevPolicyDet;
   assert.strictEqual(run1, run2, 'deterministic: two fresh pipeline runs produce identical results');
 
   console.log('✓ v3.1 unit tests passed: imagePolicy defaults / passesImagePolicy matrix / countGridGroup boundary / decideImage ordering + decide-once + failure budget');

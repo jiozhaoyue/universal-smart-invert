@@ -28,11 +28,11 @@
     "schema.item.imagePolicy.label": "智能图片策略",
     "schema.item.imagePolicy.hint": "手动 Alt+点击 与学习规则始终优先",
     "schema.opt.imagePolicy.balanced": "平衡",
-    "schema.opt.imagePolicy.balanced.desc": "默认。正文与大图反色，封面网格与页面骨架跳过。",
+    "schema.opt.imagePolicy.balanced.desc": "正文与大图反色，封面网格与页面骨架跳过。",
     "schema.opt.imagePolicy.conservative": "保守",
     "schema.opt.imagePolicy.conservative.desc": "仅正文上下文与不小于 200 像素的大图参与。",
-    "schema.opt.imagePolicy.aggressive": "激进",
-    "schema.opt.imagePolicy.aggressive.desc": "仅按尺寸判断，最接近早期版本的行为。",
+    "schema.opt.imagePolicy.aggressive": "激进（默认）",
+    "schema.opt.imagePolicy.aggressive.desc": "默认。白底封面、缩略图、卡片与正文均按像素自动反色（最接近早期版本）。",
     "schema.item.imgGeneralLight.label": "全浅色通用自适应检测",
     "schema.item.imgGeneralLight.hint": "任何高明度浅底图表均自动识别反色",
     "schema.item.maskAware.label": "暗色遮罩感知",
@@ -559,7 +559,15 @@
     "ui.toastStatsCopied": "统计已复制到剪贴板",
     "ui.toastStatsCopyFail": "复制失败, 请使用下载统计",
     "ui.toastStatsDownloaded": "统计文件已开始下载",
-    "ui.toastDownloadFail": "下载失败"
+    "ui.toastDownloadFail": "下载失败",
+    "ui.info.presets": "预设浅色色卡，点击启用或禁用对应浅色系：",
+    "ui.info.fxReplace": "特效以替换图方式呈现：悬停查看原图，Alt+点击临时还原，Alt+Shift+拖拽框选区域。",
+    "ui.info.noImageDecoder": "本浏览环境不支持 ImageDecoder，动图将按静态图判定（取当前显示的那一帧）。",
+    "ui.info.regionIntro": "一张图里既有该反色的浅底、又有不该动的彩色内容时，整图反色两边都错。本区块是「按区域自动判定」的全部开关。",
+    "ui.nav.enterRegionCorrect": "进入区域纠正模式",
+    "ui.nav.enterRegionCorrectHint": "自动挑选当前页最大的一张「已挂上区域层」的图进入纠正",
+    "ui.btn.add": "添加",
+    "ui.empty.noColor": "暂无颜色"
   };
 
   // src/i18n/schema-en.js
@@ -590,11 +598,11 @@
     "schema.item.imagePolicy.label": "Smart Image Policy",
     "schema.item.imagePolicy.hint": "Manual Alt+Click and learned rules always take precedence",
     "schema.opt.imagePolicy.balanced": "Balanced",
-    "schema.opt.imagePolicy.balanced.desc": "Default. Inverts article/large images while skipping cover grids and layout shells.",
+    "schema.opt.imagePolicy.balanced.desc": "Inverts article/large images while skipping cover grids and layout shells.",
     "schema.opt.imagePolicy.conservative": "Conservative",
     "schema.opt.imagePolicy.conservative.desc": "Only article context images >= 200 px are considered.",
-    "schema.opt.imagePolicy.aggressive": "Aggressive",
-    "schema.opt.imagePolicy.aggressive.desc": "Size-based filtering only, closest to early versions.",
+    "schema.opt.imagePolicy.aggressive": "Aggressive (Default)",
+    "schema.opt.imagePolicy.aggressive.desc": "Default. Pixel-analyzes white covers, thumbnails, cards, and article images (closest to early versions).",
     "schema.item.imgGeneralLight.label": "General Light-Background Detection",
     "schema.item.imgGeneralLight.hint": "Automatically detect and invert any high-luminance light-background chart or diagram",
     "schema.item.maskAware.label": "Dark Overlay Awareness",
@@ -1121,7 +1129,15 @@
     "ui.toastStatsCopied": "Statistics copied to clipboard",
     "ui.toastStatsCopyFail": "Copy failed; please download statistics instead",
     "ui.toastStatsDownloaded": "Statistics download started",
-    "ui.toastDownloadFail": "Download failed"
+    "ui.toastDownloadFail": "Download failed",
+    "ui.info.presets": "Preset light swatches — click to enable or disable each light color family:",
+    "ui.info.fxReplace": "Effects render via replacement image: hover to preview original, Alt+Click to temporarily restore, Alt+Shift+Drag to select a region.",
+    "ui.info.noImageDecoder": "ImageDecoder is unavailable in this browser; animated images fall back to single-frame static detection.",
+    "ui.info.regionIntro": "When an image contains both light backgrounds and colorful subjects, whole-image inversion gets one side wrong. Configure per-region auto segmentation here.",
+    "ui.nav.enterRegionCorrect": "Enter Region Correction Mode",
+    "ui.nav.enterRegionCorrectHint": "Automatically selects the largest region-rendered image on this page to correct",
+    "ui.btn.add": "Add",
+    "ui.empty.noColor": "No colors"
   };
 
   // src/i18n/index.js

@@ -236,4 +236,12 @@ export default {
   'ui.toastStatsCopyFail': 'Copy failed; please download statistics instead',
   'ui.toastStatsDownloaded': 'Statistics download started',
   'ui.toastDownloadFail': 'Download failed',
+  'ui.info.presets': 'Preset light swatches — click to enable or disable each light color family:',
+  'ui.info.fxReplace': 'Effects render via replacement image: hover to preview original, Alt+Click to temporarily restore, Alt+Shift+Drag to select a region.',
+  'ui.info.noImageDecoder': 'ImageDecoder is unavailable in this browser; animated images fall back to single-frame static detection.',
+  'ui.info.regionIntro': 'When an image contains both light backgrounds and colorful subjects, whole-image inversion gets one side wrong. Configure per-region auto segmentation here.',
+  'ui.nav.enterRegionCorrect': 'Enter Region Correction Mode',
+  'ui.nav.enterRegionCorrectHint': 'Automatically selects the largest region-rendered image on this page to correct',
+  'ui.btn.add': 'Add',
+  'ui.empty.noColor': 'No colors',
 };

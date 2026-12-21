@@ -49,7 +49,7 @@ import { bootEngines } from './boot.js';
         }
       }
     } catch (e) {
-      console.warn('[SmartInvert] Failed to load prefs:', e);
+      if (!e || e.name !== 'SecurityError') console.warn('[SmartInvert] Failed to load prefs:', e);
       stored = null;
     }
 

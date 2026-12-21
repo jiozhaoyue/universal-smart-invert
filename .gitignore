@@ -66,3 +66,4 @@ dev/fixtures/
 *.pem
 crx-private-key.pem
 *.crx
+dev/media-shots/

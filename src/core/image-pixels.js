@@ -51,9 +51,16 @@ import { StatsManager } from './stats-manager.js';
       }
 
       if (gmXhr) {
+        let reqHeaders;
+        try {
+          if (typeof location !== 'undefined' && location.href && /^https?:/i.test(location.href)) {
+            reqHeaders = { Referer: location.href };
+          }
+        } catch (e) { /* ignore */ }
         gmXhr({
           method: 'GET',
           url: url,
+          headers: reqHeaders,
           responseType: 'blob',
           timeout: 8000,
           onload: (res) => {

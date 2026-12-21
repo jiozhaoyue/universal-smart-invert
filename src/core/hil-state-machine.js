@@ -184,7 +184,7 @@ import { StatsManager } from './stats-manager.js';
       const profile = getSiteProfile();
       if (profile.enabled === false || profile.videoInvert === false) return;
       this.applyTimeline(video, runtime.userRejectedScene);
-      if (!state.autoDetect || profile.disableVideoAuto || (this.detector && this.detector.isCorsRestricted)) return;
+      if (!state.autoDetect || profile.disableVideoAuto || (this.detector && this.detector.isVideoCorsRestricted ? this.detector.isVideoCorsRestricted(video) : (this.detector && this.detector.isCorsRestricted))) return;
       if (!this.detector) return;
       if (this.detector && !this.detector.isCorsRestricted) {
         // 0.7.1: 视频就绪且开启同帧直通时，确保 WebGL 覆盖层持续在线
@@ -218,7 +218,7 @@ import { StatsManager } from './stats-manager.js';
         if (pf) pf.startFor(video);
       } catch (e) { /* ignore */ }
 
-      if (!state.autoDetect || profile.disableVideoAuto || (this.detector && this.detector.isCorsRestricted)) {
+      if (!state.autoDetect || profile.disableVideoAuto || (this.detector && this.detector.isVideoCorsRestricted ? this.detector.isVideoCorsRestricted(video) : (this.detector && this.detector.isCorsRestricted))) {
         this.ui && this.ui.updateStatusBadge();
         return;
       }

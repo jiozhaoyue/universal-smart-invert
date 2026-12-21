@@ -11,14 +11,35 @@ import { getSiteProfile } from './site-rules.js';
       this.canvas.height = 16;
       this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
       this.isCorsRestricted = false;
+      this._corsMap = new WeakMap();
       this.lastDurationMs = 0;
     }
 
+    _videoSrcKey(video) {
+      try { return String(video.currentSrc || video.src || 'stream'); } catch (e) { return 'stream'; }
+    }
+
+    isVideoCorsRestricted(video) {
+      if (!video) return false;
+      try {
+        const blockedSrc = this._corsMap.get(video);
+        return blockedSrc !== undefined && blockedSrc === this._videoSrcKey(video);
+      } catch (e) { return false; }
+    }
+
     detect(video) {
-      if (!video || video.paused || video.ended || video.readyState < 2) {
-        return null;
+      if (!video) return null;
+      const isCanvas = String(video.tagName || '').toLowerCase() === 'canvas';
+      if (isCanvas) {
+        if (!video.width || !video.height) return null;
+      } else {
+        // 允许暂停态已解码首帧 (readyState >= 2) 参与检测，避免暂停白底 PPT/图表时不反色
+        if (video.ended || video.readyState < 2) return null;
+        if (typeof video.videoWidth === 'number' && video.videoWidth === 0) return null;
       }
-      if (this.isCorsRestricted) {
+      const corsBlocked = this.isVideoCorsRestricted(video);
+      this.isCorsRestricted = corsBlocked;
+      if (corsBlocked) {
         return null;
       }
 
@@ -84,6 +105,7 @@ import { getSiteProfile } from './site-rules.js';
         };
       } catch (err) {
         if (err.name === 'SecurityError' || (err.message && err.message.includes('tainted'))) {
+          try { this._corsMap.set(video, this._videoSrcKey(video)); } catch (e2) { /* ignore */ }
           this.isCorsRestricted = true;
           console.info('[SmartInvert] Video is cross-origin restricted. Falling back to manual mode.');
         }

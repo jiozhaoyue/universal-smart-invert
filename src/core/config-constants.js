@@ -139,7 +139,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     storeBackend: 'auto',      // 存储后端: 'auto' | 'local' (自动: chrome.sync → GM → localStorage)
 
     // ===== v3.1 新增偏好 =====
-    imagePolicy: 'balanced',   // 图片反色策略 (R4): 'balanced'(默认) | 'conservative' | 'aggressive'(=v3.0 仅尺寸门)
+    imagePolicy: 'aggressive', // 图片反色策略 (R4): 'aggressive'(默认: 白底封面/卡片/正文全走像素判定) | 'balanced'(跳过封面网格) | 'conservative'
     hoverRestore: false,       // 悬停显示原图 (默认关闭: 悬停保持反色视图)
     eagerScanBudget: 80,       // eager 初始处理预算 (R1): 启动时已加载完成的图片不等待视口交叉, 最多处理 N 张
 

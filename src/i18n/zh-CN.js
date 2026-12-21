@@ -236,4 +236,12 @@ export default {
   'ui.toastStatsCopyFail': '复制失败, 请使用下载统计',
   'ui.toastStatsDownloaded': '统计文件已开始下载',
   'ui.toastDownloadFail': '下载失败',
+  'ui.info.presets': '预设浅色色卡，点击启用或禁用对应浅色系：',
+  'ui.info.fxReplace': '特效以替换图方式呈现：悬停查看原图，Alt+点击临时还原，Alt+Shift+拖拽框选区域。',
+  'ui.info.noImageDecoder': '本浏览环境不支持 ImageDecoder，动图将按静态图判定（取当前显示的那一帧）。',
+  'ui.info.regionIntro': '一张图里既有该反色的浅底、又有不该动的彩色内容时，整图反色两边都错。本区块是「按区域自动判定」的全部开关。',
+  'ui.nav.enterRegionCorrect': '进入区域纠正模式',
+  'ui.nav.enterRegionCorrectHint': '自动挑选当前页最大的一张「已挂上区域层」的图进入纠正',
+  'ui.btn.add': '添加',
+  'ui.empty.noColor': '暂无颜色',
 };

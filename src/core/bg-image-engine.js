@@ -209,7 +209,8 @@ import { StatsManager } from './stats-manager.js';
         const g = buildBgGuardInfo(el, firstAbs);
         // 头像/图标目录特征: 与 <img> 路径的 META_ICON_RE 同义; 正文上下文不套用 (同 classifySmallElement 的例外)
         const metaIconReject = g.metaIcon && !g.contentContext;
-        if (metaIconReject || !passesCoverGuard(g)) {
+        const coverBlocked = state.imagePolicy !== 'aggressive' && !passesCoverGuard(g);
+        if (metaIconReject || coverBlocked) {
           StatsManager.count('bgCoverGuarded');
           // decide-once (与 <img> 路径同语义): 同一元素同一 URL 不再重复体检
           this.elLastUrl.set(el, firstAbs);

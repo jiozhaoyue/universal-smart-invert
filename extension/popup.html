@@ -225,9 +225,9 @@
     </div>
     <div class="row"><label data-i18n="popup.policyLabel">智能图片策略</label>
       <!-- v0.6.15 (D2/D5): 下拉选项集由构建期从 SVI_SETTINGS_SCHEMA 注入，勿在此手写第二份 -->
-      <select id="policy"><option value="balanced" data-i18n="schema.opt.imagePolicy.balanced">平衡</option>
-        <option value="conservative" data-i18n="schema.opt.imagePolicy.conservative">保守</option>
-        <option value="aggressive" data-i18n="schema.opt.imagePolicy.aggressive">激进</option></select>
+      <select id="policy"><option value="aggressive" data-i18n="schema.opt.imagePolicy.aggressive">激进（默认）</option>
+        <option value="balanced" data-i18n="schema.opt.imagePolicy.balanced">平衡</option>
+        <option value="conservative" data-i18n="schema.opt.imagePolicy.conservative">保守</option></select>
     </div>
     <div class="row"><label data-i18n="popup.imgFxLabel">图片特效模式</label>
       <!-- 同上：此前手写第二份选项集漂移成 4/8（选 key/rect 后弹窗静默回显「完整反色」） -->

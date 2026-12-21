@@ -15,7 +15,8 @@
     "test:browser": "node test-browser.js",
     "test:extension": "node test-extension.js",
     "lint": "npx web-ext lint --source-dir=extension",
-    "audit:ui": "node scripts/audit-ui-shots.mjs"
+    "audit:ui": "node scripts/audit-ui-shots.mjs",
+    "test:media": "node scripts/verify-media-sites.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

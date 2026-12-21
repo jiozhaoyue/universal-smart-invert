@@ -1,4 +1,5 @@
 import { runtime } from './config-constants.js';
+import { ShadowDomRegistry } from './shadow-dom.js';
 import { buildVideoTuneFilter, getActiveFilter, state } from './state-prefs.js';
 import { getMediaSrc } from './utils-actions.js';
 import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-region.js';
@@ -25,7 +26,21 @@ import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-regi
     }
 
     findBestVideo() {
-      const allVideos = Array.from(document.querySelectorAll('video'));
+      const seen = new Set();
+      const allVideos = [];
+      const addNode = (el) => {
+        if (el && !seen.has(el)) { seen.add(el); allVideos.push(el); }
+      };
+      try { document.querySelectorAll('video').forEach(addNode); } catch (e) { /* ignore */ }
+      // 覆盖开放 Shadow Root 内的 <video> 与 B 站 WASM HEVC 播放器 (<bwp-video> canvas)
+      try {
+        if (ShadowDomRegistry && ShadowDomRegistry.roots) {
+          for (const root of ShadowDomRegistry.roots) {
+            try { root.querySelectorAll && root.querySelectorAll('video, bwp-video canvas').forEach(addNode); } catch (e) { /* ignore */ }
+          }
+        }
+      } catch (e) { /* ignore */ }
+      try { document.querySelectorAll('bwp-video canvas, .bpx-player-video-wrap canvas').forEach(addNode); } catch (e) { /* ignore */ }
       if (!allVideos.length) return null;
 
       let best = null;
@@ -34,10 +49,16 @@ import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-regi
       for (const v of allVideos) {
         const rect = v.getBoundingClientRect();
         if (rect.width < 220 || rect.height < 140) continue;
+        const isCanvas = String(v.tagName || '').toLowerCase() === 'canvas';
+        if (isCanvas && (!v.width || !v.height)) continue;
 
         let score = rect.width * rect.height;
-        if (!v.paused && !v.ended && v.currentTime > 0) {
+        if (isCanvas) {
+          score += 15000000;
+        } else if (!v.paused && !v.ended && v.currentTime > 0) {
           score += 20000000;
+        } else if (v.readyState >= 2 && v.videoWidth > 0) {
+          score += 5000000;
         }
         if (rect.top >= -50 && rect.bottom <= window.innerHeight + 50) {
           score += 1000000;

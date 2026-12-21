@@ -232,6 +232,7 @@ var SviControls = {
     },
     // 提示行 (动态文本走 textContent)
     infoLine(text, cls) {
+      text = tText(text);
       const el = this.h("div", { class: cls || "svi-hint-line" });
       el.textContent = String(text == null ? "" : text);
       return {
@@ -417,7 +418,32 @@ var SviControls = {
       const svg = this.ICONS ? this.ICONS[name] : null;
       if (!svg) return null;
       const span = this.h("span", { class: cls ? "svi-icon " + cls : "svi-icon", title: title || "" });
-      span.innerHTML = svg;
+      try {
+        const NS = "http://www.w3.org/2000/svg";
+        const svgEl = document.createElementNS(NS, "svg");
+        const openTag = svg.match(/<svg\s+([^>]*)>/i);
+        if (openTag) {
+          for (const m of openTag[1].matchAll(/([\w:-]+)="([^"]*)"/g)) {
+            svgEl.setAttribute(m[1], m[2]);
+          }
+        }
+        for (const m of svg.matchAll(/<(path|circle|rect|line|polyline|polygon)\s+([^>]*?)\s*\/?>(?:<\/\1>)?/gi)) {
+          const child = document.createElementNS(NS, m[1].toLowerCase());
+          for (const a of m[2].matchAll(/([\w:-]+)="([^"]*)"/g)) {
+            child.setAttribute(a[1], a[2]);
+          }
+          svgEl.appendChild(child);
+        }
+        if (svgEl.childNodes.length) {
+          span.appendChild(svgEl);
+          return span;
+        }
+      } catch (e) {
+      }
+      try {
+        span.innerHTML = svg;
+      } catch (e) {
+      }
       return span;
     },
     // 颜色列表 (色卡增删): getList → ['#rrggbb', ...]; onChange(nextArray) 收**整份新列表**。
@@ -425,9 +451,11 @@ var SviControls = {
     //   让调用点自己决定怎么持久化 (面板 = savePrefs + 重扫; 设置页 = 写 prefs)。
     //   控件只负责「把列表画出来 + 把用户的新列表交回去」(与其余行工厂同一种 {row, sync} 契约)。
     colorList(label, hint, getList, onChange, opts) {
+      label = tText(label);
+      hint = tText(hint);
       const o = opts || {};
-      const addLabel = o.addLabel || "添加";
-      const emptyText = o.emptyText || "暂无颜色";
+      const addLabel = tText(o.addLabel || "添加");
+      const emptyText = tText(o.emptyText || "暂无颜色");
       const read = () => {
         const v = getList();
         return Array.isArray(v) ? v.slice() : [];

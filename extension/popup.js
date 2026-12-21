@@ -58,7 +58,7 @@ const SVI_DEFAULTS = {
   "timelineMode": "reference",
   "learnHits": 2,
   "storeBackend": "auto",
-  "imagePolicy": "balanced",
+  "imagePolicy": "aggressive",
   "hoverRestore": false,
   "eagerScanBudget": 80,
   "fontOverride": false,

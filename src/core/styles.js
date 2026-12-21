@@ -1738,13 +1738,15 @@ import { mountStyleNode } from './site-rules.js';
     `;
 
     if (typeof GM_addStyle === 'function') {
-      // GM 分支**保持原样**: 那是宿主 (油猴) 自己的挂载实现, 不由我们改写其语义
-      GM_addStyle(css);
-    } else {
-      const el = document.createElement('style');
-      el.textContent = css;
-      // v6.6: 一律走唯一挂载入口 —— 根尚未创建时排队补挂, 不再静默丢弃整张样式表
-      mountStyleNode(el);
+      try {
+        GM_addStyle(css);
+        return;
+      } catch (e) {
+        // document-start 阶段若宿主 GM_addStyle 因根节点未就绪抛错，平滑降级到排队挂载
+      }
     }
+    const el = document.createElement('style');
+    el.textContent = css;
+    mountStyleNode(el);
   }
 

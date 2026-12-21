@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-22",
+  "note": "Persistent no-login public media website corpus for Universal Smart Invert regression & screenshot verification (videos, covers, thumbnails, diagrams, formulas, comics, feeds).",
+  "sites": [
+    {
+      "id": "youtube-video",
+      "name": "YouTube — White-Background Video & Recommendation Covers",
+      "category": "video-platform",
+      "url": "https://www.youtube.com/watch?v=rStL7niR7gs",
+      "mediaTypes": ["video", "cover-thumbnail"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 1
+    },
+    {
+      "id": "bilibili-video",
+      "name": "Bilibili — BV1DjmKBQEF2 (White Slide Video & Sidebar Covers)",
+      "category": "video-platform",
+      "url": "https://www.bilibili.com/video/BV1DjmKBQEF2/",
+      "mediaTypes": ["video", "cover-thumbnail"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 0,
+      "note": "Media stream/CDN may throttle cloud datacenter IPs; verified directly on residential/VPS IPs."
+    },
+    {
+      "id": "w3schools-html5-video",
+      "name": "W3Schools — HTML5 Video Demo (Embedded Video + Diagrams)",
+      "category": "video-demo",
+      "url": "https://www.w3schools.com/html/html5_video.asp",
+      "mediaTypes": ["video", "img"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 1
+    },
+    {
+      "id": "vimeo-staffpicks",
+      "name": "Vimeo — Staff Picks (Video Card Covers)",
+      "category": "video-platform",
+      "url": "https://vimeo.com/channels/staffpicks",
+      "mediaTypes": ["cover-thumbnail", "video"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 0
+    },
+    {
+      "id": "ted-talks",
+      "name": "TED Talks — Public Talk Video & Thumbnail Grid",
+      "category": "video-platform",
+      "url": "https://www.ted.com/talks",
+      "mediaTypes": ["cover-thumbnail", "video"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 0
+    },
+    {
+      "id": "wikipedia-unix",
+      "name": "Wikipedia — Unix (Diagrams & Family Tree)",
+      "category": "diagram-doc",
+      "url": "https://en.wikipedia.org/wiki/Unix",
+      "mediaTypes": ["img", "svg-diagram"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 2
+    },
+    {
+      "id": "wikipedia-fourier",
+      "name": "Wikipedia — Fourier Transform (Math Formulas & Plots)",
+      "category": "math-science",
+      "url": "https://en.wikipedia.org/wiki/Fourier_transform",
+      "mediaTypes": ["img", "math-formula", "plot"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 3
+    },
+    {
+      "id": "wikipedia-linux",
+      "name": "Wikipedia — Linux (Architecture Diagrams & Logos)",
+      "category": "diagram-doc",
+      "url": "https://en.wikipedia.org/wiki/Linux",
+      "mediaTypes": ["img", "svg-diagram"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 1
+    },
+    {
+      "id": "arxiv-attention",
+      "name": "arXiv HTML — Attention Is All You Need (White Paper Figures)",
+      "category": "academic-paper",
+      "url": "https://arxiv.org/html/1706.03762v7",
+      "mediaTypes": ["img", "figure", "diagram"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 1
+    },
+    {
+      "id": "xkcd-comic",
+      "name": "xkcd #386 (Pure White Webcomic)",
+      "category": "comic",
+      "url": "https://xkcd.com/386/",
+      "mediaTypes": ["img", "comic"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 1
+    },
+    {
+      "id": "mdn-box-model",
+      "name": "MDN — CSS Box Model (White Technical Diagrams)",
+      "category": "tech-doc",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_box_model/Introduction_to_the_CSS_box_model",
+      "mediaTypes": ["img", "diagram"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 1
+    },
+    {
+      "id": "github-mermaid",
+      "name": "GitHub — mermaid-js/mermaid (README Diagrams & Badges)",
+      "category": "code-repo",
+      "url": "https://github.com/mermaid-js/mermaid",
+      "mediaTypes": ["img", "svg"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 5
+    },
+    {
+      "id": "wikimedia-commons",
+      "name": "Wikimedia Commons — Main Page (Thumbnail Gallery & Covers)",
+      "category": "gallery-covers",
+      "url": "https://commons.wikimedia.org/wiki/Main_Page",
+      "mediaTypes": ["img", "cover-thumbnail", "video"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 0
+    },
+    {
+      "id": "openclipart",
+      "name": "OpenClipart — Clipart Card Grid",
+      "category": "gallery-covers",
+      "url": "https://openclipart.org/",
+      "mediaTypes": ["img", "cover-thumbnail", "grid"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 0
+    },
+    {
+      "id": "devto-home",
+      "name": "DEV Community — Article Feed Cover Images",
+      "category": "blog-feed",
+      "url": "https://dev.to/",
+      "mediaTypes": ["img", "cover-thumbnail"],
+      "requiresLogin": false,
+      "expectMinInvertedImages": 0
+    }
+  ]
+}

@@ -76,7 +76,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
       protect: ['.ytp-chrome-bottom', '.ytp-chrome-controls', '.ytp-cued-thumbnail-overlay'],
       forceInvert: [],
       bgImageSelectors: [],
-      disableVideoAuto: true,
+      disableVideoAuto: false,
       bgReplace: false,
     },
     {
@@ -85,7 +85,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
       protect: ['.xg-controls', '.xgplayer'],
       forceInvert: [],
       bgImageSelectors: [],
-      disableVideoAuto: true,
+      disableVideoAuto: false,
       bgReplace: false,
     },
     {
@@ -94,7 +94,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
       protect: ['.iqp-player-interface'],
       forceInvert: [],
       bgImageSelectors: [],
-      disableVideoAuto: true,
+      disableVideoAuto: false,
       bgReplace: false,
     },
     {
@@ -103,7 +103,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
       protect: ['.kui-control-bar'],
       forceInvert: [],
       bgImageSelectors: [],
-      disableVideoAuto: true,
+      disableVideoAuto: false,
       bgReplace: false,
     },
     {
@@ -112,7 +112,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
       protect: ['.txp_player_controls', '.txp-popup'],
       forceInvert: [],
       bgImageSelectors: [],
-      disableVideoAuto: true,
+      disableVideoAuto: false,
       bgReplace: false,
     },
     {

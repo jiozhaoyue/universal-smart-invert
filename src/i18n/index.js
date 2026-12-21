@@ -147,3 +147,27 @@ export function applyDomI18n(root) {
   });
   return count;
 }
+
+let _zhToEnMap = null;
+function getZhToEnMap() {
+  if (_zhToEnMap) return _zhToEnMap;
+  const map = new Map();
+  const zhAll = DICT['zh-CN'] || {};
+  const enAll = DICT.en || {};
+  for (const k of Object.keys(zhAll)) {
+    const zv = zhAll[k];
+    const ev = enAll[k];
+    if (typeof zv === 'string' && typeof ev === 'string' && zv && !map.has(zv)) {
+      map.set(zv, ev);
+    }
+  }
+  _zhToEnMap = map;
+  return map;
+}
+
+export function tText(text) {
+  if (typeof text !== 'string' || !text) return text;
+  if (getLocale() !== 'en') return text;
+  const mapped = getZhToEnMap().get(text);
+  return mapped !== undefined ? mapped : text;
+}

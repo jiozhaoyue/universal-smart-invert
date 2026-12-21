@@ -325,10 +325,14 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       header.className = 'svi-modal-header';
       // v6.4 R2d: 静态骨架里不再有 emoji (骨架仍是常量字符串, 无插值); 图标建好后用 DOM 挂上 ——
       //   图标必须只有一处实现 (SviControls.icon), 不能在模板串里手写 <svg>。
-      header.innerHTML = `
-        <div class="svi-modal-title"><span></span></div>
-        <button class="svi-modal-close" data-svi-close></button>
-      `;
+      const _mt = document.createElement('div');
+      _mt.className = 'svi-modal-title';
+      _mt.appendChild(document.createElement('span'));
+      const _mc = document.createElement('button');
+      _mc.className = 'svi-modal-close';
+      _mc.setAttribute('data-svi-close', '');
+      header.appendChild(_mt);
+      header.appendChild(_mc);
       try {
         const tSpan = header.querySelector('.svi-modal-title span');
         if (tSpan) tSpan.textContent = t('app.name', '智能反色');
