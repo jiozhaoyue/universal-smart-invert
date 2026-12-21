@@ -386,7 +386,7 @@ import { StatsManager } from './stats-manager.js';
     },
 
     maxOverlays() {
-      return Math.max(1, Math.min(50, Math.round(Number(state.regionOverlayMax) || 8)));
+      return Math.max(1, Math.min(80, Math.round(Number(state.regionOverlayMax) || 40)));
     },
 
     // 定位基准: 覆盖层要挂在**最近的 positioned 祖先**里, 并用元素的 offsetLeft/Top 对齐。
@@ -539,16 +539,30 @@ import { StatsManager } from './stats-manager.js';
           if (siblings[si] !== node && siblings[si]._sviTarget === el) siblings[si].remove();
         }
       } catch (e) { /* ignore */ }
+      let leftPx = el.offsetLeft || 0;
+      let topPx = el.offsetTop || 0;
+      try {
+        if (typeof el.getBoundingClientRect === 'function' && typeof anc.getBoundingClientRect === 'function') {
+          const er = el.getBoundingClientRect();
+          const ar = anc.getBoundingClientRect();
+          if (er.width > 0 && er.height > 0 && (ar.width > 0 || ar.height > 0)) {
+            leftPx = Math.round(er.left - ar.left + (anc.scrollLeft || 0));
+            topPx = Math.round(er.top - ar.top + (anc.scrollTop || 0));
+          }
+        }
+      } catch (e) { /* fallback to offsetLeft/Top */ }
       node.style.position = 'absolute';
-      node.style.left = el.offsetLeft + 'px';
-      node.style.top = el.offsetTop + 'px';
+      node.style.left = leftPx + 'px';
+      node.style.top = topPx + 'px';
       node.style.width = elemW + 'px';
       node.style.height = elemH + 'px';
       node.style.pointerEvents = 'none';
-      node.style.zIndex = '1';
+      node.style.zIndex = this.isVideo(el) ? '2' : '1';
       node.style.borderRadius = 'inherit';
       // 滤镜串**只引用变量**, 不写字面量 —— 与整图路径逐字符一致由构造保证 (PRD R1 的 AC)
-      node.style.backdropFilter = 'var(--svi-img-filter, ' + REGION_FILTER_FALLBACK + ')';
+      const bfVal = 'var(--svi-img-filter, ' + REGION_FILTER_FALLBACK + ')';
+      node.style.backdropFilter = bfVal;
+      try { node.style.setProperty('-webkit-backdrop-filter', bfVal); } catch (e) { /* ignore */ }
 
       // —— 掩码表达 (design D2 / 偏离 1: 用同步 data URL, 不用异步 blob) ——
       let maskEl = null;
@@ -724,11 +738,10 @@ import { StatsManager } from './stats-manager.js';
       const prevData = rec.maskData || '';
       const nextData = String(key) + '|' + regionCoverage(mask.data).toFixed(4);
       rec.maskData = nextData;
-      if (prevData === nextData && this.mounts.has(el)) {
-        // 判定没变 → 只更新几何 (尺寸可能变了), 不重挂
+      // 0.7.2-rc.2 已挂载时原地刷新 mask-image 与几何，零拆装零闪烁
+      if (this.mounts.has(el)) {
         return this.mount(el, mask, rec.src);
       }
-      this.unmount(el, 'recalc');
       return this.mount(el, mask, rec.src);
     },
 
@@ -736,7 +749,7 @@ import { StatsManager } from './stats-manager.js';
     //   为什么必须低频: 掩码重算要重新采样一帧 (analyzeSrc), 逐帧做等于把判定拖进热路径。
     //   帧间沿用旧掩码是**安全的** —— backdrop-filter 由合成器逐帧重采样 (探针已验),
     //   所以滞后的只是"哪块该反", 反色本身仍是实时的。
-    isVideo(el) { return !!(el && el.tagName === 'VIDEO'); },
+    isVideo(el) { return !!(el && (el.tagName === 'VIDEO' || (el.tagName === 'CANVAS' && el.closest && el.closest('bwp-video, .bpx-player-video-wrap')))); },
 
     // 动图判定: 优先用 v5-4 已经落库的判定原因 (animated-*), 否则退化为扩展名启发式
     isAnimated(el, src) {
@@ -926,7 +939,13 @@ import { StatsManager } from './stats-manager.js';
   let _vidRegionCtx = null;
   export function regionGridFromVideo(video, n) {
     try {
-      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+      if (!video) return null;
+      const isCanvas = String(video.tagName || '').toLowerCase() === 'canvas';
+      if (isCanvas) {
+        if (!video.width || !video.height) return null;
+      } else {
+        if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+      }
       const N = Math.max(8, Math.min(64, Number(n) || 32));
       if (!_vidRegionCanvas) {
         _vidRegionCanvas = document.createElement('canvas');
@@ -956,13 +975,13 @@ import { StatsManager } from './stats-manager.js';
       if (video && RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'disabled');
       return false;
     }
-    if (typeof whiteRatio === 'number' && (whiteRatio < 0.15 || whiteRatio >= 0.85)) {
+    if (typeof whiteRatio === 'number' && (whiteRatio < 0.08 || whiteRatio >= 0.92)) {
       if (RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'whole-or-dark');
       return false;
     }
     const grid = regionGridFromVideo(video, 32);
     if (!grid) return false;
-    const mask = buildRegionMask(grid, {});
+    const mask = buildRegionMask(grid, { wholeRatioHigh: 0.92, wholeRatioLow: 0.08, minAreaRatio: 0.02 });
     if (!mask || mask.source !== 'region') {
       if (RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'not-region');
       return false;

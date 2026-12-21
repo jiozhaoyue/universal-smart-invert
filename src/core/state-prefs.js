@@ -193,8 +193,25 @@ import { bootEngines } from './boot.js';
     merged.regionKRects = Math.round(clampNumber(merged.regionKRects, 0, 8, 3));
     // v6.2 区域渲染层 (默认全关; 与 DEFAULT_PREFS / 面板默认值三处一致由 test.js 断言把关)
     merged.regionRender = merged.regionRender === true;
-    merged.regionHeartbeatMs = Math.round(clampNumber(merged.regionHeartbeatMs, 200, 5000, 1000));
-    merged.regionOverlayMax = Math.round(clampNumber(merged.regionOverlayMax, 1, 50, 8));
+    merged.regionHeartbeatMs = Math.round(clampNumber(merged.regionHeartbeatMs, 100, 5000, 250));
+    merged.regionOverlayMax = Math.round(clampNumber(merged.regionOverlayMax, 1, 80, 40));
+    // 0.7.2-rc.2 旧版本升级一次性迁移: 老存储中遗留的 balanced / regionRender:false / 250ms 导致升级后封面不反色、无局部遮罩、切换慢
+    const prevSchemaVer = Number(safeStored.prefsSchemaVersion) || 0;
+    if (stored && prevSchemaVer < 722) {
+      if (safeStored.imagePolicy === 'balanced') merged.imagePolicy = 'aggressive';
+      if (safeStored.regionRender === false) merged.regionRender = true;
+      if (Number(safeStored.regionOverlayMax) <= 8) merged.regionOverlayMax = 40;
+      if (Number(safeStored.regionHeartbeatMs) >= 1000) merged.regionHeartbeatMs = 250;
+      if (Number(safeStored.sampleIntervalMs) >= 200) merged.sampleIntervalMs = 80;
+      if (Number(safeStored.whiteThreshold) >= 58) merged.whiteThreshold = 50;
+      if (Number(safeStored.lumThreshold) >= 210) merged.lumThreshold = 200;
+      merged.prefsSchemaVersion = 722;
+      if (Store.get('prefs', null)) {
+        try { const prefsCopy = Object.assign({}, merged); delete prefsCopy.manualOverrides; Store.set('prefs', prefsCopy); } catch (e) { /* ignore */ }
+      }
+    } else {
+      merged.prefsSchemaVersion = Math.max(722, prevSchemaVer);
+    }
     merged.regionStaticOnly = merged.regionStaticOnly === true;
     merged.regionCorrect = merged.regionCorrect === true;
     merged.regionCalibrate = merged.regionCalibrate === true;

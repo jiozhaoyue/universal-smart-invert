@@ -1330,12 +1330,26 @@ import { StatsManager } from './stats-manager.js';
     let nw = 0;
     let nh = 0;
     let stem = '';
+    let srcTag = '';
     try {
       nw = (el && (el.naturalWidth || el.videoWidth || el.width)) || 0;
       nh = (el && (el.naturalHeight || el.videoHeight || el.height)) || 0;
     } catch (e) { /* ignore */ }
     try { stem = selectorStem(el); } catch (e) { stem = ''; }
-    return regionMaskKey(profileKey(), stem, nw, nh);
+    // 0.7.2-rc.2 必须纳入图片/视频真实 src 哈希，防止同尺寸/同类名列表封面 (如 B 站推荐流 336x190 卡片) 共享同一张缓存掩码
+    try {
+      const rawSrc = el && (el.currentSrc || el.src || (typeof el.getAttribute === 'function' && el.getAttribute('src')) || '');
+      if (rawSrc) {
+        let h = 2166136261;
+        const s = String(rawSrc);
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619) >>> 0;
+        }
+        srcTag = '#' + h.toString(36);
+      }
+    } catch (e) { /* ignore */ }
+    return regionMaskKey(profileKey(), stem + srcTag, nw, nh);
   }
 
   // 元素 → 掩码的直接关联。**为什么需要它**: 渲染层要用"这次判定刚算出来的那份掩码",

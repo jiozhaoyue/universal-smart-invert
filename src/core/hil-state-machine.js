@@ -63,9 +63,20 @@ import { StatsManager } from './stats-manager.js';
         } catch (e) { /* ignore */ }
         clearSeek();
       };
+      const onImmediateFrame = () => {
+        try {
+          if (state.autoDetect && this.detector) {
+            const r = this.detector.detect(video);
+            if (r) this.applySceneResult(r, true, true);
+          }
+        } catch (e) { /* ignore */ }
+      };
       try {
         video.addEventListener('seeking', onSeeking);
         video.addEventListener('seeked', onSeeked);
+        video.addEventListener('loadeddata', onImmediateFrame);
+        video.addEventListener('playing', onImmediateFrame);
+        video.addEventListener('canplay', onImmediateFrame);
         video.addEventListener('emptied', clearSeek);
       } catch (e) { /* ignore */ }
     }
@@ -105,10 +116,10 @@ import { StatsManager } from './stats-manager.js';
       if (this.timer) clearTimeout(this.timer);
       const run = () => {
         this.tick();
-        const interval = state.sampleIntervalMs || 250;
+        const interval = state.sampleIntervalMs || 80;
         this.timer = setTimeout(run, interval);
       };
-      this.timer = setTimeout(run, state.sampleIntervalMs || 250);
+      this.timer = setTimeout(run, state.sampleIntervalMs || 80);
     }
 
     // rVFC 逐帧检测循环 (Chromium); 无 rVFC 的浏览器退回 250ms 轮询 (v2.0 语义)
@@ -126,7 +137,7 @@ import { StatsManager } from './stats-manager.js';
         let video = null;
         try { video = this.probe && this.probe.currentVideo; } catch (e) { /* ignore */ }
         if (!video) {
-          this._rvfcTimer = setTimeout(loop, 500);
+          this._rvfcTimer = setTimeout(loop, 120);
           return;
         }
         try {
@@ -266,9 +277,9 @@ import { StatsManager } from './stats-manager.js';
         const vid = this.probe && this.probe.currentVideo;
         if (vid && state.regionRender === true && state.regionStaticOnly !== true && typeof result.whiteRatio === 'number') {
           const wr = result.whiteRatio;
-          if (wr >= 0.15 && wr < 0.85) {
+          if (wr >= 0.08 && wr < 0.92) {
             const now = Date.now();
-            if (immediate || !this._lastVideoRegionAt || (now - this._lastVideoRegionAt >= 400)) {
+            if (immediate || !this._lastVideoRegionAt || (now - this._lastVideoRegionAt >= 100)) {
               this._lastVideoRegionAt = now;
               if (regionRenderSyncVideo(vid, wr)) {
                 if (runtime.invertActive) this.setInvertState(vid, false, 'region-takeover');

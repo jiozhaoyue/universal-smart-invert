@@ -719,9 +719,11 @@ import { StatsManager } from './stats-manager.js';
       //   于是自然落回下面的整图路径 —— 这就是「绝不静默失效」的落地方式。
       if (wantInvert && regionRenderTryMount(el, src)) return;
       if (!wantInvert) {
-        // 0.7.2-rc.1 高对比混合图 (如一半白底图表 + 一半深色图): 整图判不反时仍尝试两层局部反色，仅反白区
+        // 0.7.2-rc.2 高对比混合图 (如一半白底图表 + 一半深色图): 仅当存在大面积真实白块 (coverage >= 0.11) 时挂载局部反色，
+        // 严禁对暗底/红底封面上的小面积白色文字或高光误挂遮罩
         const isManualKeep = (typeof manualStateFor === 'function' && manualStateFor(el) === false);
-        if (!isManualKeep && regionRenderTryMount(el, src)) return;
+        const m = (!isManualKeep && regionByElement && regionByElement.get(el)) || (!isManualKeep && src && regionBySrc && regionBySrc.get(String(src))) || null;
+        if (!isManualKeep && m && m.source === 'region' && m.coverage >= 0.11 && regionRenderTryMount(el, src)) return;
         regionRenderUnmount(el, 'keep');
       }
       applyInvertState(el, wantInvert, 'pixel');
@@ -836,7 +838,8 @@ import { StatsManager } from './stats-manager.js';
         }
         const track = decoder.tracks && decoder.tracks[0];
         const count = (track && track.frameCount) || 0;
-        if (!count) return null;
+        // 0.7.2-rc.2 静态 .webp/.avif 只有 1 帧，严禁走动图分支提前返回，必须落回静态像素+两层局部遮罩管线
+        if (count <= 1) return null;
         const stride = animatedStride(count, cap);
         const canvas = document.createElement('canvas');
         canvas.width = 16;

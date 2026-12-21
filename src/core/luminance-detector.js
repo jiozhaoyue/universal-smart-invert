@@ -70,20 +70,12 @@ import { getSiteProfile } from './site-rules.js';
           const g = data[i + 1];
           const b = data[i + 2];
 
-          // ITU-R BT.601 快速整数定点位运算明度
+          // ITU-R BT.601 快速整数定点位运算明度 (全扫 256 像素 <0.02ms，严禁早退截断下半区 whiteRatio)
           const lum = (r * 77 + g * 150 + b * 29) >> 8;
           if (lum >= lumCutoff) {
             whitePixelCount++;
           } else {
             nonWhiteCount++;
-            if (nonWhiteCount > maxNonWhiteAllowed) {
-              this.lastDurationMs = performance.now() - t0;
-              return {
-                scene: 'normal',
-                whiteRatio: whitePixelCount / totalPixels,
-                durationMs: this.lastDurationMs,
-              };
-            }
           }
 
           const max = Math.max(r, g, b);
@@ -94,7 +86,7 @@ import { getSiteProfile } from './site-rules.js';
         const whiteRatio = whitePixelCount / totalPixels;
         const avgSaturation = totalSaturation / totalPixels;
 
-        const isWhiteSlide = whiteRatio >= thresholdRatio && avgSaturation <= 0.22;
+        const isWhiteSlide = whiteRatio >= thresholdRatio && avgSaturation <= 0.35;
         this.lastDurationMs = performance.now() - t0;
 
         return {

@@ -3,7 +3,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  export const SCRIPT_VERSION = '0.7.2-rc.1';
+  export const SCRIPT_VERSION = '0.7.2-rc.2';
   // 构建变体门: full(合体版) | image(纯图片专精) | video(纯视频专精)。
   // scripts/build-variants.js 在派生构建时替换本常量；主真源始终为 'full'。
   export { SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_ENABLED };
@@ -104,9 +104,9 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     transitionMs: 0,
 
     // 智能检测参数
-    sampleIntervalMs: 250,
-    whiteThreshold: 52,
-    lumThreshold: 210,
+    sampleIntervalMs: 80,
+    whiteThreshold: 50,
+    lumThreshold: 200,
     exitHysteresisMs: 1500,
 
     settingsOpen: false,
@@ -242,8 +242,9 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     regionKRects: 3,             // 矢量快路径的矩形数上限 K (0 ~ 8; 0 = 只保留退化的零矩形表达)
     // v6.2 区域渲染层 (部分反色) —— 默认全关
     regionRender: true,         // 部分反色渲染总开关 (关时零覆盖层/零新增节点)
-    regionHeartbeatMs: 1000,     // 视频/GIF 掩码重算心跳 (200 ~ 5000)
-    regionOverlayMax: 8,         // 全局覆盖层上限 (1 ~ 50)
+    regionHeartbeatMs: 250,      // 视频/GIF 掩码重算心跳 (100 ~ 5000)
+    regionOverlayMax: 40,        // 全局覆盖层上限 (1 ~ 80)
+    prefsSchemaVersion: 722,     // 0.7.2-rc.2 旧偏好自动迁移版本标记
     regionStaticOnly: false,     // 仅静态图 (视频/GIF 不挂覆盖层, 规避场景渐变时的掩码滞后)
     // ===== v6.3 纠正与自校准 —— 默认全关 (不纠正也完全可用) =====
     regionCorrect: false,        // 区域纠正模式 (默认关; 需用户主动进入)
