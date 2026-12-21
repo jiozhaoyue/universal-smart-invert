@@ -75,6 +75,7 @@ async function bundleCoreUserscript(entryFile, variant, target) {
   const res = await esbuild.build({
     entryPoints: [entryFile],
     bundle: true,
+    loader: { '.txt': 'text' },
     format: 'iife',
     target: 'es2020',
     write: false,

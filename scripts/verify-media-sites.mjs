@@ -244,9 +244,10 @@ async function main() {
         }
       };
     });
-    const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const send = (method, params = {}, timeoutMs = 15000) => new Promise((resolve, reject) => {
       const id = ++cid;
-      pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); } }, timeoutMs);
+      pending.set(id, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); } });
       cdp.send(JSON.stringify({ id, method, params }));
     });
 
@@ -296,7 +297,7 @@ async function main() {
             const invertedVideos = videos.filter(v => (getComputedStyle(v).filter || '').includes('invert('));
             const capsule = !!document.querySelector('.svi-capsule-root, #svi-capsule');
             return {
-              title: document.title,
+              title: document.title, contentType: document.contentType || '', docFilter: (getComputedStyle(document.documentElement).filter || 'none'), sviNonWeb: document.documentElement.getAttribute('data-svi-nonweb') || '',
               finalUrl: location.href,
               hasSvi: !!svi,
               version: svi && svi.version,
@@ -340,7 +341,7 @@ async function main() {
       console.log(
         `[verify-media] ${site.id.padEnd(22)} | ${status.padEnd(10)} | ` +
         `imgs=${metrics?.visibleImgs ?? '-'} invImg=${metrics?.invertedImgs ?? '-'} bgInv=${metrics?.bgInverted ?? '-'} ` +
-        `vid=${metrics?.videoCount ?? '-'} invVid=${metrics?.invertedVideos ?? '-'} capsule=${metrics?.capsuleVisible ?? '-'} | ${metrics?.title?.slice(0, 42) || ''}`
+        `vid=${metrics?.videoCount ?? '-'} invVid=${metrics?.invertedVideos ?? '-'} nonweb=${metrics?.sviNonWeb || '-'} docF=${(metrics?.docFilter || 'none').slice(0,18)} | ${metrics?.title?.slice(0, 32) || metrics?.contentType || ''}`
       );
     }
 

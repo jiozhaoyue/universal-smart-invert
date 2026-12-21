@@ -1,0 +1,137 @@
+# ==============================================================================
+# Universal Smart Invert — 2D Site Matrix Rules (allow|block x all|image|video|nonweb)
+# ==============================================================================
+# Format: <action>:<scope> <pattern>
+#   action : allow | block
+#   scope  : all | image | video | nonweb
+#   pattern: hostname suffix (e.g. pornhub.com), MIME type (e.g. image/svg+xml),
+#            or URL glob (e.g. *.svg, file://*)
+#
+# IMPORTANT: Lines starting with '#' are purely human-readable comments.
+# The runtime parser ignores all '#' lines completely; ZERO hardcoded categories
+# exist in code.
+# ==============================================================================
+
+# --- NSFW / Adult Platforms (default block:all so skin tones & videos stay natural) ---
+block:all pornhub.com
+block:all xvideos.com
+block:all xnxx.com
+block:all xhamster.com
+block:all redtube.com
+block:all youporn.com
+block:all spankbang.com
+block:all eporner.com
+block:all tube8.com
+block:all beeg.com
+block:all tnaflix.com
+block:all drtuber.com
+block:all hclips.com
+block:all hqporner.com
+block:all missav.com
+block:all missav.ws
+block:all jable.tv
+block:all hanime1.me
+block:all hanime.tv
+block:all nhentai.net
+block:all e-hentai.org
+block:all exhentai.org
+block:all hitomi.la
+block:all rule34.xxx
+block:all danbooru.donmai.us
+block:all gelbooru.com
+block:all kemono.su
+block:all onlyfans.com
+block:all fansly.com
+block:all chaturbate.com
+block:all stripchat.com
+block:all myfreecams.com
+
+# --- Photography & Art Galleries (block:image so real photos stay untouched) ---
+block:image unsplash.com
+block:image pexels.com
+block:image pixabay.com
+block:image flickr.com
+block:image 500px.com
+block:image instagram.com
+block:image pinterest.com
+block:image artstation.com
+block:image pixiv.net
+block:image deviantart.com
+block:image behance.net
+block:image dribbble.com
+
+# --- Design Tools & Maps (block:all so color accuracy & tiles stay intact) ---
+block:all figma.com
+block:all canva.com
+block:all photopea.com
+block:all excalidraw.com
+block:all miro.com
+block:all maps.google.com
+block:all openstreetmap.org
+block:all amap.com
+block:all map.baidu.com
+
+# --- Live Streaming & Cinema (block:video so dark game/movie streams never flicker) ---
+block:video twitch.tv
+block:video kick.com
+block:video netflix.com
+block:video disneyplus.com
+block:video primevideo.com
+block:video hulu.com
+block:video max.com
+block:video crunchyroll.com
+block:video douyu.com
+block:video huya.com
+
+# --- Non-Web Media Documents (Dark Reader cannot touch these — allow:nonweb) ---
+allow:nonweb image/svg+xml
+allow:nonweb image/*
+allow:nonweb application/pdf
+allow:nonweb text/plain
+allow:nonweb application/xml
+allow:nonweb text/xml
+allow:nonweb *.svg
+allow:nonweb *.pdf
+allow:nonweb file://*
+
+# --- Tech Docs, Papers & Encyclopedias (allow:image for white diagrams/formulas) ---
+allow:image wikipedia.org
+allow:image wikimedia.org
+allow:image arxiv.org
+allow:image developer.mozilla.org
+allow:image github.com
+allow:image raw.githubusercontent.com
+allow:image docs.python.org
+allow:image stackoverflow.com
+allow:image stackexchange.com
+allow:image xkcd.com
+allow:image dev.to
+allow:image medium.com
+allow:image substack.com
+allow:image zhihu.com
+allow:image juejin.cn
+allow:image cnblogs.com
+allow:image csdn.net
+
+# --- Discourse, Reddit & Community Forums (allow:image for inline screenshots/charts) ---
+allow:image meta.discourse.org
+allow:image discuss.python.org
+allow:image community.cloudflare.com
+allow:image linux.do
+allow:image reddit.com
+allow:image old.reddit.com
+allow:image news.ycombinator.com
+allow:image v2ex.com
+allow:image tieba.baidu.com
+allow:image nga.cn
+
+# --- Video & Course Platforms (allow:all for white slides, whiteboards & thumbnails) ---
+allow:all youtube.com
+allow:all youtu.be
+allow:all bilibili.com
+allow:all ted.com
+allow:all vimeo.com
+allow:all coursera.org
+allow:all edx.org
+allow:all khanacademy.org
+allow:all w3schools.com

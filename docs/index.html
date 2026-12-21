@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Universal Smart Invert — 文档站</title>
+  <meta name="color-scheme" content="dark" />
+  <style>
+    :root { --bg:#0b0f17; --card:#121826; --border:#1f2937; --text:#e5e7eb; --muted:#9ca3af; --accent:#38bdf8; --accent2:#818cf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+    .wrap { max-width:980px; margin:0 auto; padding:32px 20px 72px; }
+    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; border-bottom:1px solid var(--border); padding-bottom:20px; margin-bottom:32px; }
+    .brand { font-size:1.35rem; font-weight:700; letter-spacing:-0.02em; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; background:#1e293b; color:var(--accent); margin-left:8px; }
+    .hero { background:linear-gradient(135deg,#111827 0%,#0f172a 100%); border:1px solid var(--border); border-radius:16px; padding:32px; margin-bottom:28px; }
+    .hero h1 { margin:0 0 12px; font-size:2rem; line-height:1.25; }
+    .hero p { margin:0 0 20px; color:var(--muted); max-width:740px; }
+    .cta { display:flex; flex-wrap:wrap; gap:12px; }
+    .btn { display:inline-flex; align-items:center; gap:8px; padding:10px 18px; border-radius:10px; text-decoration:none; font-weight:600; font-size:0.95rem; border:1px solid var(--border); color:var(--text); background:#1f2937; }
+    .btn.primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#030712; border:none; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:16px; margin-bottom:32px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; }
+    .card h3 { margin:0 0 8px; font-size:1.05rem; color:#f9fafb; }
+    .card p { margin:0; color:var(--muted); font-size:0.92rem; }
+    h2 { margin:32px 0 12px; font-size:1.35rem; }
+    pre { background:#060911; border:1px solid var(--border); border-radius:12px; padding:16px; overflow:auto; font-size:0.88rem; color:#cbd5e1; }
+    code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    table { width:100%; border-collapse:collapse; margin-top:12px; background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+    th,td { padding:10px 14px; border-bottom:1px solid var(--border); text-align:left; font-size:0.92rem; }
+    th { background:#0f172a; color:#cbd5e1; }
+    footer { margin-top:48px; padding-top:20px; border-top:1px solid var(--border); color:var(--muted); font-size:0.86rem; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+    a { color:var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">Universal Smart Invert <span class="badge">v0.7.2-rc.1</span></div>
+      <nav style="display:flex;gap:16px;font-size:0.92rem;">
+        <a href="#install">安装</a>
+        <a href="#region">两层局部反色</a>
+        <a href="#matrix">二维规则矩阵</a>
+        <a href="https://github.com/jiozhaoyue/universal-smart-invert">GitHub</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <h1>把 Dark Reader 管不到的白底媒体，全部补齐变暗</h1>
+      <p>专攻白底 PPT 视频、白底封面、白底流程图、论坛贴图，以及浏览器直接打开的独立 SVG / PDF / 本地文件。支持规则与不规则区域的两层叠加局部反色，同时放过真实照片、暗色画面与 NSFW 站点。</p>
+      <div class="cta" id="install">
+        <a class="btn primary" href="https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.user.js">安装油猴脚本（稳定自动更新）</a>
+        <a class="btn" href="https://github.com/jiozhaoyue/universal-smart-invert/releases/latest">下载 MV3 扩展与三变体</a>
+      </div>
+    </section>
+
+    <div class="grid">
+      <div class="card">
+        <h3>两层叠加局部反色</h3>
+        <p>高对比混合画面（一半白底图表 + 一半暗色照片/IDE）保留底层原生媒体不动，仅在顶层叠加单张 <code>backdrop-filter</code> 遮罩层，规则矩形走 <code>clip-path</code>、不规则形状走 <code>mask-image</code>。</p>
+      </div>
+      <div class="card">
+        <h3>动态视频预测零白闪</h3>
+        <p>rVFC 逐帧采样 + 平滑渐白多帧上升预测 + 进入反色零冷却，暗场切白底 PPT 提前切入反色，不闪瞎眼。</p>
+      </div>
+      <div class="card">
+        <h3>非网页媒体全覆盖</h3>
+        <p>独立打开的 <code>image/svg+xml</code>、<code>application/pdf</code>、<code>text/plain</code> 与 <code>file://</code> 文档自动反色，补齐 Dark Reader 盲区。</p>
+      </div>
+    </div>
+
+    <h2 id="region">两层局部反色架构</h2>
+    <table>
+      <thead><tr><th>场景类型</th><th>底层（Layer 1）</th><th>顶层（Layer 2）</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td>纯暗画面 / 照片</td><td>原生媒体</td><td>无</td><td>保持原色，零开销</td></tr>
+        <tr><td>纯白底图 / 纯白 PPT 视频</td><td>原生媒体加 <code>filter</code></td><td>无</td><td>整帧/整图反色</td></tr>
+        <tr><td>规则分屏（半白 + 半暗）</td><td>原生媒体（零滤镜）</td><td>单层 <code>backdrop-filter</code> + <code>clip-path</code></td><td>仅白区变暗，暗区保真</td></tr>
+        <tr><td>不规则白块（圆/星/异形气泡）</td><td>原生媒体（零滤镜）</td><td>单层 <code>backdrop-filter</code> + <code>mask-image</code></td><td>精准贴合白区，暗区保真</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="matrix">二维规则矩阵（rules/site-matrix.txt）</h2>
+    <p>所有站点规则采用 <code>&lt;allow|block&gt;:&lt;all|image|video|nonweb&gt; &lt;pattern&gt;</code>，仅以 <code>#</code> 注释行做人工说明，代码零硬编码分类：</p>
+    <pre><code># NSFW 默认不反色
+block:all pornhub.com
+block:all missav.com
+
+# 摄影图库仅放过图片
+block:image unsplash.com
+
+# 非网页独立文档（Dark Reader 管不到）
+allow:nonweb image/svg+xml
+allow:nonweb application/pdf
+allow:nonweb file://*</code></pre>
+
+    <footer>
+      <span>Universal Smart Invert · AGPL-3.0</span>
+      <span><a href="https://github.com/jiozhaoyue/universal-smart-invert/releases/latest">Releases</a> · <a href="https://github.com/jiozhaoyue/universal-smart-invert/blob/main/rules/site-matrix.txt">rules/site-matrix.txt</a></span>
+    </footer>
+  </div>
+</body>
+</html>

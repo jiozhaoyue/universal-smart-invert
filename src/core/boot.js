@@ -2,7 +2,7 @@ import { DEFAULT_PREFS, LOGIN_SELECTORS, SCRIPT_VERSION, SVI_BUILD_VARIANT, SVI_
 import { Store } from './store.js';
 import { applyVideoTune, buildVideoTuneFilter, evaluateSitePower, flushPrefsNow, loadState, normalizeElementRules, savePrefs, scheduleActiveNow, setState, state, updateFontCss, updateImageFilterCss } from './state-prefs.js';
 import { ACTIONS, ACTION_MANUAL_SCOPE, MASK_PRESETS, REASON_ZH, SOURCES, actionEnabled, addManualOverride, applyDynamicThemeAdjust, applyInvertState, applyPageDim, applyResolvedAction, arbitrate, calibrate, corrections, effectiveSourceIds, enabledActions, firstMatchingElementRule, getMediaSrc, hash32, hideActionToast, hostMatchesPattern, hslToRgb, isAutoReason, isShieldedColor, learnGradingOn, learnedResolve, manualOverrideKey, manualStateFor, mapBorderToDark, mapDarkToLight, mapLightToDark, maskPseudoAvailable, maskShouldArm, maskedDarkContext, maybeAutoCalibrate, mergeRulesInto, parseColorString, pendingMask, processedLog, profileKey, pushUndo, readActionManual, recordProcessed, relLuminance, resolveElementAction, resolveStage, rgbToHsl, setPeekGate, shapePriorResolve, shapeSignature, shapeSizeBucket, shapeStore, showActionToast, siteMediaStore, sourceDistribution, syncMaskVars, undoEntry, undoLast, undoStack, whenBodyReady } from './utils-actions.js';
-import { BUILTIN_RULES, getSiteProfile, mountStyleNode, profileCache, resolveSiteProfile, sviStyleRoot, whenRootReady } from './site-rules.js';
+import { BUILTIN_RULES, SITE_MATRIX_RULES, getSiteProfile, matchMatrixForPage, mountStyleNode, parseMatrixRules, profileCache, resolveSiteProfile, sviStyleRoot, whenRootReady } from './site-rules.js';
 import { injectStyles } from './styles.js';
 import { ShadowDomRegistry, claimOwnership } from './shadow-dom.js';
 import { VideoProbeManager } from './video-probe.js';
@@ -17,7 +17,7 @@ import { ImageFxEngine } from './image-fx-engine.js';
 import { VideoFxEngine, VideoPrefetchScanner } from './video-fx-engine.js';
 import { BgImageEngine } from './bg-image-engine.js';
 import { BackgroundReplaceEngine, applyPageDarkForSite, externalDarkThemeKind } from './bg-replace-engine.js';
-import { MediaCoverageEngine, REGION_RENDER_DEGRADES, RegionCorrection, RegionRenderEngine, regionBoxGrid, regionCalibrateNow, regionCalibrateRollback, regionCalibrationAdvice, regionCalibrationState, regionCellFromPoint, regionContentRect, regionCorrectionPatch, regionCorrectionStore, regionDiffFromFlip, regionDiffStats, regionMutexVerdict, regionRenderExpr, regionRenderOnSceneChange, regionRenderTryMount, regionRenderUnmount, regionRootVerdict } from './media-coverage-region.js';
+import { MediaCoverageEngine, REGION_RENDER_DEGRADES, RegionCorrection, RegionRenderEngine, regionBoxGrid, regionCalibrateNow, regionCalibrateRollback, regionCalibrationAdvice, regionCalibrationState, regionCellFromPoint, regionContentRect, regionCorrectionPatch, regionCorrectionStore, regionDiffFromFlip, regionDiffStats, regionMutexVerdict, regionRenderExpr, regionGridFromVideo, regionRenderOnSceneChange, regionRenderSyncVideo, regionRenderTryMount, regionRenderUnmount, regionRootVerdict } from './media-coverage-region.js';
 import { StatsManager } from './stats-manager.js';
 import { SviControls } from './ui-controls-schema.js';
 import { UIController } from './ui-controller.js';
@@ -99,6 +99,38 @@ import { UIController } from './ui-controller.js';
   }
   // v6.6: 防闪光守卫同样**依赖根节点** (写 documentElement.dataset + 挂一条样式); 无根时原写法静默返回
   whenRootReady(setupFlashGuard);
+
+  // ==========================================
+  // 0.7.2-rc.1 非网页媒体文档自动反色 (独立 SVG / PDF / text / XML / file:// 等 Dark Reader 管不到的页面)
+  // ==========================================
+  function setupNonWebMediaInvert() {
+    try {
+      const de = document.documentElement;
+      if (!de || !state || !state.enabled) return;
+      const ct = String(document.contentType || '').toLowerCase();
+      const href = String((location && location.href) || '');
+      const host = String((location && location.hostname) || '');
+      const mx = matchMatrixForPage(host, href, ct);
+      if (!mx || !mx.isNonWeb || mx.nonweb === 'block') return;
+      const tag = String(de.tagName || '').toLowerCase();
+      if (ct === 'image/svg+xml' || tag === 'svg') {
+        de.style.setProperty('background-color', '#f0f0f0', 'important');
+        de.style.setProperty('filter', 'invert(0.92) hue-rotate(180deg)', 'important');
+        de.setAttribute('data-svi-nonweb', 'svg-inverted');
+      } else if (ct === 'application/pdf') {
+        const embed = document.querySelector('embed[type="application/pdf"]') || de;
+        embed.style.setProperty('filter', 'invert(0.92) hue-rotate(180deg)', 'important');
+        de.setAttribute('data-svi-nonweb', 'pdf-inverted');
+      } else if (ct.startsWith('image/')) {
+        de.setAttribute('data-svi-nonweb', 'image-doc');
+      } else if (ct === 'text/plain' || ct === 'application/xml' || ct === 'text/xml') {
+        de.style.setProperty('background-color', '#f0f0f0', 'important');
+        de.style.setProperty('filter', 'invert(0.92) hue-rotate(180deg)', 'important');
+        de.setAttribute('data-svi-nonweb', 'doc-inverted');
+      }
+    } catch (e) { /* ignore */ }
+  }
+  whenRootReady(setupNonWebMediaInvert);
 
   // ==========================================
   // v5.5 元素级 pending 遮罩 (0.7.0 抢先深色 + 前景压黑真遮罩)
@@ -430,6 +462,11 @@ import { UIController } from './ui-controller.js';
     regionRenderTryMount,
     regionRenderUnmount,
     regionRenderOnSceneChange,
+    regionGridFromVideo,
+    regionRenderSyncVideo,
+    SITE_MATRIX_RULES,
+    parseMatrixRules,
+    matchMatrixForPage,
     regionCacheDelete,
     // v6.3 纠正与自校准 (单测契约; v6-4 的面板数据源)
     RegionCorrection,

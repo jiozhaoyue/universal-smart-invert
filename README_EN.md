@@ -1,89 +1,45 @@
 # Universal Smart Invert
 
-<p align="center">
-  <img src="https://img.shields.io/badge/version-0.7.1-blue.svg?style=flat-square" alt="Version">
-  <img src="https://img.shields.io/badge/license-AGPL--3.0-green.svg?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/Tampermonkey-Supported-orange.svg?style=flat-square" alt="Tampermonkey">
-  <img src="https://img.shields.io/badge/Extension-MV3%20Chrome%20%7C%20Edge%20%7C%20Firefox-teal.svg?style=flat-square" alt="Extension">
-  <img src="https://img.shields.io/badge/PRs-Welcome-brightgreen.svg?style=flat-square" alt="PRs Welcome">
-</p>
+[![CI](https://github.com/jiozhaoyue/universal-smart-invert/actions/workflows/ci.yml/badge.svg)](https://github.com/jiozhaoyue/universal-smart-invert/actions/workflows/ci.yml)
+[![Release](https://github.com/jiozhaoyue/universal-smart-invert/actions/workflows/release.yml/badge.svg)](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest)
+[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0ea5e9)](https://jiozhaoyue.github.io/universal-smart-invert/)
 
-An independent, **media-first smart inversion tool** for HTML5 videos, bright diagrams, SVGs, and background images — available as both a **Userscript** and an **MV3 browser extension (Chrome / Edge / Firefox)**.
-
-- **Relationship with Dark Reader / DocsAfterDark / Better Darker Docs**: Standalone and **not** a required companion plugin. When an external dark-theme extension is detected, Universal Smart Invert yields page-level background replacement automatically and focuses strictly on media. When none is present, it keeps a lightweight proactive flash-guard fallback.
-- **Publicly documented hard limits**: DRM-protected videos, strict CORS videos, and live streams **cannot** be pre-scanned by any compliant browser script or extension. See **[LIMITATIONS.md](LIMITATIONS.md)**.
-
-[中文文档](README.md) · [Browser Limitations (LIMITATIONS.md)](LIMITATIONS.md) · [Publishing Guide](PUBLISHING.md)
+**In plain English**: Dark Reader darkens web pages, but **blinding-white lecture videos, white thumbnails, diagrams, formulas, and standalone SVGs / PDFs / `file://` documents** still flash pure white. Universal Smart Invert fills every single gap Dark Reader can't touch—while leaving real photos, dark scenes, and NSFW sites untouched.
 
 ---
 
-## Isomorphic Architecture & Build Variants (`src/` → `esbuild`)
+## Install (Stable Auto-Update URLs)
 
-From **one canonical `src/` tree (25 modular source files + `src/userscript.meta.txt`)**, **`esbuild`** (`npm run build` / `scripts/build.mjs`) compiles both the **Userscript** and the **MV3 Browser Extension / CRX** across 3 variants:
-
-| Variant | Artifacts | Use Case |
-| :--- | :--- | :--- |
-| **Full (default `full`)** | `universal-smart-invert.user.js` · `extension/` | Video + Image smart inversion + flash-guard fallback |
-| **Image-only (`image`)** | `dist/variants/universal-smart-invert.image.user.js` · `dist/variants/image/` | Diagrams/SVGs/background images with zero video polling/rVFC overhead |
-| **Video-only (`video`)** | `dist/variants/universal-smart-invert.video.user.js` · `dist/variants/video/` | Smart video invert, same-frame sync, cooldown, timeline with zero full-page image scanning |
-
-> Always edit `src/` and run `npm run build` (enforced byte-for-byte by `test.js`). Verify runtime engine isolation with `npm run test:variants`.
+- **Userscript (ScriptCat / Tampermonkey — Recommended)**:
+  - Full (Images + Videos + Non-Web): [**Install / Auto-Update**](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.user.js)
+  - Image-Only Variant: [`universal-smart-invert.image.user.js`](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.image.user.js)
+  - Video-Only Variant: [`universal-smart-invert.video.user.js`](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.video.user.js)
+- **MV3 Browser Extension (Chrome / Edge / Firefox)**: Download from [GitHub Releases](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest).
+- **Docs Site**: [https://jiozhaoyue.github.io/universal-smart-invert/](https://jiozhaoyue.github.io/universal-smart-invert/) ｜ [中文说明](README.md)
 
 ---
 
-## What's New in 0.7.0
+## Key Features
 
-1. **True Zero-White Pending Mask & Hand-off Fix**
-   - Pending media elements now apply both `background: var(--svi-bg)` and `filter: brightness(0)` so already-decoded white images never flash bright before a decision settles.
-   - `BackgroundReplaceEngine.startScan()` checks media dominance before removing `#svi-flashguard`, then executes the first scan chunk + `applyCss()` synchronously in the same task.
-2. **Same-Frame Video Sync, Cooldown, Seek Mask & Experimental Prefetch**
-   - **Same-frame WebGL sync** (on by default): evaluates luminance *before* drawing the WebGL frame so inversion happens on the exact same rendered frame (falls back cleanly for CORS/DRM video).
-   - **Rapid-switch cooldown** (`videoSwitchCooldownMs`, default `180ms`): prevents gray/white strobe during rapid cuts.
-   - **Seek dimming guard** (`videoSeekMask`, default on): dims briefly while seeking and clears immediately after `seeked` + re-evaluation (600ms hard cap).
-   - **Experimental background prefetch** (`videoPrefetchScan`, OFF by default): works only on same-origin/CORS, non-DRM, finite-duration videos; degrades cleanly with recorded reasons otherwise.
-3. **Generic Visual Priors (No Endless Site-Rule Trees)**
-   - Primary decisions rely on pixel luminance/saturation, geometry/aspect ratio, circular avatar shape, and standard HTML semantics (`article`, `main`, `pre`, `figure`, `svg`, `<video>`), plus one-click user learning.
-   - Built-in rules (`rules/svi-rule-library.json`) serve only as a thin exception patch layer (e.g., danmaku overlays, `docs.google.com` editor canvas).
-4. **Tiered Settings UI (Basic / All + Search)**
-   - The extension options page (`options.html`) defaults to **18 Basic settings**, with a one-click toggle to **All (97 settings across 11 groups)**, live search, quick group jump buttons, and an overview status strip.
-   - Popup, options page, and in-page panel share one single source of truth for design tokens, `SviControls`, and `svi:prefs` storage.
-   - **i18n (`zh-CN` / `en`)**: True ES Module `src/i18n/` bundled by `esbuild` into `extension/i18n.js`, plus MV3 `_locales/{zh_CN,en}/messages.json` and a live language switcher in `options.html`.
+1. **Complete Dark Reader Companion**: Covers white videos, thumbnails/covers, CSS background images, Shadow DOM media, Bilibili WASM `<bwp-video>`, plus **non-web documents Dark Reader cannot touch** (`image/svg+xml`, `image/*`, `application/pdf`, `text/plain`, `file://*`).
+2. **2-Layer Regional Partial Inversion (Regular & Irregular Shapes, Images + Live Videos)**: For high-contrast mixed scenes (e.g., half white slide + half dark IDE, or an irregular white diagram on a dark background), Layer 1 keeps the native media untouched while a single Layer 2 `backdrop-filter: invert() hue-rotate(180deg)` overlay masks only the bright region (`clip-path` exact rectangles for regular shapes, `mask-image` alpha PNG for irregular shapes).
+3. **Zero-Flash Predictive Video Inversion**: `requestVideoFrameCallback` frame sampling + rising fade-in prediction + zero entry cooldown eliminates brief white flashes on dark-to-white transitions.
+4. **2D Site Matrix Rules (`rules/site-matrix.txt`)**: `<allow|block>:<all|image|video|nonweb> <pattern>` with `#` comments purely for human readability (zero hardcoded categories in code). Includes NSFW defaults (`block:all`), photography, design/maps, live streams, non-web SVG/PDF, tech docs, Discourse/Reddit forums, and video platforms.
+5. **Pure-Source Isomorphic Repo**: Zero compiled build artifacts in `main`. Every release compiles and publishes all 3 userscripts, all 3 MV3 extension ZIPs, and `SHA256SUMS.txt` automatically via GitHub Actions.
 
 ---
 
-## Hard Browser Limitations
-
-See **[LIMITATIONS.md](LIMITATIONS.md)** for full details and diagnostic commands.
-
-- **Impossible by browser design**: Reading or pre-fetching future frames from **DRM videos (EME: Widevine/FairPlay/PlayReady)**, **strict CORS videos without `crossOrigin`**, and **live streams (`duration === Infinity`)**.
-- **Internal browser pages**: `chrome://`, `edge://`, `about:`, and extension stores block content scripts.
-- **No automatic network telemetry**: All preferences, learned rules, and stats stay local.
-
----
-
-## Installation
-
-- **Userscript**: Install [universal-smart-invert.user.js](universal-smart-invert.user.js) (or a variant under `dist/variants/`) via Tampermonkey, Violentmonkey, or ScriptCat.
-- **Extension (Chrome / Edge / Firefox)**:
-  1. Run `node scripts/build-extension.js` (or `node scripts/build-variants.js`).
-  2. Open `chrome://extensions` (`edge://extensions`), enable Developer Mode.
-  3. Load unpacked from `extension/`.
-
----
-
-## Verification Commands
+## Build & Verify
 
 ```bash
-node --check universal-smart-invert.user.js
-node test.js
-node test-browser.js
-node test-extension.js
-npx web-ext lint --source-dir=extension
-node scripts/build-variants.js && node scripts/pack.js
+npm ci
+npm run build
+npm run test
+npm run test:variants
+node scripts/pack.js
+npm run test:media
 ```
-
----
 
 ## License
 
-Licensed under [AGPL-3.0-or-later](LICENSE).
+[AGPL-3.0](LICENSE)

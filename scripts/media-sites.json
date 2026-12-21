@@ -8,7 +8,10 @@
       "name": "YouTube — White-Background Video & Recommendation Covers",
       "category": "video-platform",
       "url": "https://www.youtube.com/watch?v=rStL7niR7gs",
-      "mediaTypes": ["video", "cover-thumbnail"],
+      "mediaTypes": [
+        "video",
+        "cover-thumbnail"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 1
     },
@@ -17,7 +20,10 @@
       "name": "Bilibili — BV1DjmKBQEF2 (White Slide Video & Sidebar Covers)",
       "category": "video-platform",
       "url": "https://www.bilibili.com/video/BV1DjmKBQEF2/",
-      "mediaTypes": ["video", "cover-thumbnail"],
+      "mediaTypes": [
+        "video",
+        "cover-thumbnail"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 0,
       "note": "Media stream/CDN may throttle cloud datacenter IPs; verified directly on residential/VPS IPs."
@@ -27,7 +33,10 @@
       "name": "W3Schools — HTML5 Video Demo (Embedded Video + Diagrams)",
       "category": "video-demo",
       "url": "https://www.w3schools.com/html/html5_video.asp",
-      "mediaTypes": ["video", "img"],
+      "mediaTypes": [
+        "video",
+        "img"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 1
     },
@@ -36,7 +45,10 @@
       "name": "Vimeo — Staff Picks (Video Card Covers)",
       "category": "video-platform",
       "url": "https://vimeo.com/channels/staffpicks",
-      "mediaTypes": ["cover-thumbnail", "video"],
+      "mediaTypes": [
+        "cover-thumbnail",
+        "video"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 0
     },
@@ -45,7 +57,10 @@
       "name": "TED Talks — Public Talk Video & Thumbnail Grid",
       "category": "video-platform",
       "url": "https://www.ted.com/talks",
-      "mediaTypes": ["cover-thumbnail", "video"],
+      "mediaTypes": [
+        "cover-thumbnail",
+        "video"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 0
     },
@@ -54,7 +69,10 @@
       "name": "Wikipedia — Unix (Diagrams & Family Tree)",
       "category": "diagram-doc",
       "url": "https://en.wikipedia.org/wiki/Unix",
-      "mediaTypes": ["img", "svg-diagram"],
+      "mediaTypes": [
+        "img",
+        "svg-diagram"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 2
     },
@@ -63,7 +81,11 @@
       "name": "Wikipedia — Fourier Transform (Math Formulas & Plots)",
       "category": "math-science",
       "url": "https://en.wikipedia.org/wiki/Fourier_transform",
-      "mediaTypes": ["img", "math-formula", "plot"],
+      "mediaTypes": [
+        "img",
+        "math-formula",
+        "plot"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 3
     },
@@ -72,7 +94,10 @@
       "name": "Wikipedia — Linux (Architecture Diagrams & Logos)",
       "category": "diagram-doc",
       "url": "https://en.wikipedia.org/wiki/Linux",
-      "mediaTypes": ["img", "svg-diagram"],
+      "mediaTypes": [
+        "img",
+        "svg-diagram"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 1
     },
@@ -81,7 +106,11 @@
       "name": "arXiv HTML — Attention Is All You Need (White Paper Figures)",
       "category": "academic-paper",
       "url": "https://arxiv.org/html/1706.03762v7",
-      "mediaTypes": ["img", "figure", "diagram"],
+      "mediaTypes": [
+        "img",
+        "figure",
+        "diagram"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 1
     },
@@ -90,7 +119,10 @@
       "name": "xkcd #386 (Pure White Webcomic)",
       "category": "comic",
       "url": "https://xkcd.com/386/",
-      "mediaTypes": ["img", "comic"],
+      "mediaTypes": [
+        "img",
+        "comic"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 1
     },
@@ -99,7 +131,10 @@
       "name": "MDN — CSS Box Model (White Technical Diagrams)",
       "category": "tech-doc",
       "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_box_model/Introduction_to_the_CSS_box_model",
-      "mediaTypes": ["img", "diagram"],
+      "mediaTypes": [
+        "img",
+        "diagram"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 1
     },
@@ -108,7 +143,10 @@
       "name": "GitHub — mermaid-js/mermaid (README Diagrams & Badges)",
       "category": "code-repo",
       "url": "https://github.com/mermaid-js/mermaid",
-      "mediaTypes": ["img", "svg"],
+      "mediaTypes": [
+        "img",
+        "svg"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 5
     },
@@ -117,7 +155,11 @@
       "name": "Wikimedia Commons — Main Page (Thumbnail Gallery & Covers)",
       "category": "gallery-covers",
       "url": "https://commons.wikimedia.org/wiki/Main_Page",
-      "mediaTypes": ["img", "cover-thumbnail", "video"],
+      "mediaTypes": [
+        "img",
+        "cover-thumbnail",
+        "video"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 0
     },
@@ -126,7 +168,11 @@
       "name": "OpenClipart — Clipart Card Grid",
       "category": "gallery-covers",
       "url": "https://openclipart.org/",
-      "mediaTypes": ["img", "cover-thumbnail", "grid"],
+      "mediaTypes": [
+        "img",
+        "cover-thumbnail",
+        "grid"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 0
     },
@@ -135,9 +181,66 @@
       "name": "DEV Community — Article Feed Cover Images",
       "category": "blog-feed",
       "url": "https://dev.to/",
-      "mediaTypes": ["img", "cover-thumbnail"],
+      "mediaTypes": [
+        "img",
+        "cover-thumbnail"
+      ],
       "requiresLogin": false,
       "expectMinInvertedImages": 0
+    },
+    {
+      "id": "discourse-meta",
+      "name": "Discourse Meta",
+      "category": "forum",
+      "mediaType": "image",
+      "url": "https://meta.discourse.org/",
+      "expectInvert": true,
+      "notes": "Discourse 官方社区"
+    },
+    {
+      "id": "discourse-python",
+      "name": "Python Discourse",
+      "category": "forum",
+      "mediaType": "image",
+      "url": "https://discuss.python.org/",
+      "expectInvert": true,
+      "notes": "Python Discourse 论坛"
+    },
+    {
+      "id": "reddit-dataisbeautiful",
+      "name": "Reddit DataIsBeautiful",
+      "category": "forum",
+      "mediaType": "image",
+      "url": "https://old.reddit.com/r/dataisbeautiful/",
+      "expectInvert": true,
+      "notes": "Reddit 白底图表缩略图"
+    },
+    {
+      "id": "reddit-programmerhumor",
+      "name": "Reddit ProgrammerHumor",
+      "category": "forum",
+      "mediaType": "image",
+      "url": "https://old.reddit.com/r/ProgrammerHumor/",
+      "expectInvert": true,
+      "notes": "Reddit 梗图"
+    },
+    {
+      "id": "stackoverflow-diagram",
+      "name": "Stack Overflow",
+      "category": "forum",
+      "mediaType": "image",
+      "url": "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array",
+      "expectInvert": true,
+      "notes": "Stack Overflow 图表问答"
+    },
+    {
+      "id": "standalone-svg-unix",
+      "name": "Standalone SVG (Unix)",
+      "category": "nonweb",
+      "mediaType": "nonweb",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/7/77/Unix_history-simple.svg",
+      "expectInvert": true,
+      "notes": "独立 SVG 非网页文档（Dark Reader 盲区）"
     }
   ]
 }

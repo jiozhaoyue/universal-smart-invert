@@ -5,7 +5,7 @@ import { getSiteProfile } from './site-rules.js';
 import { timelineLearner } from './timeline-learner.js';
 import { frameSequenceDecision, mediaDominantViewport } from './fx-math.js';
 import { applyPageDarkForSite } from './bg-replace-engine.js';
-import { regionRenderOnSceneChange } from './media-coverage-region.js';
+import { regionRenderOnSceneChange, regionRenderSyncVideo, regionRenderUnmount } from './media-coverage-region.js';
 import { StatsManager } from './stats-manager.js';
 
   // ==========================================
@@ -80,7 +80,8 @@ import { StatsManager } from './stats-manager.js';
         return;
       }
       // 0.7.0 连续快速切换冷却: 仅约束自动检测路径 (手动 / 时间线 / seek 即时切不受阻)
-      if (source === 'auto') {
+      // 0.7.2-rc.1 冷却仅延缓退出反色 (!active)，进入反色 (active=true) 零延迟立即切入
+      if (source === 'auto' && !active) {
         const cooldown = Math.max(0, Math.min(1000, Number(state.videoSwitchCooldownMs) || 0));
         if (cooldown > 0 && this.lastSwitchAt && (Date.now() - this.lastSwitchAt < cooldown)) {
           return;
@@ -260,6 +261,29 @@ import { StatsManager } from './stats-manager.js';
     // 场景判定结果应用; timeBased=true 时使用时间维退出迟滞 (rVFC 高频路径); immediate=true 跳过退出迟滞与冷却 (seeked)
     applySceneResult(result, timeBased, immediate) {
       const newScene = result.scene;
+      // 0.7.2-rc.1 高对比混合帧视频两层局部反色 (如一半白PPT+一半暗IDE): 仅反白区、保留暗区
+      try {
+        const vid = this.probe && this.probe.currentVideo;
+        if (vid && state.regionRender === true && state.regionStaticOnly !== true && typeof result.whiteRatio === 'number') {
+          const wr = result.whiteRatio;
+          if (wr >= 0.15 && wr < 0.85) {
+            const now = Date.now();
+            if (immediate || !this._lastVideoRegionAt || (now - this._lastVideoRegionAt >= 400)) {
+              this._lastVideoRegionAt = now;
+              if (regionRenderSyncVideo(vid, wr)) {
+                if (runtime.invertActive) this.setInvertState(vid, false, 'region-takeover');
+                else this.probe && this.probe.applyFilterToCurrent();
+                this.ui && this.ui.updateStatusBadge();
+                return;
+              }
+            } else if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) {
+              return;
+            }
+          } else if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) {
+            regionRenderUnmount(vid, 'whole-or-dark');
+          }
+        }
+      } catch (e) { /* ignore */ }
 
       if (newScene !== runtime.currentDetectedScene) {
         runtime.currentDetectedScene = newScene;

@@ -448,11 +448,39 @@ const HEADER_VERSION = (fs.readFileSync(path.join(__dirname, 'universal-smart-in
   .match(/@version\s+(\S+)/) || [])[1] || '';
 assert.ok(HEADER_VERSION, 'userscript header must declare @version');
 assert.strictEqual(svi.version, HEADER_VERSION, 'script version must track the @version header');
+// v0.7.2-rc.1: 二维规则矩阵 + 动态渐白预测 + 视频局部反色导出检查
+{
+  const mx = svi.SITE_MATRIX_RULES;
+  assert.ok(mx && mx.block && mx.allow, 'SITE_MATRIX_RULES must be exported');
+  assert.ok(mx.block.all.includes('pornhub.com'), 'NSFW site must default to block:all');
+  assert.ok(mx.block.image.includes('unsplash.com'), 'photography site must default to block:image');
+  assert.ok(mx.block.video.includes('twitch.tv'), 'live stream site must default to block:video');
+  assert.ok(mx.allow.nonweb.includes('image/svg+xml'), 'standalone SVG must be in allow:nonweb');
+
+  const nsfwHit = svi.matchMatrixForPage('www.pornhub.com', 'https://www.pornhub.com/', 'text/html');
+  assert.strictEqual(nsfwHit.image, 'block', 'NSFW blocks image inversion by default');
+  assert.strictEqual(nsfwHit.video, 'block', 'NSFW blocks video inversion by default');
+
+  const svgHit = svi.matchMatrixForPage('upload.wikimedia.org', 'https://upload.wikimedia.org/a.svg', 'image/svg+xml');
+  assert.strictEqual(svgHit.isNonWeb, true, 'standalone SVG detected as nonweb');
+  assert.strictEqual(svgHit.nonweb, 'allow', 'standalone SVG allowed by nonweb matrix');
+
+  const discHit = svi.matchMatrixForPage('meta.discourse.org', 'https://meta.discourse.org/', 'text/html');
+  assert.strictEqual(discHit.image, 'allow', 'Discourse forum allowed for image inversion');
+
+  const fadePred = svi.frameSequenceDecision([0.12, 0.30, 0.46], { threshold: 0.52 });
+  assert.strictEqual(fadePred.earlySwitch, true, 'rising fade-in must trigger earlySwitch before full white');
+  assert.strictEqual(fadePred.whiteFlash, false, 'rising fade-in must not be suppressed as whiteFlash');
+  assert.strictEqual(typeof svi.regionGridFromVideo, 'function', 'regionGridFromVideo exported');
+  assert.strictEqual(typeof svi.regionRenderSyncVideo, 'function', 'regionRenderSyncVideo exported');
+  console.log('✓ 0.7.2-rc.1 单测 passed: 矩阵黑白名单(NSFW/摄影/直播/非网页SVG/Discourse) + 动态渐白预测 + 视频两层局部反色');
+}
+
 // v0.6.15: README FAQ 的「当前 **<版本>**」必须跟 @version 同步 —— 该句此前停在 0.6.9,
 // 靠人肉记忆 bump 实测漂了 6 个批次。README 版本行成为门禁对象, 漂移即响红。
 {
   const readme = fs.readFileSync(path.join(__dirname, 'README.md'), 'utf8');
-  const readmeVer = (readme.match(/`@version` 一致（当前 \*\*([0-9.]+)\*\*）/) || [])[1];
+  const readmeVer = (readme.match(/`@version` 一致（当前 \*\*([0-9A-Za-z.-]+)\*\*）/) || [])[1];
   assert.ok(readmeVer, 'README FAQ 必须保留「`@version` 一致（当前 **<版本>**）」版本行');
   assert.strictEqual(readmeVer, HEADER_VERSION,
     'README FAQ 的当前版本 ' + readmeVer + ' 必须与 @version ' + HEADER_VERSION + ' 同步 —— bump 版本时请一并更新');

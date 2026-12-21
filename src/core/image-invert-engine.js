@@ -3,7 +3,7 @@ import { savePrefs, state, updateImageFilterCss } from './state-prefs.js';
 import { ACTIONS, actionEnabled, addManualOverride, applyInvertState, applyResolvedAction, corrections, getMediaSrc, manualOverrideKey, maskPseudoAvailable, maskedDarkContext, maybeAutoCalibrate, pendingMask, processedLog, profileKey, pushUndo, recordProcessed, requestIdle, resolveStage, shapeSignature, shapeStore, showToast, siteMediaStore } from './utils-actions.js';
 import { getSiteProfile } from './site-rules.js';
 import { ShadowDomRegistry } from './shadow-dom.js';
-import { analyzeSrc, buildClassifyInfo, classifySmallElement, evaluateImagePixelStats, genericMediaPrior, getEvalPrefs, gmFetchBlob, passesImagePolicy, regionCacheClear, regionMaskKeyFor, regionMaskTake, regionReasonFor } from './image-pixels.js';
+import { analyzeSrc, buildClassifyInfo, classifySmallElement, evaluateImagePixelStats, genericMediaPrior, getEvalPrefs, gmFetchBlob, passesImagePolicy, regionByElement, regionBySrc, regionCacheClear, regionMaskKeyFor, regionMaskTake, regionReasonFor } from './image-pixels.js';
 import { animatedProbe, animatedSpectrum, animatedStride, selectorStem } from './fx-math.js';
 import { isProvisionalDecision, localEvidence, ruleLearner } from './rule-learner.js';
 import { RegionRenderEngine, regionRenderTryMount, regionRenderUnmount } from './media-coverage-region.js';
@@ -718,7 +718,12 @@ import { StatsManager } from './stats-manager.js';
       //   任何失败 (无掩码 / 祖先截断 / 与滤镜互斥 / 无定位祖先 / 预算超限) 都**返回 false**,
       //   于是自然落回下面的整图路径 —— 这就是「绝不静默失效」的落地方式。
       if (wantInvert && regionRenderTryMount(el, src)) return;
-      if (!wantInvert) regionRenderUnmount(el, 'keep');
+      if (!wantInvert) {
+        // 0.7.2-rc.1 高对比混合图 (如一半白底图表 + 一半深色图): 整图判不反时仍尝试两层局部反色，仅反白区
+        const isManualKeep = (typeof manualStateFor === 'function' && manualStateFor(el) === false);
+        if (!isManualKeep && regionRenderTryMount(el, src)) return;
+        regionRenderUnmount(el, 'keep');
+      }
       applyInvertState(el, wantInvert, 'pixel');
     }
 
@@ -1021,7 +1026,7 @@ import { StatsManager } from './stats-manager.js';
         r = await inflightJob;
       } else {
         // v6.0: 区域模式开启时才多要一份逐格网格 (wantGrid) —— 关闭时采样尺寸与返回形状不变
-        const job = analyzeSrc(src, img, getEvalPrefs(), state.regionSegment === true);
+        const job = analyzeSrc(src, img, getEvalPrefs(), state.regionSegment === true || state.regionRender === true);
         this.inflightSrcs.set(src, job);
         try {
           r = await job;
@@ -1046,6 +1051,15 @@ import { StatsManager } from './stats-manager.js';
 
       // v4.6 竞态复核: await 期间落盘的更高优先级决策 (手动覆盖等) 不可被像素结论覆盖;
       // 档 B 临时结论 (provisional) 让位于像素权威结论 —— 档位升级的最终落点 (C4)
+      if (state.regionRender === true && r.grid) {
+        try {
+          const rMask = regionMaskTake(r.grid, { key: regionMaskKeyFor(img) });
+          if (rMask) {
+            if (regionByElement) regionByElement.set(img, rMask);
+            if (regionBySrc && src) regionBySrc.set(src, rMask);
+          }
+        } catch (e) { /* ignore */ }
+      }
       const raced = this.decisionBySrc.get(src);
       if (raced) {
         if (!isProvisionalDecision(raced)) {

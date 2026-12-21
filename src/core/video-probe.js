@@ -90,6 +90,11 @@ import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-regi
 
     applyFilterToCurrent() {
       if (!this.currentVideo) return;
+      // 0.7.2-rc.1 两层局部反色接管时，底层 <video> 严禁再挂整帧 filter，避免双重反色
+      if (this.currentVideo.hasAttribute && this.currentVideo.hasAttribute('data-svi-region')) {
+        this.currentVideo.style.removeProperty('filter');
+        return;
+      }
       // v3.0: GPU 覆盖层接管时抑制 CSS 滤镜 (由 VideoFxEngine 渲染, 防止双重处理)
       // 0.7.1 真·同帧零延迟直通: 开启 videoSameFrameSync 且处于自动模式时，即使 invertActive=false
       //       也保持 WebGL Canvas 持续接管并由 renderFrame 当帧直通原色 (u_mode=-1)，消除切换首帧延迟

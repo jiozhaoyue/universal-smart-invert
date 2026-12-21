@@ -183,6 +183,18 @@ import { getMediaSrc, relLuminance } from './utils-actions.js';
     //   (两者在只看到当前帧时无法区分, 但跃变幅度可以区分)。
     if (prev < threshold && last >= threshold * (1 - earlyTolerance) && (last - prev) >= sceneDelta) {
       out.earlySwitch = true;
+    } else if (w.length >= 3) {
+      const prev2 = w[w.length - 3];
+      const rising3 = prev2 < prev && prev < last;
+      const rising4 = w.length >= 4 && w[w.length - 4] < prev2 && rising3 && (last - w[w.length - 4]) >= 0.35;
+      // 预测平滑渐白转场（4帧持续上升，或3帧快速爬升逼近阈值但未落入弱白闪容忍带，或跨过白闪带）：提前切反色
+      if (last >= threshold * 0.85 && (
+        rising4
+        || (rising3 && (last - prev2) >= 0.25 && last < threshold)
+        || (rising3 && (last - prev2) >= 0.40 && last >= threshold + earlyTolerance)
+      )) {
+        out.earlySwitch = true;
+      }
     }
     // 门 1 (转场白闪): 只压**证据薄弱**的白帧 —— 当前帧刚过阈值(落在容忍带内)、窗口内只有它是白的,
     //   且没发生明确跃变。大跃变的白帧交给门 2 (那是真的场景切换)。

@@ -67,3 +67,6 @@ dev/fixtures/
 crx-private-key.pem
 *.crx
 dev/media-shots/
+# Pure-source isomorphic build outputs (compiled on demand & published via Releases)
+universal-smart-invert.user.js
+extension/

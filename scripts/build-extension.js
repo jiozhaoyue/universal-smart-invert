@@ -79,7 +79,7 @@ function parseMetadata(source) {
 
 // MV3 version must be dot-separated integers; strip any suffix like "-beta".
 function sanitizeVersion(v) {
-  const cleaned = String(v || '').replace(/[^0-9.]/g, '').replace(/^\.+|\.+$/g, '');
+  const cleaned = String(v || '').replace(/-(?:alpha|beta|rc|pre)\.?(\d+)/i, '.$1').replace(/[^0-9.]/g, '').replace(/^\.+|\.+$/g, '');
   if (!cleaned || !/^\d+(\.\d+)*$/.test(cleaned)) fail('cannot derive an MV3 version from @version "' + v + '"');
   return cleaned;
 }
@@ -236,7 +236,7 @@ function main() {
   //   带着旧版本号 —— 把这条约定变成构建期断言, 漂移即响红。
   for (const [k, v] of Object.entries(meta)) {
     if (k === 'description' || k.indexOf('description:') === 0) {
-      if (v.indexOf('(' + version + ',') === -1) {
+      if (v.indexOf('(' + version + ',') === -1 && v.indexOf('(' + meta.version + ',') === -1) {
         fail('header ' + k + ' 的内嵌版本号与 @version ' + version + ' 不同步（约定格式 "(<版本>, "）: '
           + v.slice(0, 60) + '… —— bump 版本时请同步改三条 @description');
       }

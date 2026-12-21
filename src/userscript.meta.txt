@@ -4,17 +4,17 @@
 // @name:en      Universal Smart Video & Image Invert
 // @name:ext     全网通用智能视频与图片反色 (Universal Smart Invert)
 // @namespace    https://github.com/jiozhaoyue/universal-smart-invert
-// @version      0.7.1
-// @description  全网通用智能视频与图片反色 (0.7.1, AGPL-3.0)。独立媒体反色专精，兼容外部暗色插件，含抢先防白闪、三变体、同帧判定与分级设置。
-// @description:zh-CN 全网通用智能视频与图片反色 (0.7.1, AGPL-3.0)。独立媒体反色专精，兼容外部暗色插件，含抢先防白闪、三变体、同帧判定与分级设置。
-// @description:en Universal smart video & image invert (0.7.1, AGPL-3.0). Media-first inversion with flash guard, 3 variants, same-frame sync & tiered UI.
+// @version      0.7.2-rc.1
+// @description  全网通用智能视频与图片反色 (0.7.2-rc.1, AGPL-3.0)。独立媒体反色专精，兼容外部暗色插件，含抢先防白闪、三变体、同帧判定与分级设置。
+// @description:zh-CN 全网通用智能视频与图片反色 (0.7.2-rc.1, AGPL-3.0)。独立媒体反色专精，兼容外部暗色插件，含抢先防白闪、三变体、同帧判定与分级设置。
+// @description:en Universal smart video & image invert (0.7.2-rc.1, AGPL-3.0). Media-first inversion with flash guard, 3 variants, same-frame sync & tiered UI.
 // @author       jiozhaoyue
 // @license      AGPL-3.0-or-later
 // @icon         data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2246%22 fill=%22%23141e24%22 stroke=%22%2353a1b3%22 stroke-width=%228%22/><path d=%22M50 4 A46 46 0 0 1 50 96 Z%22 fill=%22%2353a1b3%22/></svg>
 // @homepageURL  https://github.com/jiozhaoyue/universal-smart-invert
 // @supportURL   https://github.com/jiozhaoyue/universal-smart-invert/issues
-// @updateURL    https://raw.githubusercontent.com/jiozhaoyue/universal-smart-invert/main/universal-smart-invert.user.js
-// @downloadURL  https://raw.githubusercontent.com/jiozhaoyue/universal-smart-invert/main/universal-smart-invert.user.js
+// @updateURL    https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.user.js
+// @downloadURL  https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.user.js
 // @match        *://*/*
 // @match        file:///*
 // @grant        GM_xmlhttpRequest

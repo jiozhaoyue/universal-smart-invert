@@ -1,3 +1,4 @@
+import SITE_MATRIX_RAW from '../../rules/site-matrix.txt';
 import { prefsRevision, state } from './state-prefs.js';
 import { hostMatchesPattern, profileKey } from './utils-actions.js';
 
@@ -5,6 +6,88 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
   // 5. 内置站点规则库与站点档案解析 (BUILTIN_RULES & SiteProfile)
   //    v3.0: 内置规则降级为"种子/兜底"层 —— 学习规则 (RuleLearner) 优先于它
   // ==========================================
+  
+  // ==========================================
+  // 0.7.2-rc.1 二维站点规则矩阵 (allow|block × all|image|video|nonweb)
+  //   纯注释分组：parser 忽略所有 # 注释行，代码中零硬编码分类。
+  // ==========================================
+  export function parseMatrixRules(text) {
+    const out = {
+      allow: { all: [], image: [], video: [], nonweb: [] },
+      block: { all: [], image: [], video: [], nonweb: [] },
+    };
+    const lines = String(text || '').split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i].trim();
+      if (!raw || raw.startsWith('#')) continue;
+      const parts = raw.split(/\s+/);
+      if (parts.length < 2) continue;
+      const spec = parts[0].toLowerCase().split(':');
+      if (spec.length !== 2) continue;
+      const action = spec[0];
+      const scope = spec[1];
+      const pattern = parts[1].toLowerCase();
+      if ((action === 'allow' || action === 'block') && out[action][scope]) {
+        out[action][scope].push(pattern);
+      }
+    }
+    return out;
+  }
+
+  export const SITE_MATRIX_RULES = parseMatrixRules(SITE_MATRIX_RAW);
+
+  function _matchMatrixPattern(pat, host, href, ct) {
+    if (!pat) return false;
+    if (pat.indexOf('/') !== -1 && pat.indexOf('://') === -1) {
+      // MIME type pattern (e.g. image/svg+xml, image/*, application/pdf)
+      if (!ct) return false;
+      if (pat.endsWith('/*')) return ct.startsWith(pat.slice(0, -1));
+      return ct === pat;
+    }
+    if (pat.indexOf('*') !== -1) {
+      // Simple glob on href (e.g. *.svg, file://*)
+      const esc = pat.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+      try { return new RegExp('^' + esc + '$', 'i').test(href) || new RegExp(esc + '$', 'i').test(href.split('?')[0]); } catch (e) { return false; }
+    }
+    // Hostname suffix match
+    if (!host) return false;
+    return host === pat || host.endsWith('.' + pat);
+  }
+
+  export function matchMatrixForPage(hostname, href, contentType) {
+    const host = String(hostname || '').toLowerCase();
+    const url = String(href || '').toLowerCase();
+    const ct = String(contentType || '').toLowerCase().split(';')[0].trim();
+    const isNonWeb = !!(
+      (ct && ct !== 'text/html' && ct !== 'application/xhtml+xml')
+      || url.startsWith('file://')
+      || /\.(svg|pdf)(\?|#|$)/i.test(url)
+    );
+    const res = { isNonWeb, image: null, video: null, nonweb: null };
+    const scopes = ['all', 'image', 'video', 'nonweb'];
+    const applyAction = (action) => {
+      for (let si = 0; si < scopes.length; si++) {
+        const sc = scopes[si];
+        const list = SITE_MATRIX_RULES[action][sc] || [];
+        for (let i = 0; i < list.length; i++) {
+          if (_matchMatrixPattern(list[i], host, url, ct)) {
+            if (sc === 'all') {
+              res.image = action;
+              res.video = action;
+              res.nonweb = action;
+            } else {
+              res[sc] = action;
+            }
+          }
+        }
+      }
+    };
+    // allow first, then block wins on conflict for safety (e.g. NSFW / photography / maps)
+    applyAction('allow');
+    applyAction('block');
+    return res;
+  }
+
   export const BUILTIN_RULES = [
     {
       pattern: 'bilibili.com',

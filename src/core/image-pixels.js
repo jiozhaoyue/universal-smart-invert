@@ -1049,6 +1049,7 @@ import { StatsManager } from './stats-manager.js';
       polarity: o.polarity === 'carve-light' ? 'carve-light' : 'carve-color',
       source: source,
       degrade: degrade,
+      rawLight: o.rawLight || null,
       expr: o.expr || deriveRegionExpr(data, gw, gh, o.exprOpts),
     };
   }
@@ -1179,6 +1180,7 @@ import { StatsManager } from './stats-manager.js';
       polarity: carved.polarity, data: carved.data,
       // 表达选择的参数 (K 值等) 走**同一份合并后的 opts** —— 这样 state.regionKRects 才能真正生效
       exprOpts: o,
+      rawLight: grid.cellLight,
     });
   }
 

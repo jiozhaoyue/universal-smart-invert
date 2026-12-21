@@ -2,7 +2,7 @@ import { Store } from './store.js';
 import { savePrefs, state } from './state-prefs.js';
 import { applyInvertState, profileKey, requestIdle, showToast } from './utils-actions.js';
 import { ShadowDomRegistry } from './shadow-dom.js';
-import { REGION_DEFAULTS, analyzeSrc, buildBgGuardInfo, deriveRegionExpr, evaluateImagePixels, getEvalPrefs, passesCoverGuard, regionByElement, regionBySrc, regionCache, regionCacheDelete, regionComponents, regionCoverage, regionMaskKeyFor, regionMaskTake, validateRegionMask } from './image-pixels.js';
+import { REGION_DEFAULTS, analyzeSrc, buildRegionMask, regionCellGrid, buildBgGuardInfo, deriveRegionExpr, evaluateImagePixels, getEvalPrefs, passesCoverGuard, regionByElement, regionBySrc, regionCache, regionCacheDelete, regionComponents, regionCoverage, regionMaskKeyFor, regionMaskTake, validateRegionMask } from './image-pixels.js';
 import { selectorStem } from './fx-math.js';
 import { mediaDominanceActive } from './video-fx-engine.js';
 import { StatsManager } from './stats-manager.js';
@@ -521,12 +521,24 @@ import { StatsManager } from './stats-manager.js';
       let rec = this.mounts.get(el);
       const doc = (typeof document !== 'undefined') ? document : null;
       if (!doc || typeof doc.createElement !== 'function') return this.degrade(el, 'not-ready');
-      let node = rec && rec.node;
+      // 0.7.2-rc.1 严格保证单元素最多 1 张覆盖层（底层媒体 + 顶层单遮罩 = 严格两层）
+      let node = (rec && rec.node) || (el.__sviRegionOverlay && el.__sviRegionOverlay.isConnected ? el.__sviRegionOverlay : null);
       if (!node || !node.isConnected) {
         node = doc.createElement('div');
         node.className = 'svi-region-overlay';
         node.setAttribute('aria-hidden', 'true');
       }
+      if (rec && rec.clip && rec.clip.svg && rec.clip.svg.parentNode) {
+        try { rec.clip.svg.parentNode.removeChild(rec.clip.svg); } catch (e) { /* ignore */ }
+      }
+      el.__sviRegionOverlay = node;
+      node._sviTarget = el;
+      try {
+        const siblings = anc.querySelectorAll('.svi-region-overlay');
+        for (let si = 0; si < siblings.length; si++) {
+          if (siblings[si] !== node && siblings[si]._sviTarget === el) siblings[si].remove();
+        }
+      } catch (e) { /* ignore */ }
       node.style.position = 'absolute';
       node.style.left = el.offsetLeft + 'px';
       node.style.top = el.offsetTop + 'px';
@@ -542,9 +554,13 @@ import { StatsManager } from './stats-manager.js';
       let maskEl = null;
       // 复用节点时先清空子节点: 里面只放 clipPath 容器, 不清会一次挂载叠一份定义
       try { while (node.firstChild) node.removeChild(node.firstChild); } catch (e) { /* ignore */ }
-      if (built.expr.kind === 'bitmap') {
-        const url = this.encodeBitmap(built.cells, built.n, doc);
-        if (!url) return this.degrade(el, 'not-ready');
+      // 0.7.2-rc.1 统一走 mask-image Alpha 位图遮罩（规避 Chromium backdrop-filter + SVG clip-path evenodd 贴边失效缺陷，
+      // 且规则矩形与不规则异形共用同一套两层合成路径；carve-light 且无手工纠正时保留 rawLight 细尖端）
+      const maskCells = (mask.polarity === 'carve-light' && mask.rawLight && mask.rawLight.length === built.cells.length && !built.corrected)
+        ? mask.rawLight
+        : built.cells;
+      const url = this.encodeBitmap(maskCells, built.n, doc);
+      if (url) {
         node.style.setProperty('-webkit-mask-image', 'url("' + url + '")');
         node.style.setProperty('mask-image', 'url("' + url + '")');
         node.style.setProperty('-webkit-mask-size', '100% 100%');
@@ -558,10 +574,6 @@ import { StatsManager } from './stats-manager.js';
         node.style.setProperty('-webkit-mask-image', 'none');
         node.style.clipPath = 'url(#' + maskEl.id + ')';
         node.maskUrl = '';
-        // **clipPath 必须挂在被裁剪元素之外** (放成同级兄弟, 而不是塞进覆盖层内部)。
-        //   实测教训 (implement.md 偏离 3): 把定义放进被 `clip-path: url(#…)` 引用的那个元素里,
-        //   Chromium 会解析不到 → 整块元素盒被反色 (看起来"掩码没生效"), 而位图路是对的。
-        //   生命周期仍归覆盖层记录管: unmount 里连同 svg 一起摘除。
       }
 
       if (node.parentNode !== anc) {
@@ -663,6 +675,7 @@ import { StatsManager } from './stats-manager.js';
       try { if (rec.node && rec.node.parentNode) rec.node.parentNode.removeChild(rec.node); } catch (e) { /* ignore */ }
       try { if (rec.clip && rec.clip.svg && rec.clip.svg.parentNode) rec.clip.svg.parentNode.removeChild(rec.clip.svg); } catch (e) { /* ignore */ }
       try { if (el && el.removeAttribute) el.removeAttribute('data-svi-region'); } catch (e) { /* ignore */ }
+      try { if (el && el.__sviRegionOverlay) { if (el.__sviRegionOverlay.parentNode) el.__sviRegionOverlay.parentNode.removeChild(el.__sviRegionOverlay); el.__sviRegionOverlay = null; } } catch (e) { /* ignore */ }
       try { StatsManager.count('regionOverlaysUnmounted'); } catch (e) { /* ignore */ }
       this.lastUnmountReason = why || '';
       if (this.mounts.size === 0) { try { this.unwatchMediaEvents(); } catch (e) { /* ignore */ } }
@@ -690,8 +703,12 @@ import { StatsManager } from './stats-manager.js';
       const key = liveKey || rec.key;
       let grid = null;
       try {
-        const r = await analyzeSrc(rec.src, el, getEvalPrefs(), true);
-        grid = r && r.grid;
+        if (this.isVideo(el)) {
+          grid = regionGridFromVideo(el, 32);
+        } else {
+          const r = await analyzeSrc(rec.src, el, getEvalPrefs(), true);
+          grid = r && r.grid;
+        }
       } catch (e) { /* ignore → 退化为沿用旧掩码 */ }
       let mask = null;
       try {
@@ -903,6 +920,57 @@ import { StatsManager } from './stats-manager.js';
 
   // finalizeInvert 的挂载钩子。放在这里 (而不是引擎里) 是为了让引擎与决策管线解耦:
   //   **返回值即语义** —— true 表示本层已接管, 调用方不得再写元素级反色。
+
+  // 0.7.2-rc.1 视频实时局部反色采样: 直接将当前播放帧绘制到离屏小画布并生成 N×N 亮度格网 (支持规则与不规则区域)
+  let _vidRegionCanvas = null;
+  let _vidRegionCtx = null;
+  export function regionGridFromVideo(video, n) {
+    try {
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
+      const N = Math.max(8, Math.min(64, Number(n) || 32));
+      if (!_vidRegionCanvas) {
+        _vidRegionCanvas = document.createElement('canvas');
+        _vidRegionCtx = _vidRegionCanvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (!_vidRegionCtx) return null;
+      if (_vidRegionCanvas.width !== N || _vidRegionCanvas.height !== N) {
+        _vidRegionCanvas.width = N;
+        _vidRegionCanvas.height = N;
+      }
+      _vidRegionCtx.drawImage(video, 0, 0, N, N);
+      const data = _vidRegionCtx.getImageData(0, 0, N, N).data;
+      const evalPrefs = getEvalPrefs ? getEvalPrefs() : {};
+      const g = regionCellGrid(data, N, evalPrefs);
+      if (!g || !g.cells || !g.opaque) return null;
+      let light = 0;
+      for (let i = 0; i < g.cells.length; i++) if (g.cells[i]) light++;
+      return { cellLight: g.cells, gw: N, gh: N, opaque: g.opaque, ratio: light / g.opaque };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // 视频两层叠加局部反色同步: 底层原生 <video> 不动 + 顶层单张 backdrop-filter 遮罩层 (clip-path 规则矩形 / mask-image 不规则图形)
+  export function regionRenderSyncVideo(video, whiteRatio) {
+    if (!RegionRenderEngine.enabled() || !video || state.regionStaticOnly === true) {
+      if (video && RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'disabled');
+      return false;
+    }
+    if (typeof whiteRatio === 'number' && (whiteRatio < 0.15 || whiteRatio >= 0.85)) {
+      if (RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'whole-or-dark');
+      return false;
+    }
+    const grid = regionGridFromVideo(video, 32);
+    if (!grid) return false;
+    const mask = buildRegionMask(grid, {});
+    if (!mask || mask.source !== 'region') {
+      if (RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'not-region');
+      return false;
+    }
+    const ok = RegionRenderEngine.mount(video, mask, '');
+    return !!ok;
+  }
+
   export function regionRenderTryMount(el, src) {
     if (!RegionRenderEngine.enabled()) return false;
     let mask = null;

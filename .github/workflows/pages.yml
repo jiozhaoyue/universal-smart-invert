@@ -1,0 +1,43 @@
+name: Deploy Docs & Userscript Mirror to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Assemble Pages site
+        run: |
+          mkdir -p _site
+          cp -r docs/* _site/
+          cp universal-smart-invert.user.js _site/universal-smart-invert.user.js
+          cp dist/variants/universal-smart-invert.image.user.js _site/universal-smart-invert.image.user.js
+          cp dist/variants/universal-smart-invert.video.user.js _site/universal-smart-invert.video.user.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
