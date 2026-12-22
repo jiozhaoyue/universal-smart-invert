@@ -38,6 +38,7 @@ import { StatsManager } from './stats-manager.js';
 
     onMutations(records) {
       if (!this.active) return;
+      if (externalDarkThemeKind()) { this.deactivate(); return; }
       let added = 0;
       for (const m of records) {
         if (m.type === 'childList') {
@@ -375,8 +376,17 @@ import { StatsManager } from './stats-manager.js';
     try {
       if (typeof document === 'undefined' || !document.documentElement) return null;
       const de = document.documentElement;
-      if (de.getAttribute('data-darkreader-scheme') || de.getAttribute('data-darkreader-mode')) return 'external';
-      if (document.querySelector('style.darkreader, style.darkreader--sync, style.darkreader--fallback')) return 'external';
+      const drMode = de.getAttribute('data-darkreader-mode');
+      const drScheme = de.getAttribute('data-darkreader-scheme');
+      if (drMode && drMode !== 'off' && drMode !== 'none') return 'external';
+      if (drScheme === 'dark') return 'external';
+      // 仅在存在非空 Dark Reader 样式规则时判定外部接管 (忽略其暂停/探测后遗留的空 style.darkreader--fallback 占位节点)
+      const drStyles = typeof document.querySelectorAll === 'function'
+        ? document.querySelectorAll('style.darkreader, style.darkreader--sync, style.darkreader--fallback')
+        : (() => { const one = document.querySelector('style.darkreader, style.darkreader--sync, style.darkreader--fallback'); return one ? [one] : []; })();
+      for (let i = 0; i < drStyles.length; i++) {
+        if ((drStyles[i].textContent || '').trim().length > 0) return 'external';
+      }
       if (document.querySelector('meta[name="darkreader-lock"]')) return 'external';
       // Better Darker Docs (Google Docs/Sheets/Slides) 在 :root 挂 bdd-dark 类
       if (de.classList && (de.classList.contains('bdd-dark') || de.classList.contains('docs-dark-mode') || de.classList.contains('dark-mode-active'))) return 'docsdark';

@@ -1,6 +1,6 @@
 {
   "name": "universal-smart-invert",
-  "version": "0.7.2-rc.3",
+  "version": "0.7.2-rc.4",
   "private": true,
   "description": "Universal Smart Video & Image Invert — single src/ compiled via esbuild to Userscript + MV3 Extension (Chrome/Edge/Firefox) + full/image/video variants",
   "license": "AGPL-3.0-or-later",

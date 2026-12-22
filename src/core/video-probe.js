@@ -15,8 +15,34 @@ import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-regi
     }
 
     initObserver() {
-      const observer = new MutationObserver(() => {
-        this.updateActiveVideo();
+      this._mutTimer = null;
+      const observer = new MutationObserver((mutations) => {
+        let hasVideoNode = false;
+        for (let i = 0; i < mutations.length; i++) {
+          const added = mutations[i].addedNodes;
+          for (let j = 0; j < added.length; j++) {
+            const n = added[j];
+            if (!n || n.nodeType !== 1) continue;
+            const tag = n.tagName ? String(n.tagName).toLowerCase() : '';
+            if (tag === 'video' || tag === 'bwp-video' || (n.querySelector && n.querySelector('video'))) {
+              hasVideoNode = true;
+              break;
+            }
+          }
+          if (hasVideoNode) break;
+        }
+        if (hasVideoNode) {
+          clearTimeout(this._mutTimer);
+          this._mutTimer = null;
+          this.updateActiveVideo();
+          return;
+        }
+        if (!this._mutTimer) {
+          this._mutTimer = setTimeout(() => {
+            this._mutTimer = null;
+            this.updateActiveVideo();
+          }, 80);
+        }
       });
       observer.observe(document.body || document.documentElement, {
         childList: true,
@@ -81,6 +107,10 @@ import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-regi
           this.currentVideo.style.removeProperty('transition');
         }
         this.currentVideo = candidate;
+        try {
+          const hil = window.__svi && window.__svi.engines ? window.__svi.engines.hil : null;
+          if (hil && typeof hil.onVideoChanged === 'function') hil.onVideoChanged(this.currentVideo);
+        } catch (e) { /* ignore */ }
         if (this.currentVideo && runtime.invertActive) {
           this.applyFilterToCurrent();
         }

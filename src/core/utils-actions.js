@@ -365,6 +365,7 @@ import { StatsManager } from './stats-manager.js';
         // 形态 1: 祖先的 ::after / ::before 定位覆盖层 (几何以宿主矩形近似, inset:0 铺满)
         for (let pi = 0; pi < 2; pi++) {
           const pseudo = pi === 0 ? '::after' : '::before';
+          if (pseudo === '::before' && node === document.documentElement && node.dataset && node.dataset.sviFlashguard) continue;
           const cs = window.getComputedStyle(node, pseudo);
           if (!cs || cs.content === 'none' || cs.position === 'static') continue;
           const fill = maskVeilFill(cs);

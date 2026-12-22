@@ -125,7 +125,10 @@ import { StatsManager } from './stats-manager.js';
       try {
         const canvas = document.createElement('canvas');
         canvas.className = 'svi-fx-overlay';
-        const glOpts = { preserveDrawingBuffer: true, antialias: false, alpha: false, powerPreference: 'high-performance' };
+        canvas.style.pointerEvents = 'none';
+        canvas.style.userSelect = 'none';
+        canvas.style.touchAction = 'none';
+        const glOpts = { preserveDrawingBuffer: true, antialias: false, alpha: false, desynchronized: true, powerPreference: 'high-performance' };
         const gl = canvas.getContext('webgl2', glOpts) || canvas.getContext('webgl', glOpts);
         if (!gl) {
           this.available = false;
@@ -152,6 +155,14 @@ import { StatsManager } from './stats-manager.js';
         canvas.style.display = 'none';
         loc.host.appendChild(canvas);
 
+        const onImmediateDraw = () => {
+          try {
+            if (this.state === st && st.active && st.desired && !document.hidden && st.video.videoWidth > 0) {
+              this.positionOverlay();
+              this.renderFrame(st);
+            }
+          } catch (e) { /* ignore */ }
+        };
         const st = {
           video,
           canvas,
@@ -161,29 +172,35 @@ import { StatsManager } from './stats-manager.js';
           desired: false,
           mode: 0,
           fixed: !!loc.fixed,
+          texW: 0,
+          texH: 0,
           frameCb: null,
           frameTimer: null,
+          onImmediateDraw,
         };
         this.state = st;
         this.positionOverlay();
+        try {
+          video.addEventListener('seeked', onImmediateDraw);
+          video.addEventListener('loadeddata', onImmediateDraw);
+        } catch (e) { /* ignore */ }
 
-        // 共享 ResizeObserver (整个引擎唯一): 视频尺寸变化 → 重定位 + 重设内部分辨率
-        if (!this.ro && typeof ResizeObserver !== 'undefined') {
-          this.ro = new ResizeObserver(() => {
-            clearTimeout(this.rectTimer);
-            this.rectTimer = setTimeout(() => {
-              try { this.positionOverlay(); } catch (e) { /* ignore */ }
-            }, 100);
+        const scheduleReposition = () => {
+          if (this._posRaf) return;
+          this._posRaf = requestAnimationFrame(() => {
+            this._posRaf = 0;
+            try { this.positionOverlay(); } catch (e) { /* ignore */ }
           });
+        };
+        // 共享 ResizeObserver (整个引擎唯一): 视频尺寸变化 → 下一帧即时重定位 + 重设内部分辨率
+        if (!this.ro && typeof ResizeObserver !== 'undefined') {
+          this.ro = new ResizeObserver(scheduleReposition);
         }
         if (this.ro) {
           try { this.ro.observe(video); } catch (e) { /* ignore */ }
         }
         if (!this._onWin) {
-          this._onWin = () => {
-            clearTimeout(this.rectTimer);
-            this.rectTimer = setTimeout(() => this.positionOverlay(), 150);
-          };
+          this._onWin = scheduleReposition;
           window.addEventListener('resize', this._onWin);
           document.addEventListener('fullscreenchange', this._onWin);
           document.addEventListener('webkitfullscreenchange', this._onWin);
@@ -237,6 +254,7 @@ import { StatsManager } from './stats-manager.js';
     }
 
     buildProgram(gl) {
+      const GUIDE_RES = 96;
       const VSH = `
         attribute vec2 a_pos;
         varying vec2 v_uv;
@@ -251,7 +269,7 @@ import { StatsManager } from './stats-manager.js';
           v_uv = vec2(a_pos.x * 0.5 + 0.5, a_pos.y * 0.5 + 0.5);
           gl_Position = vec4(a_pos, 0.0, 1.0);
         }`;
-      // Pass 1 (64×64 FBO): 计算视频帧逐纹素浅色概率图
+      // Pass 1 (96×96 FBO): 计算视频帧逐纹素浅色概率图
       const FSH_PROB = `
         precision mediump float;
         varying vec2 v_uv;
@@ -265,33 +283,32 @@ import { StatsManager } from './stats-manager.js';
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
           float lc = u_lumCutoff / 255.0;
-          float wL = smoothstep(lc - 0.11, lc + 0.06, lum);
-          float wS = 1.0 - smoothstep(max(0.08, u_satCutoff - 0.14), min(0.55, u_satCutoff + 0.06), sat);
+          float wL = smoothstep(lc - 0.13, lc + 0.05, lum);
+          float wS = 1.0 - smoothstep(max(0.06, u_satCutoff - 0.16), min(0.56, u_satCutoff + 0.07), sat);
           float p = wL * wS;
           gl_FragColor = vec4(p, p, 0.0, 1.0);
         }`;
-      // Pass 2 (64×64 FBO): 5×5 GPU 空间密度平滑滤波，形成连续浅色区域引导图 (抑制孤立高光/白点)
-      const FSH_BLUR = `
+      // Pass 2a & 2b (96×96 FBO 可分离 7-tap 高斯滤波: 14 次采样替代 25 次，更平滑且更快)
+      const FSH_BLUR_1D = `
         precision mediump float;
         varying vec2 v_uv;
-        uniform sampler2D u_prob;
+        uniform sampler2D u_src;
+        uniform vec2 u_dir;
+        uniform float u_finalize;
         void main() {
-          float acc = 0.0;
-          float wsum = 0.0;
-          float raw = texture2D(u_prob, v_uv).r;
-          for (int dy = -2; dy <= 2; dy++) {
-            for (int dx = -2; dx <= 2; dx++) {
-              vec2 off = vec2(float(dx), float(dy)) / 64.0;
-              float w = 1.0 / (1.0 + 0.35 * float(dx * dx + dy * dy));
-              acc += texture2D(u_prob, clamp(v_uv + off, 0.0, 1.0)).r * w;
-              wsum += w;
-            }
+          float raw = texture2D(u_src, v_uv).g;
+          float acc = texture2D(u_src, v_uv).r * 0.24;
+          acc += (texture2D(u_src, clamp(v_uv + u_dir * 1.0, 0.0, 1.0)).r + texture2D(u_src, clamp(v_uv - u_dir * 1.0, 0.0, 1.0)).r) * 0.20;
+          acc += (texture2D(u_src, clamp(v_uv + u_dir * 2.0, 0.0, 1.0)).r + texture2D(u_src, clamp(v_uv - u_dir * 2.0, 0.0, 1.0)).r) * 0.12;
+          acc += (texture2D(u_src, clamp(v_uv + u_dir * 3.0, 0.0, 1.0)).r + texture2D(u_src, clamp(v_uv - u_dir * 3.0, 0.0, 1.0)).r) * 0.06;
+          if (u_finalize > 0.5) {
+            float region = smoothstep(0.24, 0.60, acc);
+            gl_FragColor = vec4(region, raw, acc, 1.0);
+          } else {
+            gl_FragColor = vec4(acc, raw, 0.0, 1.0);
           }
-          float density = acc / wsum;
-          float region = smoothstep(0.26, 0.62, density);
-          gl_FragColor = vec4(region, raw, density, 1.0);
         }`;
-      // Pass 3 (全分辨率上屏): 交叉双边像素级边缘吸附 + 白底黑字保护 + 保色相柔和反色
+      // Pass 3 (全分辨率上屏): 8 邻域交叉双边像素级边缘吸附 + 白底黑字保护 + 边缘去白边
       const FSH = `
         precision highp float;
         varying vec2 v_uv;
@@ -315,8 +332,8 @@ import { StatsManager } from './stats-manager.js';
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
-          float wL = smoothstep(lumCut - 0.11, lumCut + 0.06, lum);
-          float wS = 1.0 - smoothstep(max(0.08, satCut - 0.14), min(0.55, satCut + 0.06), sat);
+          float wL = smoothstep(lumCut - 0.13, lumCut + 0.05, lum);
+          float wS = 1.0 - smoothstep(max(0.06, satCut - 0.16), min(0.56, satCut + 0.07), sat);
           return wL * wS;
         }
 
@@ -327,50 +344,55 @@ import { StatsManager } from './stats-manager.js';
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
           float mask = 1.0;
+          float localLightBg = 0.0;
           if (u_mode < -0.5) {
-            // 0.7.0 同帧零延迟直通: 非白底帧当帧不反色 (仅保留画面调节)
             mask = 0.0;
           } else if (u_mode > 0.5 && u_mode < 1.5) {
-            // 抗锯齿平滑亮度抠图 (替代生硬阶跃)
             mask = pixelLightProb(c, u_lumCutoff / 255.0, u_satCutoff);
           } else if (u_mode > 1.5 && u_mode < 2.5) {
             vec3 dpx = c * 255.0 - u_key * 255.0;
             float d2 = dot(dpx, dpx);
             mask = 1.0 - smoothstep(u_tol2 * 0.65, u_tol2 * 1.15, d2);
           } else if (u_mode > 4.5 && u_mode < 5.5) {
-            // 0.7.2-rc.3 硬件 GPU 两阶段交叉双边像素级贴合抠图 (PPT+暗IDE/视频混排 60fps 零锯齿)
             float lumCut = u_lumCutoff / 255.0;
             float pSelf = pixelLightProb(c, lumCut, u_satCutoff);
             vec2 gUv = vec2(v_uv.x, 1.0 - v_uv.y);
             vec2 gSelf = texture2D(u_guide, gUv).rg;
-            float guideSelf = max(gSelf.r, gSelf.g * 0.65);
+            float guideSelf = max(gSelf.r, gSelf.g * 0.72);
 
             float wSum = 1.0;
             float gAcc = guideSelf;
             float bgLightAcc = pSelf;
-            vec2 dirs[4];
+            float pNbrAcc = pSelf;
+            vec2 dirs[8];
             dirs[0] = vec2( 1.0,  0.0);
             dirs[1] = vec2(-1.0,  0.0);
             dirs[2] = vec2( 0.0,  1.0);
             dirs[3] = vec2( 0.0, -1.0);
-            for (int i = 0; i < 4; i++) {
-              vec2 uv1 = clamp(v_uv + dirs[i] * u_texel * 2.0, 0.0, 1.0);
+            dirs[4] = vec2( 0.7071,  0.7071);
+            dirs[5] = vec2(-0.7071,  0.7071);
+            dirs[6] = vec2( 0.7071, -0.7071);
+            dirs[7] = vec2(-0.7071, -0.7071);
+            for (int i = 0; i < 8; i++) {
+              vec2 uv1 = clamp(v_uv + dirs[i] * u_texel * 1.4, 0.0, 1.0);
               vec3 c1 = texture2D(u_tex, uv1).rgb;
               vec3 d1 = c1 - c;
-              float wr1 = exp(-dot(d1, d1) * 26.0);
+              float wr1 = exp(-dot(d1, d1) * 30.0);
               vec2 g1 = texture2D(u_guide, vec2(uv1.x, 1.0 - uv1.y)).rg;
-              gAcc += max(g1.r, g1.g * 0.65) * wr1;
+              gAcc += max(g1.r, g1.g * 0.72) * wr1;
               wSum += wr1;
-              vec2 uv2 = clamp(v_uv + dirs[i] * u_texel * 4.0, 0.0, 1.0);
+              pNbrAcc += pixelLightProb(c1, lumCut, u_satCutoff) * (0.35 + 0.65 * wr1);
+              vec2 uv2 = clamp(v_uv + dirs[i] * u_texel * 3.2, 0.0, 1.0);
               bgLightAcc += pixelLightProb(texture2D(u_tex, uv2).rgb, lumCut, u_satCutoff);
             }
             float gRefined = gAcc / wSum;
-            float localLightBg = bgLightAcc / 5.0;
-            float matteLight = smoothstep(0.18, 0.52, pSelf * (0.35 + 0.85 * gRefined));
-            float textOnPaper = smoothstep(0.42, 0.72, gSelf.r)
-                              * smoothstep(0.24, 0.55, localLightBg)
-                              * (1.0 - smoothstep(0.16, 0.34, sat));
-            float regionGate = smoothstep(0.12, 0.38, max(gRefined, gSelf.r));
+            localLightBg = bgLightAcc / 9.0;
+            float pSmooth = mix(pSelf, pNbrAcc / (1.0 + 8.0 * 0.65), 0.25);
+            float matteLight = smoothstep(0.14, 0.55, pSmooth * (0.32 + 0.88 * gRefined));
+            float textOnPaper = smoothstep(0.38, 0.72, gSelf.r)
+                              * smoothstep(0.22, 0.54, localLightBg)
+                              * (1.0 - smoothstep(0.16, 0.36, sat));
+            float regionGate = smoothstep(0.10, 0.36, max(gRefined, gSelf.r));
             mask = clamp(max(matteLight, textOnPaper) * regionGate, 0.0, 1.0);
           }
           if (u_rect.x >= 0.0) {
@@ -380,7 +402,12 @@ import { StatsManager } from './stats-manager.js';
           }
           vec3 inv = vec3(1.0) - c;
           mat3 hr = mat3(-0.574, 0.426, 0.426, 1.430, 0.430, 1.430, 0.144, 0.144, -0.856);
-          vec3 outc = mix(c, clamp(hr * inv, 0.0, 1.0), mask);
+          vec3 invCol = clamp(hr * inv, 0.0, 1.0);
+          vec3 outc = mix(c, invCol, mask);
+          float fringe = mask * (1.0 - mask) * 4.0;
+          if (u_mode > 4.5 && u_mode < 5.5 && fringe > 0.08 && localLightBg > 0.35 && sat < 0.25) {
+            outc = mix(outc, invCol, fringe * 0.22);
+          }
           if (u_mode > 2.5 && u_mode < 3.5) outc = vec3(lum);
           if (u_mode > 3.5 && u_mode < 4.5) {
             outc = vec3(
@@ -391,7 +418,6 @@ import { StatsManager } from './stats-manager.js';
           outc = outc * u_brightness;
           outc = (outc - 0.5) * u_contrast + 0.5;
           outc = mix(vec3(lum), outc, u_saturate);
-          // v3.2: 画面调节合成 (暖色/黑白) —— 与 CSS 路径语义一致
           if (u_sepia > 0.0) {
             vec3 sep = vec3(
               0.393 * outc.r + 0.769 * outc.g + 0.189 * outc.b,
@@ -455,22 +481,30 @@ import { StatsManager } from './stats-manager.js';
         for (const name of ['u_tex', 'u_guide', 'u_texel', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_rect', 'u_brightness', 'u_contrast', 'u_saturate', 'u_sepia', 'u_gray']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
-        // 两阶段 64×64 引导 FBO (按需用于 u_mode=5 GPU 像素级抠图)
+        // 可分离 96×96 引导 FBO (Pass 1 → Pass 2H → Pass 2V)
         let probProg = null;
         let blurProg = null;
+        let aPosProb = -1;
+        let aPosBlur = -1;
         let probUni = null;
         let blurUni = null;
         let texProb = null;
+        let texBlurH = null;
         let texGuide = null;
         let fboProb = null;
+        let fboBlurH = null;
         let fboGuide = null;
         try {
           probProg = link(VSH_FBO, FSH_PROB);
-          blurProg = link(VSH_FBO, FSH_BLUR);
+          blurProg = link(VSH_FBO, FSH_BLUR_1D);
           if (probProg && blurProg) {
-            texProb = makeTex(64, 64);
-            texGuide = makeTex(64, 64);
+            aPosProb = gl.getAttribLocation(probProg, 'a_pos');
+            aPosBlur = gl.getAttribLocation(blurProg, 'a_pos');
+            texProb = makeTex(GUIDE_RES, GUIDE_RES);
+            texBlurH = makeTex(GUIDE_RES, GUIDE_RES);
+            texGuide = makeTex(GUIDE_RES, GUIDE_RES);
             fboProb = makeFbo(texProb);
+            fboBlurH = makeFbo(texBlurH);
             fboGuide = makeFbo(texGuide);
             probUni = {
               u_tex: gl.getUniformLocation(probProg, 'u_tex'),
@@ -478,11 +512,17 @@ import { StatsManager } from './stats-manager.js';
               u_satCutoff: gl.getUniformLocation(probProg, 'u_satCutoff'),
             };
             blurUni = {
-              u_prob: gl.getUniformLocation(blurProg, 'u_prob'),
+              u_src: gl.getUniformLocation(blurProg, 'u_src'),
+              u_dir: gl.getUniformLocation(blurProg, 'u_dir'),
+              u_finalize: gl.getUniformLocation(blurProg, 'u_finalize'),
             };
           }
         } catch (e2) { probProg = null; blurProg = null; }
-        return { prog, uni, tex, buffer, probProg, blurProg, probUni, blurUni, texProb, texGuide, fboProb, fboGuide };
+        return {
+          prog, uni, tex, buffer, aPos, guideRes: GUIDE_RES,
+          probProg, blurProg, aPosProb, aPosBlur, probUni, blurUni,
+          texProb, texBlurH, texGuide, fboProb, fboBlurH, fboGuide,
+        };
       } catch (e) {
         return null;
       }
@@ -502,7 +542,6 @@ import { StatsManager } from './stats-manager.js';
             this.renderFrame(st);
           }
         } catch (e) { /* 单帧失败不中断循环 */ }
-        // rVFC 优先 (每呈现帧一次); 回退 rAF
         if (typeof st.video.requestVideoFrameCallback === 'function') {
           st.video.requestVideoFrameCallback(() => render());
         } else {
@@ -514,18 +553,23 @@ import { StatsManager } from './stats-manager.js';
 
     renderFrame(st) {
       const gl = st.gl;
-      const uni = st.program.uni;
-      // 上下文已丢失: 停止绘制 (webglcontextlost 监听负责回退)
-      try { if (gl.isContextLost && gl.isContextLost()) return; } catch (e) { /* ignore */ }
       const pr = st.program;
-      // 纹理上传 (视频帧 → TEXTURE0)
+      const uni = pr.uni;
+      try { if (gl.isContextLost && gl.isContextLost()) return; } catch (e) { /* ignore */ }
+      // 纹理上传 (视频帧 → TEXTURE0; 尺寸未变时走 texSubImage2D 零重分配快路径)
+      const vw = st.video.videoWidth | 0;
+      const vh = st.video.videoHeight | 0;
       try {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, pr.tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, st.video);
+        if (st.texW === vw && st.texH === vh && vw > 0 && vh > 0) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, st.video);
+        } else {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, st.video);
+          st.texW = vw;
+          st.texH = vh;
+        }
       } catch (e) {
-        // 跨域视频污染 (SecurityError) 等: 覆盖层若继续显示会变成纯黑挡板,
-        // 必须永久回退 CSS 滤镜路径 (available=false 防止 sync 重建 → 死循环)
         if (e && (e.name === 'SecurityError' || /security|tainted|cross-origin/i.test(String(e.message || '')))) {
           this.available = false;
           this.unavailableReason = 'video-tainted';
@@ -536,7 +580,7 @@ import { StatsManager } from './stats-manager.js';
         }
         return;
       }
-      // 0.7.0 同帧零延迟判定: 在绘制上屏前同步采样当前视频帧决定是否反色，消除 1~2 帧白闪延迟
+      // 同帧零延迟判定: 在绘制上屏前同步采样当前视频帧决定是否反色
       let effectiveMode = st.mode;
       if (effectiveMode !== 5 && state.videoSameFrameSync !== false && state.autoDetect && !runtime.userRejectedScene) {
         try {
@@ -544,7 +588,7 @@ import { StatsManager } from './stats-manager.js';
           if (det && !det.isCorsRestricted) {
             const sample = det.detect(st.video);
             if (sample && sample.scene === 'normal') {
-              effectiveMode = -1; // 当帧直通原色
+              effectiveMode = -1;
             }
           }
         } catch (e) { /* 降级保持 st.mode */ }
@@ -553,16 +597,17 @@ import { StatsManager } from './stats-manager.js';
       const lumCut = p.lumCutoff != null ? p.lumCutoff : (state.imgLumCutoff || 190);
       const satCut = p.satCutoff != null ? p.satCutoff : 0.32;
 
-      // 0.7.2-rc.3 Pass 1 & 2: GPU 64×64 FBO 计算空间浅色密度引导图 (零 CPU 读回)
-      if (effectiveMode === 5 && pr.probProg && pr.blurProg && pr.fboProb && pr.fboGuide) {
+      // Pass 1 & 2 (可分离 96×96 FBO 引导图, 零 CPU 读回)
+      if (effectiveMode === 5 && pr.probProg && pr.blurProg && pr.fboProb && pr.fboBlurH && pr.fboGuide) {
+        const gRes = pr.guideRes || 96;
+        const step = 1 / gRes;
         gl.bindBuffer(gl.ARRAY_BUFFER, pr.buffer);
-        // Pass 1: 视频帧 → 64×64 浅色概率图
+        // Pass 1: 浅色概率
         gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboProb);
-        gl.viewport(0, 0, 64, 64);
+        gl.viewport(0, 0, gRes, gRes);
         gl.useProgram(pr.probProg);
-        const aP1 = gl.getAttribLocation(pr.probProg, 'a_pos');
-        gl.enableVertexAttribArray(aP1);
-        gl.vertexAttribPointer(aP1, 2, gl.FLOAT, false, 0, 0);
+        gl.enableVertexAttribArray(pr.aPosProb);
+        gl.vertexAttribPointer(pr.aPosProb, 2, gl.FLOAT, false, 0, 0);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, pr.tex);
         gl.uniform1i(pr.probUni.u_tex, 0);
@@ -570,28 +615,33 @@ import { StatsManager } from './stats-manager.js';
         gl.uniform1f(pr.probUni.u_satCutoff, satCut);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-        // Pass 2: 64×64 5×5 空间密度滤波 → 引导图
-        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboGuide);
-        gl.viewport(0, 0, 64, 64);
+        // Pass 2a: 水平 7-tap 高斯滤波
+        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
         gl.useProgram(pr.blurProg);
-        const aP2 = gl.getAttribLocation(pr.blurProg, 'a_pos');
-        gl.enableVertexAttribArray(aP2);
-        gl.vertexAttribPointer(aP2, 2, gl.FLOAT, false, 0, 0);
-        gl.activeTexture(gl.TEXTURE0);
+        gl.enableVertexAttribArray(pr.aPosBlur);
+        gl.vertexAttribPointer(pr.aPosBlur, 2, gl.FLOAT, false, 0, 0);
         gl.bindTexture(gl.TEXTURE_2D, pr.texProb);
-        gl.uniform1i(pr.blurUni.u_prob, 0);
+        gl.uniform1i(pr.blurUni.u_src, 0);
+        gl.uniform2f(pr.blurUni.u_dir, step, 0.0);
+        gl.uniform1f(pr.blurUni.u_finalize, 0.0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        // Pass 2b: 垂直 7-tap 高斯滤波 + 区域门限
+        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboGuide);
+        gl.bindTexture(gl.TEXTURE_2D, pr.texBlurH);
+        gl.uniform2f(pr.blurUni.u_dir, 0.0, step);
+        gl.uniform1f(pr.blurUni.u_finalize, 1.0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
 
-      // Pass 3: 全分辨率交叉双边贴合抠图上屏
+      // Pass 3: 全分辨率 8 邻域交叉双边贴合抠图上屏
       gl.viewport(0, 0, st.canvas.width, st.canvas.height);
       gl.useProgram(pr.prog);
-      const aPos = gl.getAttribLocation(pr.prog, 'a_pos');
       gl.bindBuffer(gl.ARRAY_BUFFER, pr.buffer);
-      gl.enableVertexAttribArray(aPos);
-      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      gl.enableVertexAttribArray(pr.aPos);
+      gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 0, 0);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, pr.tex);
       if (uni.u_tex) gl.uniform1i(uni.u_tex, 0);
@@ -609,7 +659,7 @@ import { StatsManager } from './stats-manager.js';
       const tol = p.keyTol != null ? p.keyTol : 60;
       gl.uniform1f(uni.u_tol2, tol * tol);
       gl.uniform4f(uni.u_rect, -1, -1, -1, -1);
-      // 预设亮度/对比度/饱和度 (与 CSS 滤镜对齐)
+
       let b = 1.0;
       let c = 1.0;
       let s = 1.0;
@@ -622,10 +672,6 @@ import { StatsManager } from './stats-manager.js';
         c = PRESETS[state.presetId].contrast;
         s = PRESETS[state.presetId].saturate;
       }
-      gl.uniform1f(uni.u_brightness, b);
-      gl.uniform1f(uni.u_contrast, c);
-      gl.uniform1f(uni.u_saturate, s);
-      // v3.2: 覆盖层接管时 CSS 滤镜被抑制 → 画面调节在着色器中合成
       const tune = (state.videoTune && state.videoTune.enabled === true) ? state.videoTune : null;
       const clampN = (v, lo, hi, def) => {
         const n = Number(v);
@@ -644,14 +690,24 @@ import { StatsManager } from './stats-manager.js';
       if (!st) return;
       st.active = false;
       try {
+        if (st.video && st.onImmediateDraw) {
+          st.video.removeEventListener('seeked', st.onImmediateDraw);
+          st.video.removeEventListener('loadeddata', st.onImmediateDraw);
+        }
+      } catch (e) { /* ignore */ }
+      try {
         if (st.canvas && st.canvas.parentNode) st.canvas.parentNode.removeChild(st.canvas);
       } catch (e) { /* ignore */ }
       if (st.frameTimer != null) {
         try { cancelAnimationFrame(st.frameTimer); } catch (e) { /* ignore */ }
       }
+      if (this._posRaf) {
+        try { cancelAnimationFrame(this._posRaf); } catch (e) { /* ignore */ }
+        this._posRaf = 0;
+      }
       this.state = null;
       try {
-        if (this.ro) this.ro.disconnect(); // 覆盖层释放时一并停止观察 (下次创建重新观察)
+        if (this.ro) this.ro.disconnect();
       } catch (e) { /* ignore */ }
     }
 

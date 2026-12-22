@@ -5983,10 +5983,10 @@ setTimeout(() => {
   assert.ok(svi.i18n && typeof svi.i18n.setLocale === 'function', '0.7.2: window.__svi.i18n 必须暴露');
   const prevLoc = svi.i18n.getLocale();
   svi.i18n.setLocale('en');
-  assert.strictEqual(svi.i18n.t('schema.group.appearance'), 'Appearance & Visuals');
+  assert.strictEqual(svi.i18n.t('schema.group.appearance'), 'Appearance');
   assert.strictEqual(svi.i18n.tSchemaItem(schList[0].items[0]).label, 'Invert Preset');
   svi.i18n.setLocale('zh-CN');
-  assert.strictEqual(svi.i18n.t('schema.group.appearance'), '外观与画面');
+  assert.strictEqual(svi.i18n.t('schema.group.appearance'), '画面外观');
   svi.i18n.setLocale(prevLoc);
 
   // 9) 0.7.1 genericMediaPrior 必须已真正接入 ImageInvertEngine.decideImage 主链
@@ -6061,5 +6061,82 @@ setTimeout(() => {
   assert.ok(hilSrc.includes('syncSmartMatte'),
     '0.7.2-rc.3: hil-state-machine 必须将混合视频帧接入 VideoFxEngine.syncSmartMatte');
 
-  console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗牙 / GPU像素级图+视频抠图 / Gemini全屏鉴权与防退化');
+  
+// ---- 0.7.2-rc.4 门禁: 设置项零「与/和/and/&」分类 + Schema 解耦复用 + 浮图秀词干归一化 + 引导图预羽化 ----
+(() => {
+  const i18nMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/zh-CN.js'), 'utf8');
+  const enMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/en.js'), 'utf8');
+  const schZhMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/schema-zh.js'), 'utf8');
+  const schEnMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/schema-en.js'), 'utf8');
+  const extractDict = (s) => {
+    const out = {};
+    for (const m of s.matchAll(/'([^']+)':\s*'((?:\\'|[^'])*)'/g)) {
+      out[m[1]] = m[2].replace(/\\'/g, "'");
+    }
+    return out;
+  };
+  const zhD = extractDict(i18nMod);
+  const enD = extractDict(enMod);
+  const szD = extractDict(schZhMod);
+  const seD = extractDict(schEnMod);
+  // 1) zh-CN / en 键 100% 对称
+  const missingInEn = Object.keys(zhD).filter((k) => !(k in enD));
+  const missingInZh = Object.keys(enD).filter((k) => !(k in zhD));
+  assert.deepStrictEqual(missingInEn, [], 'zh-CN 键在 en.js 缺失: ' + missingInEn.join(','));
+  assert.deepStrictEqual(missingInZh, [], 'en 键在 zh-CN.js 缺失: ' + missingInZh.join(','));
+  // 2) 所有分组标题 / 面板分区标题 / 概览标题零「与」「和(连词)」「and」「&」
+  const checkCleanTitle = (k, v) => {
+    assert.ok(!/与/.test(v), `标题含「与」: ${k} = ${v}`);
+    assert.ok(!/\band\b/i.test(v), `标题含 and: ${k} = ${v}`);
+    assert.ok(!/&/.test(v), `标题含 &: ${k} = ${v}`);
+    // 排除"柔和/饱和"这类词素中的和，禁止连词"和"
+    const stripped = v.replace(/柔和|饱和/g, '');
+    assert.ok(!/和/.test(stripped), `标题含连词「和」: ${k} = ${v}`);
+  };
+  for (const [k, v] of Object.entries(szD)) {
+    if (k.startsWith('schema.group.') || k.endsWith('.label')) checkCleanTitle(k, v);
+  }
+  for (const [k, v] of Object.entries(seD)) {
+    if (k.startsWith('schema.group.') || k.endsWith('.label')) checkCleanTitle(k, v);
+  }
+  for (const [k, v] of Object.entries(zhD)) {
+    if (/^ui\.sec.*Title$|^overview\..*\.k$|^overview\.ariaLabel$|^ui\.doneClose$/.test(k)) checkCleanTitle(k, v);
+  }
+  for (const [k, v] of Object.entries(enD)) {
+    if (/^ui\.sec.*Title$|^overview\..*\.k$|^overview\.ariaLabel$|^ui\.doneClose$/.test(k)) checkCleanTitle(k, v);
+  }
+  // 3) Schema 解耦查询与控件渲染复用
+  const ui = svi.SviControls || (window.__svi && window.__svi.SviControls);
+  assert.ok(ui && typeof ui.getSchemaGroup === 'function' && typeof ui.getSchemaItem === 'function' && typeof ui.renderSchemaRow === 'function',
+    'SviControls 必须提供 getSchemaGroup / getSchemaItem / renderSchemaRow 解耦接口');
+  assert.strictEqual(ui.getSchemaGroup('guard').title, '加载保护');
+  assert.strictEqual(ui.getSchemaGroup('undo').title, '操作撤销');
+  assert.strictEqual(ui.getSchemaGroup('learning').title, '智能学习');
+  assert.strictEqual(ui.getSchemaItem('flashGuardLevel').kind, 'select');
+  // 4) 浮图秀 / 灯箱 CDN 词干归一化
+  const ie = (svi.engines && svi.engines.image) || (svi.classes && svi.classes.ImageInvertEngine && svi.classes.ImageInvertEngine.prototype) || Object.create((svi.ImageInvertEngine || function(){}).prototype);
+  assert.ok(ie && typeof ie.normalizeMediaStem === 'function', 'ImageInvertEngine 必须提供 normalizeMediaStem');
+  assert.strictEqual(
+    ie.normalizeMediaStem('https://i0.hdslb.com/bfs/archive/abc123.jpg@672w_378h_1c.webp'),
+    ie.normalizeMediaStem('https://i0.hdslb.com/bfs/archive/abc123.jpg'),
+    'B 站缩略图与原图词干必须一致'
+  );
+  assert.strictEqual(
+    ie.normalizeMediaStem('https://pbs.twimg.com/media/xyz?format=jpg&name=small'),
+    ie.normalizeMediaStem('https://pbs.twimg.com/media/xyz?format=jpg&name=orig'),
+    'Twitter 缩略图与原图词干必须一致'
+  );
+  // 5) GPU 3x3 预羽化引导图: 边缘不再是 0/255 硬阶跃
+  const fx = (svi.engines && svi.engines.imageFx) || (svi.classes && svi.classes.ImageFxEngine && svi.classes.ImageFxEngine.prototype) || Object.create((svi.ImageFxEngine || function(){}).prototype);
+  assert.ok(fx && typeof fx._buildSoftGuidePixels === 'function', 'ImageFxEngine 必须提供 _buildSoftGuidePixels');
+  const gData = new Uint8Array(16);
+  gData[0] = 1; gData[1] = 1; gData[4] = 1; gData[5] = 1; // 左上 2x2 亮区
+  const soft = fx._buildSoftGuidePixels({ gw: 4, gh: 4, data: gData, rawLight: gData });
+  // 边界像素 (x=2, y=1) 必须处于 (0, 255) 软过渡区间，非硬跳变
+  const edgeR = soft.gPixels[(1 * 4 + 2) * 4];
+  assert.ok(edgeR > 0 && edgeR < 255, '预羽化边界值应处于平滑过渡区间, 实测=' + edgeR);
+  console.log('✓ 0.7.2-rc.4 单测 passed: 14组无与/和/and/&分类 + 双语100%对齐 + Schema解耦 + 浮图秀词干 + 预羽化抗犬牙');
+})();
+
+console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗牙 / GPU像素级图+视频抠图 / Gemini全屏鉴权与防退化');
 })();

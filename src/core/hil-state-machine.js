@@ -27,6 +27,7 @@ import { StatsManager } from './stats-manager.js';
       this.mediaDominant = false;
       this.lastWhiteAt = 0;      // rVFC 路径的时间维迟滞
       this.lastSwitchAt = 0;     // 0.7.0 连续快切冷却时间戳
+      this._lastWhiteRatio = 0;  // 上一帧白占比 (用于硬切快速退出)
       this._boundSeekVideo = null;
       this._seekTimer = null;
       this._frameLoopRunning = false;
@@ -67,18 +68,48 @@ import { StatsManager } from './stats-manager.js';
         try {
           if (state.autoDetect && this.detector) {
             const r = this.detector.detect(video);
-            if (r) this.applySceneResult(r, true, true);
+            if (r) {
+              this._seq = [r.whiteRatio];
+              this.applySceneResult(r, true, true);
+            }
           }
         } catch (e) { /* ignore */ }
+      };
+      const onEmptied = () => {
+        this._seq = [];
+        clearSeek();
       };
       try {
         video.addEventListener('seeking', onSeeking);
         video.addEventListener('seeked', onSeeked);
+        video.addEventListener('loadedmetadata', onImmediateFrame);
         video.addEventListener('loadeddata', onImmediateFrame);
         video.addEventListener('playing', onImmediateFrame);
         video.addEventListener('canplay', onImmediateFrame);
-        video.addEventListener('emptied', clearSeek);
+        video.addEventListener('ratechange', onImmediateFrame);
+        video.addEventListener('emptied', onEmptied);
       } catch (e) { /* ignore */ }
+    }
+
+    // 视频切换即时响应 (切集 / Shorts / SPA 换播放器): 零延迟重绑 rVFC 与首帧探测
+    onVideoChanged(video) {
+      this._seq = [];
+      this._lastWhiteRatio = 0;
+      if (!video) return;
+      this.bindSeekGuard(video);
+      try {
+        if (state.autoDetect && this.detector) {
+          const r = this.detector.detect(video);
+          if (r) {
+            this._seq = [r.whiteRatio];
+            this.applySceneResult(r, true, true);
+          }
+        }
+      } catch (e) { /* ignore */ }
+      if (this._frameLoopRunning) {
+        this._frameLoopRunning = false;
+        this.startFrameLoop();
+      }
     }
 
     // —— 统一反色状态迁移 (所有生效路径经此收口; 时间线在生效期间记录片段) ——
@@ -252,6 +283,7 @@ import { StatsManager } from './stats-manager.js';
       // rVFC 存在时, 检测结果统一走时间维退出迟滞 (逐帧计数会膨胀 normalSceneCount,
       // 把 1.5s 防抖压缩到 ~200ms, 造成场景闪烁回退); 无 rVFC 浏览器保持 v2.0 计数语义
       this.applySceneResult(result, this._frameLoopRunning ? true : false);
+      if (typeof result.whiteRatio === 'number') this._lastWhiteRatio = result.whiteRatio;
       this.ui && this.ui.updateStatusBadge();
     }
 
@@ -341,9 +373,12 @@ import { StatsManager } from './stats-manager.js';
           return;
         }
         if (runtime.invertActive) {
-          if (immediate) {
-            this.setInvertState(this.probe && this.probe.currentVideo, false, 'seek');
-            StatsManager.record('video-auto', 'seek 恢复 normal 画面');
+          const wrNow = typeof result.whiteRatio === 'number' ? result.whiteRatio : 0;
+          const cutDelta = Math.max(0.15, Number(state.sceneDelta) || 0.35);
+          const isHardDarkCut = wrNow < 0.25 && (this._lastWhiteRatio - wrNow) >= cutDelta;
+          if (immediate || isHardDarkCut) {
+            this.setInvertState(this.probe && this.probe.currentVideo, false, immediate ? 'seek' : 'auto');
+            StatsManager.record('video-auto', immediate ? 'seek 恢复 normal 画面' : '硬切快退 normal 画面');
           } else if (timeBased) {
             const hysteresisMs = state.exitHysteresisMs || 1500;
             if (Date.now() - this.lastWhiteAt >= hysteresisMs) {

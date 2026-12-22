@@ -558,6 +558,8 @@ import { StatsManager } from './stats-manager.js';
       node.style.width = elemW + 'px';
       node.style.height = elemH + 'px';
       node.style.pointerEvents = 'none';
+      node.style.userSelect = 'none';
+      node.style.touchAction = 'none';
       node.style.zIndex = this.isVideo(el) ? '2' : '1';
       node.style.borderRadius = 'inherit';
       // 滤镜串**只引用变量**, 不写字面量 —— 与整图路径逐字符一致由构造保证 (PRD R1 的 AC)
@@ -653,7 +655,11 @@ import { StatsManager } from './stats-manager.js';
             if (uctx) {
               uctx.imageSmoothingEnabled = true;
               if ('imageSmoothingQuality' in uctx) uctx.imageSmoothingQuality = 'high';
+              try {
+                if ('filter' in uctx) uctx.filter = 'blur(1.25px)';
+              } catch (ef) { /* ignore */ }
               uctx.drawImage(cv, 0, 0, outN, outN);
+              try { if ('filter' in uctx) uctx.filter = 'none'; } catch (ef) { /* ignore */ }
               return up.toDataURL('image/png');
             }
           } catch (e2) { /* fallback to base canvas */ }

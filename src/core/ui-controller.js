@@ -622,7 +622,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
     // v3.3 模态区块: 外观与画面 (预设 + 悬停还原 + 画面滤镜 + 过渡)
     // ==========================================
     buildAppearanceSection() {
-      const sec = SviControls.section(t('ui.secAppearanceTitle', '外观与画面'), t('ui.secAppearanceDesc', '整体反色风格与观感微调'), 'svi-sec-appearance', 'palette');
+      const sec = SviControls.section(t('ui.secAppearanceTitle', '画面外观'), t('ui.secAppearanceDesc', '整体反色风格与观感微调'), 'svi-sec-appearance', 'palette');
 
       const presetChipRow = SviControls.chipRow(
         Object.values(PRESETS).map((p) => ({
@@ -878,7 +878,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
     //   「区域纠正」不是绘制工具 (v6-3 D1 已裁决), 故入口是按钮而非任何手势。
     // ==========================================
     buildRegionSection() {
-      const sec = SviControls.section(t('ui.secRegionTitle', '区域反色（部分反色）'), t('ui.secRegionDesc', '按连通区域自动判定哪块该反色；默认全关，关闭时与 v5.0.0 行为完全一致'), 'svi-sec-region');
+      const sec = SviControls.section(t('ui.secRegionTitle', '区域反色'), t('ui.secRegionDesc', '按连通区域自动判定哪块该反色；默认全关，关闭时与 v5.0.0 行为完全一致'), 'svi-sec-region');
 
       sec.add(SviControls.infoLine('一张图里既有该反色的浅底、又有不该动的彩色内容时，整图反色两边都错。本区块是「按区域自动判定」的全部开关。'));
 
@@ -1266,7 +1266,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       sec.id = 'svi-sec-tips';
 
       // v6.4 R2d: 标题走 SviControls.sectionTitle (唯一构造点), 不再手写 innerHTML
-      sec.appendChild(SviControls.sectionTitle('操作技巧', 'bulb'));
+      sec.appendChild(SviControls.sectionTitle(t('ui.secTipsTitle', '操作技巧'), 'bulb'));
 
       const tips = [
         ['Alt + 鼠标左键', '在网页任意图片或矢量图上点击，可单独强制反色或复原，选择会被记住。'],
@@ -1793,7 +1793,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       sec.className = 'svi-modal-section';
       sec.id = 'svi-sec-stats';
 
-      sec.appendChild(SviControls.sectionTitle('数据与备份', 'save'));
+      sec.appendChild(SviControls.sectionTitle(t('ui.secDataTitle', '数据管理'), 'save'));
 
       // 存储后端徽章行
       this.storageBadgeLine = document.createElement('div');
@@ -2253,7 +2253,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       sec.className = 'svi-modal-section';
       sec.id = 'svi-sec-site';
 
-      const secTitle = SviControls.sectionTitle('本站能力', 'globe');
+      const secTitle = SviControls.sectionTitle(t('ui.secSiteCapTitle', '站点能力'), 'globe');
       const siteHostSpan = document.createElement('span');
       siteHostSpan.id = 'svi-site-host';
       siteHostSpan.style.cssText = 'font-size:10px; color:var(--svi-text-dim);';
@@ -2464,7 +2464,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
     // 列表按需采集 (点击按钮触发, 启动零开销); 行内数据一律 textContent (XSS 加固)
     // ==========================================
     buildMediaSection() {
-      const sec = SviControls.section(t('ui.secMediaTitle', '当前页媒体 / 已处理'), t('ui.secMediaDesc', '排查被改动的媒体，并逐项还原或固化规则'), 'svi-sec-media', 'layers');
+      const sec = SviControls.section(t('ui.secMediaTitle', '当前页媒体'), t('ui.secMediaDesc', '排查被改动的媒体，并逐项还原或固化规则'), 'svi-sec-media', 'layers');
       this.mediaShownCount = 200;
       this.mediaView = this.mediaView || 'processed'; // v5.2: 默认「已处理」视图
 
@@ -3131,7 +3131,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       sec.className = 'svi-modal-section';
       sec.id = 'svi-sec-readability';
 
-      sec.appendChild(SviControls.sectionTitle('字体与可读性', 'font'));
+      sec.appendChild(SviControls.sectionTitle(t('ui.secTypographyTitle', '字体排版'), 'font'));
 
       const fontRow = SviControls.toggleRow('字体覆盖', '全站强制使用所选字体，代码块与图标不受影响',
         () => state.fontOverride === true,
@@ -3178,7 +3178,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       sec.className = 'svi-modal-section';
       sec.id = 'svi-sec-dynamic';
 
-      sec.appendChild(SviControls.sectionTitle('动态主题调节', 'moon'));
+      sec.appendChild(SviControls.sectionTitle(t('ui.secThemeTitle', '动态主题'), 'moon'));
 
       sec.appendChild(SviControls.infoLine('作用于背景替换引擎的生成配色 (非滤镜路径)；仅当本站卡片开启「背景替换」时可见效果，变更立即重扫生效。').row);
 
@@ -3318,7 +3318,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       sec.className = 'svi-modal-section';
       sec.id = 'svi-sec-scheduler';
 
-      sec.appendChild(SviControls.sectionTitle('定时模式', 'clock'));
+      sec.appendChild(SviControls.sectionTitle(t('ui.secScheduleTitle', '定时模式'), 'clock'));
 
       const hours = [];
       for (let h = 0; h < 24; h++) hours.push({ v: String(h), label: h + ' 时', describe: '' });
@@ -3365,7 +3365,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.js';
       sec.className = 'svi-modal-section';
       sec.id = 'svi-sec-lists';
 
-      sec.appendChild(SviControls.sectionTitle('站点名单', 'list'));
+      sec.appendChild(SviControls.sectionTitle(t('ui.secListsTitle', '站点名单'), 'list'));
 
       const modeRow = SviControls.selectRow('站点管理模式', '控制脚本在哪些站点生效',
         [

@@ -9,7 +9,7 @@ import { tText } from '../i18n/index.js';
   // 断言的键面：每条 item 的 key 必须存在于 DEFAULT_PREFS；`kind` 决定用哪个控件渲染。
   // 注意：这里的标签文案**照搬面板自身的行定义**（构建期机械抽取，非另写一份），R2 面板重建后两处同源。
   export const SVI_SETTINGS_SCHEMA = [
-    { id: "appearance", title: "外观与画面", items: [
+    { id: "appearance", title: "画面外观", items: [
       { key: "presetId", tier: "basic", kind: "select", label: "反色预设", hint: "整体配色取向", options: [["soft-gray", "柔和灰"], ["amoled", "夜间纯黑"], ["custom", "自定义"]] },
       { key: "hoverRestore", tier: "basic", kind: "toggle", label: "悬停显示原图", hint: "悬停已反色图片时临时显示原图，移出后恢复反色视图" },
       { key: "brightness", kind: "slider", label: "画面亮度", hint: "反色后的暗化微调", min: 0.5, max: 1.5, step: 0.01, unit: "" },
@@ -88,7 +88,7 @@ import { tText } from '../i18n/index.js';
     { id: "shield", title: "原色屏蔽", items: [
       { key: "shieldColors", kind: "colorList", label: "屏蔽列表", hint: "加入列表的原始颜色永不转换，背景替换与图片反色都会跳过，适合保护品牌色与警示色", addLabel: "添加屏蔽颜色", emptyText: "暂无屏蔽颜色" },
     ] },
-    { id: "site", title: "本站设置", items: [
+    { id: "site", title: "站点规则", items: [
       { key: "rulesEnabled", kind: "toggle", label: "内置种子规则", hint: "内置站点规则库作为兜底层，学习规则优先于它" },
       { key: "learnHits", kind: "slider", label: "学习命中阈值", hint: "同一特征手动修正达此次数后自动生效", min: 2, max: 6, step: 1, unit: "次" },
       // 元素级规则 (v6.4 R2b 补): 面板侧由 SviControls.listEditor 承载 (此前是手写表单 + 手写列表刷新)。
@@ -112,17 +112,19 @@ import { tText } from '../i18n/index.js';
       { key: "siteBlacklist", tier: "basic", kind: "text", label: "黑名单域名", hint: "每行一个，如 *.163.com", rows: 3 },
       { key: "siteWhitelist", tier: "basic", kind: "text", label: "白名单域名", hint: "每行一个", rows: 3 },
     ] },
-    { id: "theme", title: "动态主题调节", items: [
+    { id: "guard", title: "加载保护", items: [
       { key: "flashGuardLevel", tier: "basic", kind: "select", label: "加载前保护（防白闪）", hint: "页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底。"], ["media", "文档黑底 + 元素遮罩", "另对新插入的媒体先深色占位，判定后放行（默认）。"]] },
       { key: "maskPending", kind: "toggle", label: "元素遮罩（pending 遮罩）", hint: "media 档下对\"本站已知会反色\"的新插入媒体先用深色占住它的位置（不是把它藏起来——藏起来只会露出背后的白底），等判定出结果再放行。临时结论不算数，只有权威结论（或预算兜底）才摘罩；判定失败立即放行原图。三层预算兜底：总时长 / 元素数 / 单元素超时。按 Esc（有东西被遮住时）或点下方按钮可一次性显示全部并暂停本会话" },
       { key: "maskBudgetMs", kind: "slider", label: "遮罩总时长预算", hint: "超过即全部摘罩放行（防\"页面一直白/一直黑\"）", min: 200, max: 5000, step: 100, unit: "ms" },
       { key: "maskMaxElements", kind: "slider", label: "遮罩元素数上限", hint: "同时最多遮住多少个元素（超出部分不打标）", min: 1, max: 500, step: 1, unit: "个" },
       { key: "siteInvertRate", kind: "slider", label: "本站启用门 · 历史反色率", hint: "上次在本站的反色率超过此值判定为高反色率站点（首访也会先遮罩避免白色占位）", min: 0.05, max: 0.95, step: 0.05, unit: "" },
+    ] },
+    { id: "theme", title: "动态主题", items: [
       { key: "bgTone", kind: "select", label: "色调", hint: "背景与边框的主题基调", options: [["pure-black", "纯黑", "默认基调，纯黑背景，对比最强。"], ["dark-gray", "深灰", "纯黑抬升为深灰底，长时间阅读更柔和。"], ["warm-black", "暖黑", "低色温暖底，夜间护眼。"]] },
       { key: "bgBrightness", kind: "slider", label: "页面亮度", hint: "动态主题生成配色的整体亮度倍率", min: 0.6, max: 1.4, step: 0.05, unit: "倍" },
       { key: "bgContrast", kind: "slider", label: "页面对比度", hint: "动态主题生成配色的整体对比度倍率", min: 0.7, max: 1.5, step: 0.05, unit: "倍" },
     ] },
-    { id: "readability", title: "字体与可读性", items: [
+    { id: "readability", title: "字体排版", items: [
       { key: "fontOverride", tier: "basic", kind: "toggle", label: "字体覆盖", hint: "全站强制使用所选字体，代码块与图标不受影响" },
       { key: "fontFamilyPreset", kind: "select", label: "字体风格", hint: "字体覆盖开启时使用的字体族", options: [["sans", "无衬线", "系统默认无衬线，界面最清晰。"], ["serif", "衬线", "宋体质感，适合长文阅读。"], ["mono", "等宽", "等宽字体，代码风格。"], ["rounded", "圆体", "圆滑字形，柔和护眼。"]] },
       { key: "textStroke", kind: "slider", label: "文字描边", hint: "给正文文字加细描边提升对比，0 为关闭", min: 0, max: 1, step: 0.05, unit: "px" },
@@ -134,7 +136,7 @@ import { tText } from '../i18n/index.js';
       { key: "scheduleStart", kind: "hour", label: "开始时刻", hint: "进入启用时段的小时" },
       { key: "scheduleEnd", kind: "hour", label: "结束时刻", hint: "退出启用时段的小时 (可跨零点)" },
     ] },
-    { id: "actions", title: "元素动作与撤销", items: [
+    { id: "actions", title: "元素动作", items: [
       { key: "actions.hide.enabled", kind: "toggle", label: "元素屏蔽 (hide)", hint: "Alt+Shift+点击 屏蔽该元素：首次=临时（仅本会话），再点=恢复，第三次=永久（写规则）。Alt+Shift+Z 一键恢复本页临时屏蔽。作用域：元素 · 生效时机：立即" },
       { key: "actions.mask.enabled", kind: "toggle", label: "遮罩 (mask)", hint: "Alt+M 给鼠标所在元素加/取消遮罩；鼠标移入自动揭开，Shift+移入永久解除。作用域：元素 · 生效时机：立即" },
       { key: "maskStyle", kind: "select", label: "遮罩风格", hint: "新加的遮罩使用的预设（已加的遮罩不受影响）", options: [["dim", "暗色半透明", "压暗但保留轮廓 —— 「暂时不想看」。"], ["solid", "全遮挡", "完全盖住 —— 屏蔽干扰区。"], ["frost", "毛玻璃", "模糊化 —— 保留色块与布局感。"]] },
@@ -142,10 +144,14 @@ import { tText } from '../i18n/index.js';
       { key: "maskBlur", kind: "slider", label: "毛玻璃模糊半径", hint: "仅「毛玻璃」风格生效", min: 0, max: 24, step: 1, unit: "px" },
       { key: "actions.dim.enabled", kind: "toggle", label: "全页压暗 (dim)", hint: "整页盖一层压暗蒙层（比反色温和，不改内容颜色，不拦点击）。作用域：全页 · 生效时机：立即" },
       { key: "pageDimOpacity", kind: "slider", label: "压暗不透明度", hint: "0 = 不压暗，0.9 = 接近全黑（移入鼠标可临时揭开）", min: 0, max: 0.9, step: 0.05, unit: "" },
+    ] },
+    { id: "undo", title: "操作撤销", items: [
       { key: "undoEnabled", kind: "toggle", label: "撤销 (Alt+Z)", hint: "把脚本自动做出的结论入「撤销栈」，Alt+Z 逐个回退；批量处理时给一个带「撤销」按钮的提示。仅内存、只记自动结论（手动点击与元素规则不入栈）。作用域：全页 · 生效时机：立即" },
       { key: "undoStackSize", kind: "slider", label: "撤销栈容量", hint: "可回退的最大步数（仅内存，不落盘）", min: 1, max: 100, step: 1, unit: "步" },
       { key: "actionToast", kind: "toggle", label: "操作提示条", hint: "批量处理 ≥3 个元素时弹一条带「撤销」按钮的提示（单张不弹，避免噪音）。作用域：全页 · 生效时机：立即" },
       { key: "errorSentinel", kind: "toggle", label: "误反哨兵", hint: "记录你的手动修正：同一张图 24 小时内被还原 2 次给出说明，同一类元素被还原 3 次提示可一键固化。只记录与提示，不自动写规则。作用域：本站 · 生效时机：立即" },
+    ] },
+    { id: "learning", title: "智能学习", items: [
       { key: "learnGrading", kind: "toggle", label: "hits 分级（强 / 弱规则）", hint: "默认关。开启后：命中 ≥ 强规则门 的学习规则保持现有优先级；已生效但未达强门的规则降为「弱规则」，只能覆盖像素判定、不再压过内置种子规则。开启会改变既有学习规则的行为，故默认关" },
       { key: "learnStrongHits", kind: "slider", label: "强规则门", hint: "命中多少次算「强规则」（仅分级开启时有效）", min: 2, max: 20, step: 1, unit: "次" },
       { key: "learnDemote", kind: "toggle", label: "负反馈降级", hint: "规则命中后若你手动覆盖该元素：该规则命中数归 1；连续 2 次被覆盖则自动禁用（可在 本站规则 列表里点「恢复」）。只减少错误自动化" },
@@ -153,13 +159,18 @@ import { tText } from '../i18n/index.js';
       { key: "shapeMinHosts", kind: "slider", label: "形状先验门", hint: "至少几个不同站点结论一致才采用", min: 2, max: 20, step: 1, unit: "站" },
       { key: "calibrateAuto", kind: "toggle", label: "阈值自校准（自动收紧）", hint: "按你的手动修正自动收紧本站判定阈值 —— 只会收紧（减少误反）；放松只在面板给建议、需你点按钮。可用上方「恢复本站默认阈值」撤销" },
     ] },
-    // 数据与备份: （本区块无可直接承载的偏好项）
+    // 数据管理: （本区块无可直接承载的偏好项）
     // 当前页媒体: （本区块无可直接承载的偏好项）
   ];
   /*! v6.4-SETTINGS-SCHEMA-END */
 
   /*! v6.4-CONTROLS-START */
   export const SviControls = {
+    _tr(s) {
+      if (typeof tText === 'function') return tText(s);
+      if (typeof window !== 'undefined' && window.__sviI18n && typeof window.__sviI18n.tText === 'function') return window.__sviI18n.tText(s);
+      return s;
+    },
     // 基础元素构造器: attrs 支持 class/style/on*/常用属性; children 支持 字符串/节点/数组/null
     h(tag, attrs, ...children) {
       const el = document.createElement(tag);
@@ -197,6 +208,58 @@ import { tText } from '../i18n/index.js';
       };
       appendAll(children);
       return el;
+    },
+
+    // 解耦复用: 按 ID / Key 查表并由单一 Schema 真源渲染标准控件行 (内嵌面板与设置页共用)
+    getSchemaGroup(groupId) {
+      for (let i = 0; i < SVI_SETTINGS_SCHEMA.length; i++) {
+        if (SVI_SETTINGS_SCHEMA[i].id === groupId) return SVI_SETTINGS_SCHEMA[i];
+      }
+      return null;
+    },
+
+    getSchemaItem(key) {
+      for (let i = 0; i < SVI_SETTINGS_SCHEMA.length; i++) {
+        const items = SVI_SETTINGS_SCHEMA[i].items || [];
+        for (let j = 0; j < items.length; j++) {
+          if (items[j].key === key) return items[j];
+        }
+      }
+      return null;
+    },
+
+    renderSchemaRow(item, getVal, onSet, opts) {
+      if (!item) return null;
+      const o = opts || {};
+      const label = o.label != null ? o.label : this._tr(item.label || '');
+      const hint = o.hint != null ? o.hint : this._tr(item.hint || '');
+      if (item.kind === 'toggle') return this.toggleRow(label, hint, getVal, onSet);
+      if (item.kind === 'slider') {
+        const scale = item.scale || 1;
+        const unit = o.unit != null ? o.unit : this._tr(item.unit || '');
+        return this.sliderRow(label, hint,
+          () => {
+            const raw = getVal();
+            return scale !== 1 ? Math.round(raw * scale * 1000) / 1000 : raw;
+          },
+          (v) => onSet(scale !== 1 ? v / scale : v),
+          item.min, item.max, item.step, unit);
+      }
+      if (item.kind === 'select') {
+        const list = o.options || (item.options || []).map((x) => ({ v: x[0], label: this._tr(x[1]), describe: x[2] ? this._tr(x[2]) : '' }));
+        return this.selectRow(label, hint, list, getVal, onSet);
+      }
+      if (item.kind === 'color') return this.colorPicker(label, hint, getVal, onSet);
+      if (item.kind === 'text') return this.textRow(label, hint, getVal, item.rows || 3, onSet, o.placeholder || '');
+      if (item.kind === 'hour') {
+        const hrs = [];
+        for (let h = 0; h < 24; h++) {
+          const s = (h < 10 ? '0' : '') + h + ':00';
+          hrs.push({ v: String(h), label: s, describe: '' });
+        }
+        return this.selectRow(label, hint, hrs, () => String(getVal()), (v) => onSet(parseInt(v, 10) || 0));
+      }
+      return null;
     },
 
     labelBox(label, hint) {
@@ -385,7 +448,7 @@ import { tText } from '../i18n/index.js';
 
     // 提示行 (动态文本走 textContent)
     infoLine(text, cls) {
-      text = tText(text);
+      text = this._tr(text);
       const el = this.h('div', { class: cls || 'svi-hint-line' });
       el.textContent = String(text == null ? '' : text);
       return {
@@ -578,10 +641,10 @@ import { tText } from '../i18n/index.js';
     //   让调用点自己决定怎么持久化 (面板 = savePrefs + 重扫; 设置页 = 写 prefs)。
     //   控件只负责「把列表画出来 + 把用户的新列表交回去」(与其余行工厂同一种 {row, sync} 契约)。
     colorList(label, hint, getList, onChange, opts) {
-      label = tText(label); hint = tText(hint);
+      label = this._tr(label); hint = this._tr(hint);
       const o = opts || {};
-      const addLabel = tText(o.addLabel || '添加');
-      const emptyText = tText(o.emptyText || '暂无颜色');
+      const addLabel = this._tr(o.addLabel || '添加');
+      const emptyText = this._tr(o.emptyText || '暂无颜色');
       const read = () => {
         const v = getList();
         return Array.isArray(v) ? v.slice() : [];

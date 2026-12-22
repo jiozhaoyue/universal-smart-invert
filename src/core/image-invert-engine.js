@@ -42,9 +42,114 @@ import { StatsManager } from './stats-manager.js';
       this.sessionHidden = new Set();  // 本会话临时隐藏的元素 (『全部恢复』用)
       this.hoverTarget = null;         // 最近悬停元素 (Alt+M 的取法, 引擎 mouseover 跟踪)
       this.regionArmed = false;        // 区域遮罩一次性武装拖拽模式
+      this._lastInteracted = null;     // 最近悬停/点击的媒体快照 (供浮图秀/灯箱即时继承)
+      this._stemDecisions = new Map(); // 归一化 URL 词干 → 权威决策 (有界 LRU ≤1000)
       this.init();
       this.bindManualToggle();
+      this.bindViewerInteractionTracker();
       window.__svi_image_engine = this;
+    }
+
+    // 识别浮图秀 / Imagus / HoverZoom / 灯箱 / 弹窗放大预览媒体
+    isViewerOrLightboxMedia(el) {
+      if (!el || el.nodeType !== 1) return false;
+      try {
+        const VIEWER_SEL = '[role="dialog"], dialog, [class*="photoshow" i], [id*="photoshow" i], [class*="imagus" i], [id*="imagus" i], [class*="hoverzoom" i], [class*="lightbox" i], [class*="fancybox" i], [class*="pswp" i], [class*="viewer" i], [class*="medium-zoom" i], [class*="lg-outer" i], [class*="zoom-overlay" i], [class*="image-preview" i], [class*="img-preview" i], [class*="preview-modal" i], [class*="media-modal" i], [class*="photo-modal" i], [class*="fullscreen" i]';
+        if (el.closest && el.closest(VIEWER_SEL)) return true;
+        let cur = el;
+        for (let depth = 0; cur && depth < 6 && cur !== document.documentElement; depth++) {
+          if (typeof window !== 'undefined' && window.getComputedStyle) {
+            const cs = window.getComputedStyle(cur);
+            if (cs) {
+              const z = parseInt(cs.zIndex, 10);
+              if (cs.position === 'fixed' && (cur === el || (isFinite(z) && z >= 100))) return true;
+              if (isFinite(z) && z >= 999 && (cs.position === 'absolute' || cs.position === 'fixed')) return true;
+            }
+          }
+          cur = cur.parentElement;
+        }
+      } catch (e) { /* ignore */ }
+      return false;
+    }
+
+    // 归一化媒体 URL 词干: 剥离常见 CDN 缩略图后缀，使放大原图命中缩略图决策
+    normalizeMediaStem(url) {
+      if (!url || typeof url !== 'string') return '';
+      try {
+        let s = url.trim();
+        if (s.startsWith('data:') || s.startsWith('blob:')) return '';
+        // 去除 B站/OSS/七牛/微博/Twitter 等常见缩略图参数与后缀
+        s = s.replace(/@\d+w(?:_\d+h)?[^/?#]*$/i, '');
+        s = s.replace(/!(?:small|medium|large|thumb|orig|raw|w\d+)[a-z0-9_-]*$/i, '');
+        const qIdx = s.indexOf('?');
+        if (qIdx !== -1) {
+          const base = s.slice(0, qIdx);
+          const query = s.slice(qIdx + 1);
+          if (/(?:x-oss-process|imageView2|imageMogr2|format=|name=|width=|w=|size=|quality=|q=)/i.test(query)) {
+            s = base;
+          }
+        }
+        s = s.replace(/(?:_|-)(?:thumb|thumbnail|small|medium|mid|large|big|orig|original|raw|s|m|l)(\.[a-z0-9]{2,5})$/i, '$1');
+        return s;
+      } catch (e) { return ''; }
+    }
+
+    // 检查元素或其直接浮层祖先是否带活跃 CSS transform (如浮图秀缩放/旋转/拖拽)
+    hasActiveViewerTransform(el) {
+      try {
+        if (!el || typeof window === 'undefined' || !window.getComputedStyle) return false;
+        let cur = el;
+        for (let i = 0; cur && i < 3 && cur !== document.body && cur !== document.documentElement; i++) {
+          const tf = window.getComputedStyle(cur).transform;
+          if (tf && tf !== 'none') return true;
+          cur = cur.parentElement;
+        }
+      } catch (e) { /* ignore */ }
+      return false;
+    }
+
+    // 被动跟踪最近悬停/点击的已决媒体 (零拦截、零 preventDefault，100% 透明兼容浮图秀)
+    bindViewerInteractionTracker() {
+      if (this._trackerBound || typeof document === 'undefined') return;
+      this._trackerBound = true;
+      const onInteract = (e) => {
+        try {
+          const t = e.target;
+          if (!t || t.nodeType !== 1) return;
+          const img = (t.tagName && String(t.tagName).toLowerCase() === 'img')
+            ? t
+            : (t.closest ? t.closest('img, image, input[type="image" i]') : null);
+          if (!img) return;
+          const s = getMediaSrc(img);
+          if (!s) return;
+          const d = this.decisionBySrc.get(s);
+          if (!d || isProvisionalDecision(d) || d.verdict === 'skip') return;
+          this._lastInteracted = {
+            src: s,
+            stem: this.normalizeMediaStem(s),
+            verdict: d.verdict,
+            at: Date.now(),
+          };
+        } catch (err) { /* ignore */ }
+      };
+      try {
+        document.addEventListener('pointerover', onInteract, { capture: true, passive: true });
+        document.addEventListener('mousedown', onInteract, { capture: true, passive: true });
+      } catch (e) { /* ignore */ }
+    }
+
+    // 元素换源 (灯箱切图 / 懒加载替换占位图) 时立即清理旧特效与区域覆盖层，杜绝旧图残留
+    clearStaleMediaState(el, nextSrc) {
+      if (!el || !el.getAttribute) return;
+      try {
+        const prev = el.getAttribute('data-svi-checked-src');
+        if (prev && prev !== nextSrc) {
+          el.removeAttribute('data-svi-checked-src');
+          el.removeAttribute('data-svi-inverted');
+          if (this.fx) this.fx.clearFor(el);
+          if (el.hasAttribute('data-svi-region')) regionRenderUnmount(el, 'src-changed');
+        }
+      } catch (e) { /* ignore */ }
     }
 
     get fx() {
@@ -87,24 +192,46 @@ import { StatsManager } from './stats-manager.js';
       // 首轮 runEagerPass + IO/Mutation 事件完成, 不再以补扫作为主路径 (R3)。
 
       const mo = new MutationObserver((mutations) => {
-        // 变更记录先合并去重, ≤100ms 后批量处理 (性能: 避免高频 DOM 抖动逐条扫描)
+        // 变更记录先合并去重; 浮图秀/灯箱/fixed 预览层走 0ms 即时微任务快路径，其余 ≤80ms 批量处理
+        let urgentViewer = false;
         for (const m of mutations) {
           if (m.type === 'childList') {
             for (const node of m.addedNodes) {
               if (node.nodeType === 1) {
                 this.pendingMutNodes.add(node);
+                if (!urgentViewer) {
+                  const tag = node.tagName ? String(node.tagName).toLowerCase() : '';
+                  if ((tag === 'img' || (node.querySelector && node.querySelector('img'))) &&
+                      (node.parentElement === document.body || node.parentElement === document.documentElement || this.isViewerOrLightboxMedia(node))) {
+                    urgentViewer = true;
+                  }
+                }
               }
             }
           } else if (m.type === 'attributes') {
             const node = m.target;
             if (node && node.nodeType === 1) {
+              const nextSrc = getMediaSrc(node);
+              if (nextSrc) this.clearStaleMediaState(node, nextSrc);
+              // 懒加载占位图替换真实 src/srcset 时强制清旧 checked 标记, 避免 data-src 同值早退
+              if (m.attributeName === 'src' || m.attributeName === 'srcset') {
+                try { node.removeAttribute('data-svi-failed'); node.removeAttribute('data-svi-settled'); } catch (e) { /* ignore */ }
+                try { node.removeAttribute('data-svi-checked-src'); } catch (e) { /* ignore */ }
+                this._attrChangedNodes = this._attrChangedNodes || new WeakSet();
+                this._attrChangedNodes.add(node);
+              }
               this.pendingMutNodes.add(node);
+              if (!urgentViewer && this.isViewerOrLightboxMedia(node)) urgentViewer = true;
             }
           }
         }
         if (this.pendingMutNodes.size) {
-          clearTimeout(this.mutTimer);
-          this.mutTimer = setTimeout(() => this.flushMutations(), 100);
+          if (urgentViewer) {
+            clearTimeout(this.mutTimer);
+            this.mutTimer = setTimeout(() => { this.mutTimer = null; this.flushMutations(); }, 0);
+          } else if (!this.mutTimer) {
+            this.mutTimer = setTimeout(() => { this.mutTimer = null; this.flushMutations(); }, 80);
+          }
         }
       });
 
@@ -169,7 +296,7 @@ import { StatsManager } from './stats-manager.js';
       }
       if (document.hidden) {
         // 页面隐藏时挂起, 稍后重试
-        this.mutTimer = setTimeout(() => this.flushMutations(), 1000);
+        this.mutTimer = setTimeout(() => { this.mutTimer = null; this.flushMutations(); }, 1000);
         return;
       }
       const nodes = Array.from(this.pendingMutNodes);
@@ -181,14 +308,23 @@ import { StatsManager } from './stats-manager.js';
       const handle = (el) => {
         const src = getMediaSrc(el);
         if (!src) { self.observe(el); return; }
+        self.clearStaleMediaState(el, src);
         try {
           if (el.getAttribute && el.getAttribute('data-svi-checked-src') === src) return; // 本元素已决
         } catch (e) { /* ignore */ }
         const known = self.decisionBySrc.get(src);
-        // v4.6 C4: 档 B 临时结论不走快路径继承 —— provisional 快照留给 IO/eager 通道做档位升级重判
         if (known && fastApplied < 200 && !isProvisionalDecision(known)) {
           fastApplied++;
           self.applyDecision(el, src, known);
+          return;
+        }
+        // 浮图秀 / 灯箱 / 弹窗预览不等待 IntersectionObserver，立即进入决策与继承管线
+        const attrSwapped = !!(self._attrChangedNodes && self._attrChangedNodes.has(el));
+        if (attrSwapped) {
+          try { self._attrChangedNodes.delete(el); } catch (e) { /* ignore */ }
+        }
+        if (self.isViewerOrLightboxMedia(el) || attrSwapped) {
+          self.processImage(el);
           return;
         }
         self.observe(el);
@@ -718,19 +854,20 @@ import { StatsManager } from './stats-manager.js';
       //   任何失败 (无掩码 / 祖先截断 / 与滤镜互斥 / 无定位祖先 / 预算超限) 都**返回 false**,
       //   于是自然落回下面的整图路径 —— 这就是「绝不静默失效」的落地方式。
       const isImgTag = !!(el && String(el.tagName || '').toLowerCase() === 'img');
+      const viewerTransformed = this.isViewerOrLightboxMedia(el) && this.hasActiveViewerTransform(el);
       const regionMask = (regionByElement && regionByElement.get(el)) || (src && regionBySrc && regionBySrc.get(String(src))) || null;
       if (wantInvert && state.regionRender === true && regionMask && regionMask.source === 'region') {
-        // 0.7.2-rc.3 优先走硬件 GPU 像素级贴合抠图反色 (原生免疫全屏灯箱 backdrop-filter/opacity/缩放，零狗牙)
+        // 优先走硬件 GPU 像素级贴合抠图反色 (content:url 随浮图秀/灯箱缩放旋转 0px 延迟贴合，零狗牙)
         if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
           applyInvertState(el, false, 'gpu-matte');
           if (fx.enqueueGpuMatte(el, src, regionMask, () => {
-            if (!regionRenderTryMount(el, src)) applyInvertState(el, true, 'pixel');
+            if (viewerTransformed || !regionRenderTryMount(el, src)) applyInvertState(el, true, 'pixel');
           })) {
             return;
           }
         }
-        if (regionRenderTryMount(el, src)) return;
-      } else if (wantInvert && regionRenderTryMount(el, src)) {
+        if (!viewerTransformed && regionRenderTryMount(el, src)) return;
+      } else if (wantInvert && !viewerTransformed && regionRenderTryMount(el, src)) {
         return;
       }
       if (!wantInvert) {
@@ -771,6 +908,15 @@ import { StatsManager } from './stats-manager.js';
       const d = { verdict, reason: reason || '', at: Date.now() };
       if (provisional) d.provisional = true;
       this.decisionBySrc.set(src, d);
+      if (!provisional && verdict !== 'skip' && this._stemDecisions) {
+        const stem = this.normalizeMediaStem(src);
+        if (stem) {
+          if (this._stemDecisions.size >= 1000) {
+            this._stemDecisions.delete(this._stemDecisions.keys().next().value);
+          }
+          this._stemDecisions.set(stem, d);
+        }
+      }
       return d;
     }
 
@@ -934,8 +1080,9 @@ import { StatsManager } from './stats-manager.js';
       // 施行否决, 改判 keep 并记原因 masked-dark (C1)。手动覆盖与元素规则不受影响 (用户
       // 显式意图最高)。仅对尚无快照的 src 计算一次 (C5 decide-once: 首轮吸收本元素几何
       // 证据入快照, 同 src 后续元素复用快照, 绝不重算不翻转)。
+      const isViewerMedia = this.isViewerOrLightboxMedia(img);
       let maskCtx = null;
-      if (!this.decisionBySrc.has(src) && state.maskAware !== false) {
+      if (!isViewerMedia && !this.decisionBySrc.has(src) && state.maskAware !== false) {
         maskCtx = maskedDarkContext(img);
       }
       const maskedVeto = () => {
@@ -995,20 +1142,23 @@ import { StatsManager } from './stats-manager.js';
         return;
       }
 
-      // 5.5 0.7.1 通用视觉与语义先验 (零名单: 圆形头像与页头品牌 Logo 保护 / 标准文档容器内图表与大 SVG 提权)
-      const gPrior = genericMediaPrior(img);
-      if (gPrior.hint === 'protect' && (gPrior.reason === 'round-avatar' || gPrior.reason === 'brand-logo')) {
-        this.applyDecision(img, src, this.recordDecision(src, 'skip', 'generic-prior'));
-        return;
-      }
-      if (gPrior.hint === 'diagram' && !info.contentContext) {
-        info.contentContext = true;
-      }
+      // 5.5 通用视觉与语义先验 (浮图秀/灯箱放大媒体豁免骨架/策略跳过，确保点开放大必适配)
+      if (!isViewerMedia) {
+        const gPrior = genericMediaPrior(img);
+        if (gPrior.hint === 'protect' && (gPrior.reason === 'round-avatar' || gPrior.reason === 'brand-logo')) {
+          this.applyDecision(img, src, this.recordDecision(src, 'skip', 'generic-prior'));
+          return;
+        }
+        if (gPrior.hint === 'diagram' && !info.contentContext) {
+          info.contentContext = true;
+        }
 
-      // 6. 图片策略门 (R4: balanced 默认 —— 正文/大图反色, 封面网格与页面骨架跳过)
-      if (!passesImagePolicy(info)) {
-        this.applyDecision(img, src, this.recordDecision(src, 'skip', 'policy'));
-        return;
+        // 6. 图片策略门 (0.7.2-rc.4: 大尺寸卡片/封面图仅跳过导航骨架与网格贴图, 白底PPT/文档封面进入像素判定确保适配)
+        const isCoverMedia = info.chromeContext && !info.isChromeContext && (info.maxDim | 0) >= 140 && (info.gridSiblings | 0) < 4;
+        if (!passesImagePolicy(info) && !isCoverMedia) {
+          this.applyDecision(img, src, this.recordDecision(src, 'skip', 'policy'));
+          return;
+        }
       }
 
       // v4.6 本地优先 (档 B 止步门): 规则前缀全部未命中 → 绝不做像素分析 (R1: 不以网络为门);
@@ -1305,6 +1455,31 @@ import { StatsManager } from './stats-manager.js';
           this.attachPendingWake(img, src);
           StatsManager.count('overlayInherits');
           return true;
+        }
+        // 扩展匹配 1: CDN 缩略图词干归一化命中 (浮图秀/灯箱加载原图 URL 与缩略图同词干)
+        const stem = this.normalizeMediaStem(src);
+        if (stem && this._stemDecisions && this._stemDecisions.has(stem)) {
+          const sd = this._stemDecisions.get(stem);
+          if (sd && !isProvisionalDecision(sd) && sd.verdict !== 'skip') {
+            const rec = this.recordDecision(src, sd.verdict, 'overlay-inherit', true, true);
+            this.applyDecision(img, src, rec);
+            this.registerPending(img, src);
+            this.attachPendingWake(img, src);
+            StatsManager.count('overlayInherits');
+            return true;
+          }
+        }
+        // 扩展匹配 2: 浮图秀/灯箱刚弹出时继承最近 2.5s 内悬停/点击的缩略图权威结论 (标 provisional，解码后自动复核升级)
+        if (this.isViewerOrLightboxMedia(img) && this._lastInteracted && (Date.now() - this._lastInteracted.at <= 2500)) {
+          const li = this._lastInteracted;
+          if (li.verdict && li.verdict !== 'skip' && li.src !== src) {
+            const rec = this.recordDecision(src, li.verdict, 'overlay-inherit', true, true);
+            this.applyDecision(img, src, rec);
+            this.registerPending(img, src);
+            this.attachPendingWake(img, src);
+            StatsManager.count('overlayInherits');
+            return true;
+          }
         }
       } catch (e) { /* ignore */ }
       return false;

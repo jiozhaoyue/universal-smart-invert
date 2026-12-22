@@ -56,19 +56,22 @@ import { UIController } from './ui-controller.js';
       const de = document.documentElement;
       if (!de) return;
       const prof = getSiteProfile();
-      if (prof.enabled === false) return;
+      if (prof.enabled === false || prof.bgReplace !== true) return;
+      if (externalDarkThemeKind()) return;
       if (!de.dataset.sviFlashguard) {
         de.dataset.sviFlashguard = '1';
-        // 文档起步即深色: 同时覆盖 html/body 与常见的白色画布容器, 绝不留下白色占位
+        // 0.7.2-rc.4: 使用 ::before 伪元素遮幕替代改写 html/body 背景与 color-scheme,
+        // 彻底避免在 document_start 污染计算样式导致 Dark Reader 误判站点自带深色而退出 (黑一下变全白)
         const st = document.createElement('style');
         st.id = 'svi-flashguard';
-        st.textContent = 'html[data-svi-flashguard],html[data-svi-flashguard] body,html[data-svi-flashguard] #main,html[data-svi-flashguard] #content,html[data-svi-flashguard] #app{background:#000!important;color-scheme:dark!important}';
+        st.textContent = 'html[data-svi-flashguard]::before{content:""!important;position:fixed!important;inset:0!important;background:#000!important;z-index:2147483646!important;pointer-events:none!important}';
         (document.head || de).appendChild(st);
       }
       const st = document.getElementById('svi-flashguard');
       let done = false;
       const t0 = Date.now();
       const iv = setInterval(() => {
+        if (externalDarkThemeKind()) { off(); return; }
         // 零白交接: bgr 激活且底色桶就绪即撤; 硬兜底 8s 防卡黑
         if (!de.hasAttribute('data-svi-bgr-on')) return;
         if ((document.body && document.body.hasAttribute('data-svi-bgr-bg')) || Date.now() - t0 > 8000) off();
@@ -122,7 +125,11 @@ import { UIController } from './ui-controller.js';
         embed.style.setProperty('filter', 'invert(0.92) hue-rotate(180deg)', 'important');
         de.setAttribute('data-svi-nonweb', 'pdf-inverted');
       } else if (ct.startsWith('image/')) {
+        de.style.setProperty('background-color', '#0e0e0e', 'important');
         de.setAttribute('data-svi-nonweb', 'image-doc');
+      } else if (ct.startsWith('video/')) {
+        de.style.setProperty('background-color', '#0e0e0e', 'important');
+        de.setAttribute('data-svi-nonweb', 'video-doc');
       } else if (ct === 'text/plain' || ct === 'application/xml' || ct === 'text/xml') {
         de.style.setProperty('background-color', '#f0f0f0', 'important');
         de.style.setProperty('filter', 'invert(0.92) hue-rotate(180deg)', 'important');
