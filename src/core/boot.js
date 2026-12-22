@@ -1,4 +1,4 @@
-import { DEFAULT_PREFS, LOGIN_SELECTORS, SCRIPT_VERSION, SVI_BUILD_VARIANT, SVI_PREFIX, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_ENABLED, closestContextHit, runtime } from './config-constants.js';
+import { DEFAULT_PREFS, LOGIN_SELECTORS, SCRIPT_VERSION, SVI_BUILD_VARIANT, SVI_PREFIX, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_ENABLED, closestContextHit, debugInfo, debugWarn, runtime } from './config-constants.js';
 import { Store } from './store.js';
 import { applyVideoTune, buildVideoTuneFilter, evaluateSitePower, flushPrefsNow, loadState, normalizeElementRules, savePrefs, scheduleActiveNow, setState, state, updateFontCss, updateImageFilterCss } from './state-prefs.js';
 import { ACTIONS, ACTION_MANUAL_SCOPE, MASK_PRESETS, REASON_ZH, SOURCES, actionEnabled, addManualOverride, applyDynamicThemeAdjust, applyInvertState, applyPageDim, applyResolvedAction, arbitrate, calibrate, corrections, effectiveSourceIds, enabledActions, firstMatchingElementRule, getMediaSrc, hash32, hideActionToast, hostMatchesPattern, hslToRgb, isAutoReason, isShieldedColor, learnGradingOn, learnedResolve, manualOverrideKey, manualStateFor, mapBorderToDark, mapDarkToLight, mapLightToDark, maskPseudoAvailable, maskShouldArm, maskedDarkContext, maybeAutoCalibrate, mergeRulesInto, parseColorString, pendingMask, processedLog, profileKey, pushUndo, readActionManual, recordProcessed, relLuminance, resolveElementAction, resolveStage, rgbToHsl, setPeekGate, shapePriorResolve, shapeSignature, shapeSizeBucket, shapeStore, showActionToast, siteMediaStore, sourceDistribution, syncMaskVars, undoEntry, undoLast, undoStack, whenBodyReady } from './utils-actions.js';
@@ -40,7 +40,7 @@ import { UIController } from './ui-controller.js';
       dormant: true,
       version: SCRIPT_VERSION,
     };
-    console.info('[SmartInvert] 检测到另一实例 (userscript/插件) 已接管本页, 本实例休眠启动');
+    debugInfo('[SmartInvert] 检测到另一实例 (userscript/插件) 已接管本页, 本实例休眠启动');
     return;
   }
 
@@ -249,7 +249,7 @@ import { UIController } from './ui-controller.js';
   try {
     siteProfile = getSiteProfile();
   } catch (e) {
-    console.warn('[SmartInvert] Site profile resolve failed:', e);
+    debugWarn('[SmartInvert] Site profile resolve failed:', e);
     try {
       siteProfile = resolveSiteProfile(location.hostname);
     } catch (e2) {
@@ -694,35 +694,35 @@ import { UIController } from './ui-controller.js';
         // v3.2: 引擎就绪后应用视频画面调节 (此时才有活动视频可重组内联链)
         applyVideoTune();
       } catch (e) {
-        console.warn('[SmartInvert] VideoProbeManager init failed:', e);
+        debugWarn('[SmartInvert] VideoProbeManager init failed:', e);
       }
 
       try {
         detector = new LuminanceDetector();
         window.__svi.engines.detector = detector;
       } catch (e) {
-        console.warn('[SmartInvert] LuminanceDetector init failed:', e);
+        debugWarn('[SmartInvert] LuminanceDetector init failed:', e);
       }
 
       try {
         videoFxEngine = new VideoFxEngine(probeManager);
         window.__svi.engines.videoFx = videoFxEngine;
       } catch (e) {
-        console.warn('[SmartInvert] VideoFxEngine init failed:', e);
+        debugWarn('[SmartInvert] VideoFxEngine init failed:', e);
       }
 
       try {
         prefetchScanner = new VideoPrefetchScanner(timelineLearner);
         window.__svi.engines.prefetch = prefetchScanner;
       } catch (e) {
-        console.warn('[SmartInvert] VideoPrefetchScanner init failed:', e);
+        debugWarn('[SmartInvert] VideoPrefetchScanner init failed:', e);
       }
 
       try {
         stateMachine = new HILStateMachine(probeManager, detector, uiController, videoFxEngine);
         window.__svi.engines.hil = stateMachine;
       } catch (e) {
-        console.warn('[SmartInvert] HILStateMachine init failed:', e);
+        debugWarn('[SmartInvert] HILStateMachine init failed:', e);
       }
     }
 
@@ -731,28 +731,28 @@ import { UIController } from './ui-controller.js';
         imageEngine = new ImageInvertEngine();
         window.__svi.engines.image = imageEngine;
       } catch (e) {
-        console.warn('[SmartInvert] ImageInvertEngine init failed:', e);
+        debugWarn('[SmartInvert] ImageInvertEngine init failed:', e);
       }
 
       try {
         imageFxEngine = new ImageFxEngine();
         window.__svi.engines.imageFx = imageFxEngine;
       } catch (e) {
-        console.warn('[SmartInvert] ImageFxEngine init failed:', e);
+        debugWarn('[SmartInvert] ImageFxEngine init failed:', e);
       }
 
       try {
         bgImageEngine = new BgImageEngine();
         window.__svi.engines.bgImage = bgImageEngine;
       } catch (e) {
-        console.warn('[SmartInvert] BgImageEngine init failed:', e);
+        debugWarn('[SmartInvert] BgImageEngine init failed:', e);
       }
 
       try {
         mediaCoverage = new MediaCoverageEngine();
         window.__svi.engines.mediaCoverage = mediaCoverage;
       } catch (e) {
-        console.warn('[SmartInvert] MediaCoverageEngine init failed:', e);
+        debugWarn('[SmartInvert] MediaCoverageEngine init failed:', e);
       }
     }
 
@@ -760,7 +760,7 @@ import { UIController } from './ui-controller.js';
       bgrEngine = new BackgroundReplaceEngine();
       window.__svi.engines.bgReplace = bgrEngine;
     } catch (e) {
-      console.warn('[SmartInvert] BackgroundReplaceEngine init failed:', e);
+      debugWarn('[SmartInvert] BackgroundReplaceEngine init failed:', e);
     }
 
     // UI 仅在顶层框架构建; iframe 中引擎静默运行
@@ -768,7 +768,7 @@ import { UIController } from './ui-controller.js';
       try {
         uiController.bindStateMachine(stateMachine);
       } catch (e) {
-        console.warn('[SmartInvert] UI init failed:', e);
+        debugWarn('[SmartInvert] UI init failed:', e);
       }
     }
 
@@ -786,7 +786,7 @@ import { UIController } from './ui-controller.js';
   } else if (IS_TOP_FRAME) {
     // 开机即禁用: 引擎不启动, 胶囊折叠为电源态, 可随时热启用
     window.__svi.disabled = true;
-    console.info('[SmartInvert] 本站点已被用户设置禁用 (胶囊为电源态, 可热启用)');
+    debugInfo('[SmartInvert] 本站点已被用户设置禁用 (胶囊为电源态, 可热启用)');
     whenBodyReady(() => {
       try { uiController.buildUI(); } catch (e) { /* ignore */ }
       try { uiController.setSiteOffState(true); } catch (e) { /* ignore */ }

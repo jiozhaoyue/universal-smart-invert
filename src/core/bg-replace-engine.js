@@ -1,4 +1,4 @@
-import { BGR_SKIP_TAGS_RE, LOGIN_SELECTORS } from './config-constants.js';
+import { BGR_SKIP_TAGS_RE, LOGIN_SELECTORS, debugWarn } from './config-constants.js';
 import { state } from './state-prefs.js';
 import { applyDynamicThemeAdjust, bucketKey, isShieldedColor, mapBorderToDark, mapDarkToLight, mapLightToDark, parseColorString, parseShieldColors, quantizeRgb, relLuminance, requestIdle, rgbToHex } from './utils-actions.js';
 import { getSiteProfile, mountStyleNode } from './site-rules.js';
@@ -399,7 +399,7 @@ import { StatsManager } from './stats-manager.js';
     try {
       applyBackgroundReplace(active);
     } catch (e) {
-      console.warn('[SmartInvert] 页级暗化切换失败:', e);
+      debugWarn('[SmartInvert] 页级暗化切换失败:', e);
     }
   }
 
@@ -413,7 +413,7 @@ import { StatsManager } from './stats-manager.js';
         engine.deactivate();
       }
     } catch (e) {
-      console.warn('[SmartInvert] bgReplace toggle failed:', e);
+      debugWarn('[SmartInvert] bgReplace toggle failed:', e);
     }
   }
 

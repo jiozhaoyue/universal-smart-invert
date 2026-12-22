@@ -1,8 +1,9 @@
-import { runtime } from './config-constants.js';
+import { PRESETS, runtime } from './config-constants.js';
 import { savePrefs, state } from './state-prefs.js';
 import { addManualOverride, getMediaSrc, hash32, manualOverrideKey, manualStateFor, profileKey, showToast } from './utils-actions.js';
 import { getSiteProfile, mountStyleNode } from './site-rules.js';
 import { decodeToCanvas } from './image-pixels.js';
+import { regionRenderUnmount } from './media-coverage-region.js';
 import { transformPixel } from './fx-math.js';
 import { StatsManager } from './stats-manager.js';
 
@@ -25,6 +26,13 @@ import { StatsManager } from './stats-manager.js';
       this.hoverBound = false;
       this.rectBound = false;
       this.pageHideBound = false;
+      this._gpuChecked = false;
+      this._gpuSupported = false;
+      this._gpuCanvas = null;
+      this._gpuGl = null;
+      this._gpuProg = null;
+      this._gpuTexImg = null;
+      this._gpuTexGuide = null;
       this.bindHover();
       this.bindRectCapture();
       this.bindPageHide();
@@ -122,7 +130,371 @@ import { StatsManager } from './stats-manager.js';
       }
     }
 
+
+    // ---- 0.7.2-rc.3 硬件 GPU 像素级边缘贴合抠图反色 (WebGL2 优先, 回退 WebGL1) ----
+    // 复用单张离屏 WebGL 画布 (零上下文泄漏)，结合区域引导图 + 交叉双边边缘吸附 + 白底黑字保护，
+    // 直接渲染至图像本体 content:url(blob)，天然兼容全屏灯箱/弹窗 backdrop-filter/opacity 动画/缩放。
+    gpuMatteAvailable() {
+      if (this._gpuChecked) return this._gpuSupported;
+      this._gpuChecked = true;
+      try {
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+          this._gpuSupported = false;
+          return false;
+        }
+        const c = document.createElement('canvas');
+        const opts = { preserveDrawingBuffer: true, antialias: false, alpha: true, powerPreference: 'high-performance' };
+        const gl = c.getContext('webgl2', opts) || c.getContext('webgl', opts);
+        if (!gl) {
+          this._gpuSupported = false;
+          return false;
+        }
+        const prog = this._buildGpuMatteProgram(gl);
+        if (!prog) {
+          try { const ext = gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch (e) { /* ignore */ }
+          this._gpuSupported = false;
+          return false;
+        }
+        c.addEventListener('webglcontextlost', (e) => {
+          try { e.preventDefault(); } catch (err) { /* ignore */ }
+          this._gpuGl = null;
+          this._gpuProg = null;
+          this._gpuSupported = false;
+        });
+        this._gpuCanvas = c;
+        this._gpuGl = gl;
+        this._gpuProg = prog;
+        this._gpuSupported = true;
+        return true;
+      } catch (e) {
+        this._gpuSupported = false;
+        return false;
+      }
+    }
+
+    _buildGpuMatteProgram(gl) {
+      const VSH = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }`;
+      const FSH = `
+        precision highp float;
+        varying vec2 v_uv;
+        uniform sampler2D u_image;
+        uniform sampler2D u_guide;
+        uniform vec2 u_texel;
+        uniform float u_lumCutoff;
+        uniform float u_satCutoff;
+        uniform float u_brightness;
+        uniform float u_contrast;
+        uniform float u_saturate;
+
+        float pixelLightProb(vec3 c, float lumCut, float satCut) {
+          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float mx = max(c.r, max(c.g, c.b));
+          float mn = min(c.r, min(c.g, c.b));
+          float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+          float wL = smoothstep(lumCut - 0.11, lumCut + 0.06, lum);
+          float wS = 1.0 - smoothstep(max(0.08, satCut - 0.14), min(0.55, satCut + 0.06), sat);
+          return wL * wS;
+        }
+
+        void main() {
+          vec4 px = texture2D(u_image, v_uv);
+          if (px.a < 0.03) {
+            gl_FragColor = px;
+            return;
+          }
+          vec3 c = px.rgb;
+          float lumCut = u_lumCutoff / 255.0;
+          float satCut = u_satCutoff;
+          float pSelf = pixelLightProb(c, lumCut, satCut);
+          vec2 gSelf = texture2D(u_guide, v_uv).rg;
+          float guideSelf = max(gSelf.r, gSelf.g * 0.72);
+
+          // 8 邻域交叉双边边缘吸附: 将低频引导掩码精确贴合到 1px 真实物体轮廓，消除锯齿与狗牙
+          float wSum = 1.0;
+          float gAcc = guideSelf;
+          float bgLightAcc = pSelf;
+          float bgWeight = 1.0;
+
+          vec2 dirs[8];
+          dirs[0] = vec2( 1.0,  0.0);
+          dirs[1] = vec2(-1.0,  0.0);
+          dirs[2] = vec2( 0.0,  1.0);
+          dirs[3] = vec2( 0.0, -1.0);
+          dirs[4] = vec2( 0.7071,  0.7071);
+          dirs[5] = vec2(-0.7071,  0.7071);
+          dirs[6] = vec2( 0.7071, -0.7071);
+          dirs[7] = vec2(-0.7071, -0.7071);
+
+          for (int i = 0; i < 8; i++) {
+            vec2 uv1 = clamp(v_uv + dirs[i] * u_texel * 1.5, 0.0, 1.0);
+            vec3 c1 = texture2D(u_image, uv1).rgb;
+            vec3 d1 = c1 - c;
+            float wr1 = exp(-dot(d1, d1) * 28.0);
+            vec2 g1 = texture2D(u_guide, uv1).rg;
+            gAcc += max(g1.r, g1.g * 0.72) * wr1;
+            wSum += wr1;
+
+            vec2 uv2 = clamp(v_uv + dirs[i] * u_texel * 3.5, 0.0, 1.0);
+            vec3 c2 = texture2D(u_image, uv2).rgb;
+            bgLightAcc += pixelLightProb(c2, lumCut, satCut);
+            bgWeight += 1.0;
+          }
+
+          float gRefined = gAcc / wSum;
+          float localLightBg = bgLightAcc / bgWeight;
+
+          float mx = max(c.r, max(c.g, c.b));
+          float mn = min(c.r, min(c.g, c.b));
+          float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+
+          // 1) 浅色底像素: 抗锯齿平滑软掩码
+          float matteLight = smoothstep(0.18, 0.52, pSelf * (0.35 + 0.85 * gRefined));
+          // 2) 浅色纸面上的细深色文字/线条: 同步反色为清晰浅字，避免黑字沉入深底
+          float textOnPaper = smoothstep(0.45, 0.75, gSelf.r)
+                            * smoothstep(0.24, 0.56, localLightBg)
+                            * (1.0 - smoothstep(0.16, 0.34, sat));
+          // 3) 非浅色主体区域硬保护: 彩色插图、人物、深色 UI 保持原色
+          float regionGate = smoothstep(0.12, 0.38, max(gRefined, gSelf.r));
+          float matte = clamp(max(matteLight, textOnPaper) * regionGate, 0.0, 1.0);
+
+          vec3 inv = vec3(1.0) - c;
+          mat3 hr = mat3(-0.574, 0.426, 0.426, 1.430, 0.430, 1.430, 0.144, 0.144, -0.856);
+          vec3 invCol = clamp(hr * inv, 0.0, 1.0);
+          invCol = invCol * u_brightness;
+          invCol = (invCol - 0.5) * u_contrast + 0.5;
+          float invLum = dot(invCol, vec3(0.299, 0.587, 0.114));
+          invCol = mix(vec3(invLum), invCol, u_saturate);
+
+          vec3 outc = mix(c, clamp(invCol, 0.0, 1.0), matte);
+          gl_FragColor = vec4(outc, px.a);
+        }`;
+      const compile = (type, src) => {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      };
+      try {
+        const vs = compile(gl.VERTEX_SHADER, VSH);
+        const fs = compile(gl.FRAGMENT_SHADER, FSH);
+        if (!vs || !fs) return null;
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const aPos = gl.getAttribLocation(prog, 'a_pos');
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+        const makeTex = () => {
+          const t = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          return t;
+        };
+        this._gpuTexImg = makeTex();
+        this._gpuTexGuide = makeTex();
+        gl.useProgram(prog);
+        const uni = {};
+        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate']) {
+          uni[name] = gl.getUniformLocation(prog, name);
+        }
+        return { prog, uni };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    gpuMatteCacheKey(src, mask) {
+      const b = state.presetId === 'custom' ? state.brightness : (PRESETS[state.presetId] ? PRESETS[state.presetId].brightness : 0.92);
+      const c = state.presetId === 'custom' ? state.contrast : (PRESETS[state.presetId] ? PRESETS[state.presetId].contrast : 0.90);
+      const s = state.presetId === 'custom' ? state.saturate : (PRESETS[state.presetId] ? PRESETS[state.presetId].saturate : 1.0);
+      const lum = state.imgLumCutoff || 180;
+      return ['gpu-matte', src, mask ? (mask.gw + 'x' + mask.gh + ':' + mask.coverage.toFixed(3)) : '', lum, b, c, s].join('|');
+    }
+
+    enqueueGpuMatte(el, src, mask, onFallback) {
+      if (!el || !src || !mask || !this.gpuMatteAvailable()) {
+        if (typeof onFallback === 'function') onFallback();
+        return false;
+      }
+      const key = this.gpuMatteCacheKey(src, mask);
+      const cached = this.lru.get(key);
+      if (cached && cached.blobUrl) {
+        cached.usedAt = Date.now();
+        try { regionRenderUnmount(el, 'gpu-matte'); } catch (e) { /* ignore */ }
+        this.applyTo(el, cached.fxId, cached.blobUrl, key);
+        return true;
+      }
+      if (this.queuedKeys.has(key)) {
+        for (const job of this.queue) {
+          if (job.key === key) {
+            job.targets.push(el);
+            if (typeof onFallback === 'function') job.fallbacks.push(onFallback);
+          }
+        }
+        return true;
+      }
+      this.queue.push({
+        kind: 'gpu-matte',
+        key,
+        el,
+        src,
+        mask,
+        targets: [el],
+        fallbacks: typeof onFallback === 'function' ? [onFallback] : [],
+      });
+      this.queuedKeys.add(key);
+      this.pump();
+      return true;
+    }
+
+    async processGpuMatte(job) {
+      const { key, src, mask } = job;
+      const runFallbacks = () => {
+        for (let i = 0; i < (job.fallbacks || []).length; i++) {
+          try { job.fallbacks[i](); } catch (e) { /* ignore */ }
+        }
+      };
+      const drawable = job.targets.find((el) => el && el.isConnected) || job.el;
+      if (!drawable || !this._gpuGl || !this._gpuProg || !this._gpuCanvas) {
+        runFallbacks();
+        return;
+      }
+      const decoded = await decodeToCanvas(drawable, src, 2560);
+      if (!decoded || !decoded.canvas || !job.targets.some((el) => el && el.isConnected)) {
+        runFallbacks();
+        return;
+      }
+      const srcCanvas = decoded.canvas;
+      const w = srcCanvas.width;
+      const h = srcCanvas.height;
+      const gl = this._gpuGl;
+      if (!gl || (gl.isContextLost && gl.isContextLost())) {
+        runFallbacks();
+        return;
+      }
+      try {
+        if (this._gpuCanvas.width !== w || this._gpuCanvas.height !== h) {
+          this._gpuCanvas.width = w;
+          this._gpuCanvas.height = h;
+        }
+        gl.viewport(0, 0, w, h);
+        gl.useProgram(this._gpuProg.prog);
+        const uni = this._gpuProg.uni;
+
+        // 纹理 0: 原始全分辨率图像
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this._gpuTexImg);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+        gl.uniform1i(uni.u_image, 0);
+
+        // 纹理 1: 区域引导图 (R=形态学连通域掩码, G=原始浅色分布)
+        const gw = mask.gw || 16;
+        const gh = mask.gh || gw;
+        const gPixels = new Uint8Array(gw * gh * 4);
+        const rawL = mask.rawLight && mask.rawLight.length === gw * gh ? mask.rawLight : mask.data;
+        for (let i = 0; i < gw * gh; i++) {
+          gPixels[i * 4] = mask.data[i] ? 255 : 0;
+          gPixels[i * 4 + 1] = rawL[i] ? 255 : 0;
+          gPixels[i * 4 + 2] = 0;
+          gPixels[i * 4 + 3] = 255;
+        }
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this._gpuTexGuide);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, gPixels);
+        gl.uniform1i(uni.u_guide, 1);
+
+        let b = 0.92;
+        let c = 0.90;
+        let s = 1.0;
+        if (state.presetId === 'custom') {
+          b = state.brightness;
+          c = state.contrast;
+          s = state.saturate;
+        } else if (PRESETS[state.presetId]) {
+          b = PRESETS[state.presetId].brightness;
+          c = PRESETS[state.presetId].contrast;
+          s = PRESETS[state.presetId].saturate;
+        }
+        gl.uniform2f(uni.u_texel, 1 / Math.max(1, w), 1 / Math.max(1, h));
+        gl.uniform1f(uni.u_lumCutoff, state.imgLumCutoff || 180);
+        gl.uniform1f(uni.u_satCutoff, 0.34);
+        gl.uniform1f(uni.u_brightness, b);
+        gl.uniform1f(uni.u_contrast, c);
+        gl.uniform1f(uni.u_saturate, s);
+
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      } catch (e) {
+        runFallbacks();
+        return;
+      }
+
+      const blob = await new Promise((resolve) => {
+        try { this._gpuCanvas.toBlob(resolve, 'image/png'); } catch (e) { resolve(null); }
+      });
+      if (!blob) {
+        runFallbacks();
+        return;
+      }
+
+      while (this.lru.size >= this.lruMax) {
+        const oldestKey = this.lru.keys().next().value;
+        const oldest = this.lru.get(oldestKey);
+        this.lru.delete(oldestKey);
+        if (oldest && oldest.blobUrl) {
+          if (Date.now() - (oldest.usedAt || 0) > 60000) {
+            try { URL.revokeObjectURL(oldest.blobUrl); } catch (e) { /* ignore */ }
+            if (this._rules && this._rules.delete(oldestKey) && this.styleNode) {
+              this.styleNode.textContent = Array.from(this._rules.values()).join('\n');
+            }
+          } else {
+            this.pendingRevoke.push(oldest.blobUrl);
+          }
+        }
+      }
+      if (this.pendingRevoke.length > 400) {
+        for (const url of this.pendingRevoke.splice(0, this.pendingRevoke.length - 200)) {
+          try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+        }
+      }
+
+      const blobUrl = URL.createObjectURL(blob);
+      const fxId = 'fx' + hash32(key);
+      const entry = { blobUrl, fxId, at: Date.now(), usedAt: Date.now() };
+      this.lru.set(key, entry);
+      for (const el of job.targets) {
+        if (el && el.isConnected) {
+          try { regionRenderUnmount(el, 'gpu-matte'); } catch (e) { /* ignore */ }
+          this.applyTo(el, fxId, blobUrl, key);
+        }
+      }
+      StatsManager.count('imgFxTransforms');
+    }
+
     async process(job) {
+      if (job && job.kind === 'gpu-matte') {
+        await this.processGpuMatte(job);
+        return;
+      }
       const { key, src, mode, params } = job;
       const drawable = job.targets.find((el) => el.isConnected) || job.el;
       const decoded = await decodeToCanvas(drawable, src, 4096);

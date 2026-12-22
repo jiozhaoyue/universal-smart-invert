@@ -1,4 +1,4 @@
-import { LEGACY_KEY, PREFS_KEY, STATS_KEY, SVI_PREFIX } from './config-constants.js';
+import { LEGACY_KEY, PREFS_KEY, STATS_KEY, SVI_PREFIX, debugWarn } from './config-constants.js';
 import { state } from './state-prefs.js';
 
   // ==========================================
@@ -394,7 +394,7 @@ import { state } from './state-prefs.js';
         Promise.resolve(this._api.set(logical, JSON.stringify(value))).catch(() => { /* ignore */ });
         for (const k of this.mirror.keys()) this.pending.add(k); // 其余键也迁到 local
         this._scheduleFlushSoon();
-        try { console.warn('[SmartInvert] chrome.storage.sync 配额受限, 已降级到 chrome.storage.local (数据不丢失)'); } catch (e) { /* ignore */ }
+        try { debugWarn('[SmartInvert] chrome.storage.sync 配额受限, 已降级到 chrome.storage.local (数据不丢失)'); } catch (e) { /* ignore */ }
       } catch (e) { /* ignore */ }
     },
 
@@ -496,7 +496,7 @@ import { state } from './state-prefs.js';
             writeLogicalAsync(this, logical, this.mirror.get(logical), asUnload);
           } else {
             if (asUnload && this.staleForUnload(logical)) {
-              try { console.warn('[SmartInvert] 卸载回写已跳过: 远端 ' + logical + ' 比本页新 (跨界面同步仲裁)'); } catch (e) { /* ignore */ }
+              try { debugWarn('[SmartInvert] 卸载回写已跳过: 远端 ' + logical + ' 比本页新 (跨界面同步仲裁)'); } catch (e) { /* ignore */ }
               continue;
             }
             writeLogical(logical, this.mirror.get(logical));
@@ -517,7 +517,7 @@ import { state } from './state-prefs.js';
             let remoteRev = 0;
             try { remoteRev = Number(await store._api.get(store.revKeyOf(logical))) || 0; } catch (e) { /* ignore */ }
             if (remoteRev > (store._revSeen.get(logical) || 0)) {
-              try { console.warn('[SmartInvert] 卸载回写已跳过: 远端 ' + logical + ' 比本页新 (跨界面同步仲裁)'); } catch (e) { /* ignore */ }
+              try { debugWarn('[SmartInvert] 卸载回写已跳过: 远端 ' + logical + ' 比本页新 (跨界面同步仲裁)'); } catch (e) { /* ignore */ }
               return;
             }
           }

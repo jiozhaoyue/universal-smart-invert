@@ -272,12 +272,24 @@ import { StatsManager } from './stats-manager.js';
     // 场景判定结果应用; timeBased=true 时使用时间维退出迟滞 (rVFC 高频路径); immediate=true 跳过退出迟滞与冷却 (seeked)
     applySceneResult(result, timeBased, immediate) {
       const newScene = result.scene;
-      // 0.7.2-rc.1 高对比混合帧视频两层局部反色 (如一半白PPT+一半暗IDE): 仅反白区、保留暗区
+      // 0.7.2-rc.3 高对比混合帧视频局部反色 (如一半白PPT+一半暗IDE):
+      // 优先走硬件 GPU 两阶段交叉双边像素级实时抠图 (60fps 零滞后零狗牙)，WebGL 不可用/跨域污染时回落 CSS 两层遮罩
       try {
         const vid = this.probe && this.probe.currentVideo;
         if (vid && state.regionRender === true && state.regionStaticOnly !== true && typeof result.whiteRatio === 'number') {
           const wr = result.whiteRatio;
+          const vfx = this.videoFx || (window.__svi && window.__svi.engines ? window.__svi.engines.videoFx : null);
+          const isVideoTag = String(vid.tagName || '').toLowerCase() === 'video';
           if (wr >= 0.08 && wr < 0.92) {
+            if (isVideoTag && vfx && vfx.available && state.videoFxMode === 'off' && typeof vfx.syncSmartMatte === 'function') {
+              if (vfx.syncSmartMatte(vid, true)) {
+                if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) regionRenderUnmount(vid, 'gpu-matte');
+                vid.style.removeProperty('filter');
+                if (runtime.invertActive) this.setInvertState(vid, false, 'region-takeover');
+                this.ui && this.ui.updateStatusBadge();
+                return;
+              }
+            }
             const now = Date.now();
             if (immediate || !this._lastVideoRegionAt || (now - this._lastVideoRegionAt >= 100)) {
               this._lastVideoRegionAt = now;
@@ -290,8 +302,13 @@ import { StatsManager } from './stats-manager.js';
             } else if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) {
               return;
             }
-          } else if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) {
-            regionRenderUnmount(vid, 'whole-or-dark');
+          } else {
+            if (vfx && vfx.state && vfx.state.smartMatte && typeof vfx.syncSmartMatte === 'function') {
+              vfx.syncSmartMatte(vid, false);
+            }
+            if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) {
+              regionRenderUnmount(vid, 'whole-or-dark');
+            }
           }
         }
       } catch (e) { /* ignore */ }

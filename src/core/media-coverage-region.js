@@ -430,7 +430,8 @@ import { StatsManager } from './stats-manager.js';
         }
       } catch (e) { /* ignore → 按可用处理 */ }
       const verdict = regionRootVerdict(styles);
-      if (this.rootCache && typeof this.rootCache.set === 'function') {
+      // 弹窗/全屏灯箱渐入动画期间 opacity<1 是瞬态，严禁永久缓存为失败导致退化全图反色
+      if (verdict.reason !== 'ancestor-opacity' && this.rootCache && typeof this.rootCache.set === 'function') {
         this.rootCache.set(el, { epoch: this.epoch, verdict: verdict });
       }
       return verdict;
@@ -641,6 +642,22 @@ import { StatsManager } from './stats-manager.js';
           img.data[i * 4 + 3] = on;       // 反色处不透明, 其余全透明
         }
         ctx.putImageData(img, 0, 0);
+        // 平滑上采样抗锯齿: 避免低分辨率 16×16 网格直接拉伸出"狗牙"阶梯
+        const outN = Math.min(128, Math.max(n, n * 4));
+        if (outN > n && typeof ctx.drawImage === 'function') {
+          try {
+            const up = doc.createElement('canvas');
+            up.width = outN;
+            up.height = outN;
+            const uctx = up.getContext('2d');
+            if (uctx) {
+              uctx.imageSmoothingEnabled = true;
+              if ('imageSmoothingQuality' in uctx) uctx.imageSmoothingQuality = 'high';
+              uctx.drawImage(cv, 0, 0, outN, outN);
+              return up.toDataURL('image/png');
+            }
+          } catch (e2) { /* fallback to base canvas */ }
+        }
         return cv.toDataURL('image/png');
       } catch (e) { return ''; }
     },

@@ -1194,6 +1194,8 @@ const pollUntil = (pred, cb) => {
   const RKEY = VKEY + '.rev';
   const warns = [];
   const origWarn = console.warn;
+  const prevDebug = globalThis.__svi_debug;
+  globalThis.__svi_debug = true;
   console.warn = (...a) => { warns.push(a.map(String).join(' ')); };
 
   try {
@@ -1242,11 +1244,13 @@ const pollUntil = (pred, cb) => {
     assert.deepStrictEqual(fresh.mirror.get(KEY), { v: 3 }, '8e-5: 装载后镜像必须是真值');
 
     console.warn = origWarn;
+    globalThis.__svi_debug = prevDebug;
     delete storageData[VKEY];
     delete storageData[RKEY];
     console.log('✓ v6.4 R2e 单测 passed: 版本旁路键随写入落盘 / 装载时读回版本且不入镜像 / 卸载回写仲裁跳过陈旧值并告警 / 常规写入不受影响且推进版本');
   } catch (e) {
     console.warn = origWarn;
+    globalThis.__svi_debug = prevDebug;
     throw e;
   }
 }
@@ -5996,4 +6000,66 @@ setTimeout(() => {
     '0.7.1: manifest.description 须完整以句号结尾且 <=132 字符, 实测 ' + extMan.description);
 
   console.log('✓ 0.7.2 单测 passed: 24 真ESM模块 / esbuild真打包逐字节一致 / ' + expKeys.length + '条schema双语+全部UI词条100%对齐 / 通用视觉先验主链 / manifest 无截断');
+})();
+
+/* ── 0.7.2-rc.3 回归测试：零控制台噪音 / 品牌 Logo 防狗牙 / GPU 像素级抠图(图+视频) / Gemini 全屏防退化 ── */
+(function test072Rc3() {
+  const ROOT = __dirname;
+  const userSrc = fs.readFileSync(path.join(ROOT, 'universal-smart-invert.user.js'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(ROOT, 'scripts/extension-src/sw.js'), 'utf8');
+  const buildExtSrc = fs.readFileSync(path.join(ROOT, 'scripts/build-extension.js'), 'utf8');
+
+  // 1) 零控制台噪音：捆绑后的 userscript 除 debugInfo/debugWarn 定义体内外，不得直接调用 console.info/warn/log
+  const stripped = userSrc
+    .replace(/function debugInfo[\s\S]*?\n\s*\}/g, '')
+    .replace(/function debugWarn[\s\S]*?\n\s*\}/g, '');
+  const bareConsoleHits = stripped.match(/\bconsole\.(info|warn|log)\s*\(/g) || [];
+  assert.strictEqual(bareConsoleHits.length, 0,
+    '0.7.2-rc.3: 捆绑脚本不得残留裸 console.info/warn/log 调用，实测: ' + bareConsoleHits.join(', '));
+
+  // 2) debugInfo / debugWarn 默认静默，仅在 __svi_debug === true 时输出
+  const cfgSrc = fs.readFileSync(path.join(ROOT, 'src/core/config-constants.js'), 'utf8');
+  assert.ok(cfgSrc.includes('__svi_debug === true'), '0.7.2-rc.3: debugInfo/debugWarn 必须受 __svi_debug === true 门控');
+
+  // 3) 扩展后台 SW 提额至 12MB 且对 401/403 带 credentials:'include' 重试；content script 跨域失败禁降级页面 fetch
+  assert.ok(/SVI_MAX_BYTES\s*=\s*12\s*\*\s*1024\s*\*\s*1024/.test(swSrc),
+    '0.7.2-rc.3: sw.js SVI_MAX_BYTES 必须为 12MB 以支持高清全屏图');
+  assert.ok(swSrc.includes("credentials: 'include'"),
+    '0.7.2-rc.3: sw.js 必须对鉴权图片支持 credentials: include 重试');
+  assert.ok(buildExtSrc.includes('__sviIsSafePageFetch'),
+    '0.7.2-rc.3: build-extension.js 必须限制仅同源/data/blob 走页面 fetch，禁止跨域红字刷屏');
+
+  // 4) 品牌 Logo / Linux.do 图标保护（LOGO_META_RE + chrome 宽幅 Logo + brand-logo 先验 + 局部反色尺寸/占比门槛）
+  const pxSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-pixels.js'), 'utf8');
+  const invSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-invert-engine.js'), 'utf8');
+  assert.ok(pxSrc.includes('LOGO_META_RE') && pxSrc.includes('site-logo'),
+    '0.7.2-rc.3: image-pixels.js 必须包含 site-logo 品牌图标正则过滤');
+  assert.ok(pxSrc.includes("reason: 'brand-logo'"),
+    '0.7.2-rc.3: genericMediaPrior 必须识别导航/页头 brand-logo');
+  assert.ok(invSrc.includes("gPrior.reason === 'brand-logo'"),
+    '0.7.2-rc.3: decideImage 必须跳过 brand-logo');
+  assert.ok(invSrc.includes('m.coverage >= 0.16'),
+    '0.7.2-rc.3: finalizeInvert 混合图局部反色门槛必须收紧至 coverage >= 0.16 且有最小尺寸保护');
+
+  // 5) 区域遮罩高画质平滑放大 + 不永久缓存瞬态 ancestor-opacity（修复全屏灯箱渐显退化）
+  const regSrc = fs.readFileSync(path.join(ROOT, 'src/core/media-coverage-region.js'), 'utf8');
+  assert.ok(regSrc.includes("imageSmoothingQuality = 'high'"),
+    '0.7.2-rc.3: encodeBitmap 必须启用高质量平滑放大消除低分块狗牙');
+  assert.ok(regSrc.includes("reason !== 'ancestor-opacity'"),
+    '0.7.2-rc.3: RegionRenderEngine 不得永久缓存瞬态 ancestor-opacity');
+
+  // 6) GPU WebGL2/1 像素级抠图引擎（图片 + 视频双端）
+  const imgFxSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-fx-engine.js'), 'utf8');
+  const vidFxSrc = fs.readFileSync(path.join(ROOT, 'src/core/video-fx-engine.js'), 'utf8');
+  const hilSrc = fs.readFileSync(path.join(ROOT, 'src/core/hil-state-machine.js'), 'utf8');
+  assert.ok(imgFxSrc.includes('enqueueGpuMatte') && imgFxSrc.includes('powerPreference'),
+    '0.7.2-rc.3: ImageFxEngine 必须提供 WebGL 高性能像素级 GPU 抠图管线');
+  assert.ok(invSrc.includes('fx.enqueueGpuMatte('),
+    '0.7.2-rc.3: ImageInvertEngine 必须优先调度 GPU 像素级抠图');
+  assert.ok(vidFxSrc.includes('syncSmartMatte') && vidFxSrc.includes('FSH_PROB') && vidFxSrc.includes('FSH_BLUR'),
+    '0.7.2-rc.3: VideoFxEngine 必须提供两阶段 FBO GPU 像素级视频抠图管线');
+  assert.ok(hilSrc.includes('syncSmartMatte'),
+    '0.7.2-rc.3: hil-state-machine 必须将混合视频帧接入 VideoFxEngine.syncSmartMatte');
+
+  console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗牙 / GPU像素级图+视频抠图 / Gemini全屏鉴权与防退化');
 })();

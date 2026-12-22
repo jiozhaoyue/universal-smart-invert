@@ -24,25 +24,57 @@ import { StatsManager } from './stats-manager.js';
     detectSupport() {
       try {
         const c = document.createElement('canvas');
-        const gl = c.getContext('webgl', { preserveDrawingBuffer: true, antialias: false });
+        const opts = { preserveDrawingBuffer: true, antialias: false, powerPreference: 'high-performance' };
+        const gl = c.getContext('webgl2', opts) || c.getContext('webgl', opts);
         this.available = !!gl;
-        if (!gl) this.unavailableReason = 'webgl-unavailable';
+        if (!gl) {
+          this.unavailableReason = 'webgl-unavailable';
+        } else {
+          // 立即释放探测上下文，避免触发浏览器 WebGL 上下文数量告警
+          try { const ext = gl.getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch (e2) { /* ignore */ }
+        }
       } catch (e) {
         this.available = false;
         this.unavailableReason = 'webgl-error';
       }
     }
 
-    // 模式映射: videoFxMode + 反色状态 → u_mode; overlay 接管时返回 true
+    // 模式映射: videoFxMode / GPU 智能抠图 + 反色状态 → u_mode; overlay 接管时返回 true
     handles(video) {
       if (!this.state || !this.state.active) return false;
       if (!video || this.state.video !== video) return false;
-      return state.videoFxMode !== 'off' && this.available;
+      return (state.videoFxMode !== 'off' || !!this.state.smartMatte) && this.available;
+    }
+
+    // 0.7.2-rc.3 硬件 GPU 实时像素级抠图同步 (供 HIL 状态机混合帧调用，零 CPU 读回、60fps 原生帧率)
+    syncSmartMatte(video, active) {
+      if (!this.available || !video || !active) {
+        if (this.state && this.state.smartMatte) {
+          this.state.smartMatte = false;
+          if (state.videoFxMode === 'off') {
+            this.teardown();
+          } else {
+            this.state.mode = state.videoFxMode === 'luma' ? 1 : (state.videoFxMode === 'key' ? 2 : 0);
+          }
+        }
+        return false;
+      }
+      if (!this.state || this.state.video !== video) {
+        this.teardown();
+        if (!this.createOverlay(video)) return false;
+      }
+      const st = this.state;
+      st.smartMatte = true;
+      st.desired = true;
+      st.mode = 5; // 两阶段 GPU FBO 引导 + 交叉双边像素级软抠图反色
+      st.canvas.style.display = 'block';
+      this.ensureLoop();
+      return true;
     }
 
     // 与 HIL 状态机同步: invertActive → 覆盖层显示/隐藏
     sync(video, invertActive) {
-      if (!this.available || state.videoFxMode === 'off') {
+      if (!this.available || (state.videoFxMode === 'off' && !(this.state && this.state.smartMatte))) {
         this.teardown();
         return;
       }
@@ -57,6 +89,7 @@ import { StatsManager } from './stats-manager.js';
         }
       }
       const st = this.state;
+      st.smartMatte = false;
       st.desired = invertActive;
       if (!invertActive) {
         st.canvas.style.display = 'none';
@@ -92,7 +125,8 @@ import { StatsManager } from './stats-manager.js';
       try {
         const canvas = document.createElement('canvas');
         canvas.className = 'svi-fx-overlay';
-        const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, antialias: false, alpha: false });
+        const glOpts = { preserveDrawingBuffer: true, antialias: false, alpha: false, powerPreference: 'high-performance' };
+        const gl = canvas.getContext('webgl2', glOpts) || canvas.getContext('webgl', glOpts);
         if (!gl) {
           this.available = false;
           this.unavailableReason = 'webgl-unavailable';
@@ -151,6 +185,8 @@ import { StatsManager } from './stats-manager.js';
             this.rectTimer = setTimeout(() => this.positionOverlay(), 150);
           };
           window.addEventListener('resize', this._onWin);
+          document.addEventListener('fullscreenchange', this._onWin);
+          document.addEventListener('webkitfullscreenchange', this._onWin);
         }
         return true;
       } catch (e) {
@@ -208,10 +244,60 @@ import { StatsManager } from './stats-manager.js';
           v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
           gl_Position = vec4(a_pos, 0.0, 1.0);
         }`;
-      const FSH = `
+      const VSH_FBO = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, a_pos.y * 0.5 + 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }`;
+      // Pass 1 (64×64 FBO): 计算视频帧逐纹素浅色概率图
+      const FSH_PROB = `
         precision mediump float;
         varying vec2 v_uv;
         uniform sampler2D u_tex;
+        uniform float u_lumCutoff;
+        uniform float u_satCutoff;
+        void main() {
+          vec3 c = texture2D(u_tex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
+          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float mx = max(c.r, max(c.g, c.b));
+          float mn = min(c.r, min(c.g, c.b));
+          float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+          float lc = u_lumCutoff / 255.0;
+          float wL = smoothstep(lc - 0.11, lc + 0.06, lum);
+          float wS = 1.0 - smoothstep(max(0.08, u_satCutoff - 0.14), min(0.55, u_satCutoff + 0.06), sat);
+          float p = wL * wS;
+          gl_FragColor = vec4(p, p, 0.0, 1.0);
+        }`;
+      // Pass 2 (64×64 FBO): 5×5 GPU 空间密度平滑滤波，形成连续浅色区域引导图 (抑制孤立高光/白点)
+      const FSH_BLUR = `
+        precision mediump float;
+        varying vec2 v_uv;
+        uniform sampler2D u_prob;
+        void main() {
+          float acc = 0.0;
+          float wsum = 0.0;
+          float raw = texture2D(u_prob, v_uv).r;
+          for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+              vec2 off = vec2(float(dx), float(dy)) / 64.0;
+              float w = 1.0 / (1.0 + 0.35 * float(dx * dx + dy * dy));
+              acc += texture2D(u_prob, clamp(v_uv + off, 0.0, 1.0)).r * w;
+              wsum += w;
+            }
+          }
+          float density = acc / wsum;
+          float region = smoothstep(0.26, 0.62, density);
+          gl_FragColor = vec4(region, raw, density, 1.0);
+        }`;
+      // Pass 3 (全分辨率上屏): 交叉双边像素级边缘吸附 + 白底黑字保护 + 保色相柔和反色
+      const FSH = `
+        precision highp float;
+        varying vec2 v_uv;
+        uniform sampler2D u_tex;
+        uniform sampler2D u_guide;
+        uniform vec2 u_texel;
         uniform float u_mode;
         uniform float u_lumCutoff;
         uniform float u_satCutoff;
@@ -223,21 +309,69 @@ import { StatsManager } from './stats-manager.js';
         uniform float u_saturate;
         uniform float u_sepia;
         uniform float u_gray;
+
+        float pixelLightProb(vec3 c, float lumCut, float satCut) {
+          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float mx = max(c.r, max(c.g, c.b));
+          float mn = min(c.r, min(c.g, c.b));
+          float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+          float wL = smoothstep(lumCut - 0.11, lumCut + 0.06, lum);
+          float wS = 1.0 - smoothstep(max(0.08, satCut - 0.14), min(0.55, satCut + 0.06), sat);
+          return wL * wS;
+        }
+
         void main() {
           vec3 c = texture2D(u_tex, v_uv).rgb;
           float lum = dot(c, vec3(0.299, 0.587, 0.114));
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
-          float sat = mx <= 0.0 ? 0.0 : (mx - mn) / mx;
+          float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
           float mask = 1.0;
           if (u_mode < -0.5) {
             // 0.7.0 同帧零延迟直通: 非白底帧当帧不反色 (仅保留画面调节)
             mask = 0.0;
           } else if (u_mode > 0.5 && u_mode < 1.5) {
-            mask = step(u_lumCutoff, lum * 255.0) * (1.0 - step(u_satCutoff, sat));
+            // 抗锯齿平滑亮度抠图 (替代生硬阶跃)
+            mask = pixelLightProb(c, u_lumCutoff / 255.0, u_satCutoff);
           } else if (u_mode > 1.5 && u_mode < 2.5) {
             vec3 dpx = c * 255.0 - u_key * 255.0;
-            mask = 1.0 - step(u_tol2, dot(dpx, dpx));
+            float d2 = dot(dpx, dpx);
+            mask = 1.0 - smoothstep(u_tol2 * 0.65, u_tol2 * 1.15, d2);
+          } else if (u_mode > 4.5 && u_mode < 5.5) {
+            // 0.7.2-rc.3 硬件 GPU 两阶段交叉双边像素级贴合抠图 (PPT+暗IDE/视频混排 60fps 零锯齿)
+            float lumCut = u_lumCutoff / 255.0;
+            float pSelf = pixelLightProb(c, lumCut, u_satCutoff);
+            vec2 gUv = vec2(v_uv.x, 1.0 - v_uv.y);
+            vec2 gSelf = texture2D(u_guide, gUv).rg;
+            float guideSelf = max(gSelf.r, gSelf.g * 0.65);
+
+            float wSum = 1.0;
+            float gAcc = guideSelf;
+            float bgLightAcc = pSelf;
+            vec2 dirs[4];
+            dirs[0] = vec2( 1.0,  0.0);
+            dirs[1] = vec2(-1.0,  0.0);
+            dirs[2] = vec2( 0.0,  1.0);
+            dirs[3] = vec2( 0.0, -1.0);
+            for (int i = 0; i < 4; i++) {
+              vec2 uv1 = clamp(v_uv + dirs[i] * u_texel * 2.0, 0.0, 1.0);
+              vec3 c1 = texture2D(u_tex, uv1).rgb;
+              vec3 d1 = c1 - c;
+              float wr1 = exp(-dot(d1, d1) * 26.0);
+              vec2 g1 = texture2D(u_guide, vec2(uv1.x, 1.0 - uv1.y)).rg;
+              gAcc += max(g1.r, g1.g * 0.65) * wr1;
+              wSum += wr1;
+              vec2 uv2 = clamp(v_uv + dirs[i] * u_texel * 4.0, 0.0, 1.0);
+              bgLightAcc += pixelLightProb(texture2D(u_tex, uv2).rgb, lumCut, u_satCutoff);
+            }
+            float gRefined = gAcc / wSum;
+            float localLightBg = bgLightAcc / 5.0;
+            float matteLight = smoothstep(0.18, 0.52, pSelf * (0.35 + 0.85 * gRefined));
+            float textOnPaper = smoothstep(0.42, 0.72, gSelf.r)
+                              * smoothstep(0.24, 0.55, localLightBg)
+                              * (1.0 - smoothstep(0.16, 0.34, sat));
+            float regionGate = smoothstep(0.12, 0.38, max(gRefined, gSelf.r));
+            mask = clamp(max(matteLight, textOnPaper) * regionGate, 0.0, 1.0);
           }
           if (u_rect.x >= 0.0) {
             float inside = step(u_rect.x, v_uv.x) * step(v_uv.x, u_rect.z) *
@@ -278,33 +412,77 @@ import { StatsManager } from './stats-manager.js';
         }
         return sh;
       };
-      try {
-        const vs = compile(gl.VERTEX_SHADER, VSH);
-        const fs = compile(gl.FRAGMENT_SHADER, FSH);
+      const link = (vsrc, fsrc) => {
+        const vs = compile(gl.VERTEX_SHADER, vsrc);
+        const fs = compile(gl.FRAGMENT_SHADER, fsrc);
         if (!vs || !fs) return null;
-        const prog = gl.createProgram();
-        gl.attachShader(prog, vs);
-        gl.attachShader(prog, fs);
-        gl.linkProgram(prog);
-        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+        const p = gl.createProgram();
+        gl.attachShader(p, vs);
+        gl.attachShader(p, fs);
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+        return p;
+      };
+      const makeTex = (w, h) => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if (w && h) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        return t;
+      };
+      const makeFbo = (tex) => {
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return fb;
+      };
+      try {
+        const prog = link(VSH, FSH);
+        if (!prog) return null;
         const buffer = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
         const aPos = gl.getAttribLocation(prog, 'a_pos');
         gl.enableVertexAttribArray(aPos);
         gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        const tex = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_rect', 'u_brightness', 'u_contrast', 'u_saturate', 'u_sepia', 'u_gray']) {
+        for (const name of ['u_tex', 'u_guide', 'u_texel', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_rect', 'u_brightness', 'u_contrast', 'u_saturate', 'u_sepia', 'u_gray']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
-        return { prog, uni };
+        // 两阶段 64×64 引导 FBO (按需用于 u_mode=5 GPU 像素级抠图)
+        let probProg = null;
+        let blurProg = null;
+        let probUni = null;
+        let blurUni = null;
+        let texProb = null;
+        let texGuide = null;
+        let fboProb = null;
+        let fboGuide = null;
+        try {
+          probProg = link(VSH_FBO, FSH_PROB);
+          blurProg = link(VSH_FBO, FSH_BLUR);
+          if (probProg && blurProg) {
+            texProb = makeTex(64, 64);
+            texGuide = makeTex(64, 64);
+            fboProb = makeFbo(texProb);
+            fboGuide = makeFbo(texGuide);
+            probUni = {
+              u_tex: gl.getUniformLocation(probProg, 'u_tex'),
+              u_lumCutoff: gl.getUniformLocation(probProg, 'u_lumCutoff'),
+              u_satCutoff: gl.getUniformLocation(probProg, 'u_satCutoff'),
+            };
+            blurUni = {
+              u_prob: gl.getUniformLocation(blurProg, 'u_prob'),
+            };
+          }
+        } catch (e2) { probProg = null; blurProg = null; }
+        return { prog, uni, tex, buffer, probProg, blurProg, probUni, blurUni, texProb, texGuide, fboProb, fboGuide };
       } catch (e) {
         return null;
       }
@@ -339,8 +517,11 @@ import { StatsManager } from './stats-manager.js';
       const uni = st.program.uni;
       // 上下文已丢失: 停止绘制 (webglcontextlost 监听负责回退)
       try { if (gl.isContextLost && gl.isContextLost()) return; } catch (e) { /* ignore */ }
-      // 纹理上传 (视频帧)
+      const pr = st.program;
+      // 纹理上传 (视频帧 → TEXTURE0)
       try {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, pr.tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, st.video);
       } catch (e) {
         // 跨域视频污染 (SecurityError) 等: 覆盖层若继续显示会变成纯黑挡板,
@@ -355,10 +536,9 @@ import { StatsManager } from './stats-manager.js';
         }
         return;
       }
-      gl.viewport(0, 0, st.canvas.width, st.canvas.height);
       // 0.7.0 同帧零延迟判定: 在绘制上屏前同步采样当前视频帧决定是否反色，消除 1~2 帧白闪延迟
       let effectiveMode = st.mode;
-      if (state.videoSameFrameSync !== false && state.autoDetect && !runtime.userRejectedScene) {
+      if (effectiveMode !== 5 && state.videoSameFrameSync !== false && state.autoDetect && !runtime.userRejectedScene) {
         try {
           const det = window.__svi && window.__svi.engines ? window.__svi.engines.detector : null;
           if (det && !det.isCorsRestricted) {
@@ -370,9 +550,60 @@ import { StatsManager } from './stats-manager.js';
         } catch (e) { /* 降级保持 st.mode */ }
       }
       const p = state.imgFxParams || {};
+      const lumCut = p.lumCutoff != null ? p.lumCutoff : (state.imgLumCutoff || 190);
+      const satCut = p.satCutoff != null ? p.satCutoff : 0.32;
+
+      // 0.7.2-rc.3 Pass 1 & 2: GPU 64×64 FBO 计算空间浅色密度引导图 (零 CPU 读回)
+      if (effectiveMode === 5 && pr.probProg && pr.blurProg && pr.fboProb && pr.fboGuide) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, pr.buffer);
+        // Pass 1: 视频帧 → 64×64 浅色概率图
+        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboProb);
+        gl.viewport(0, 0, 64, 64);
+        gl.useProgram(pr.probProg);
+        const aP1 = gl.getAttribLocation(pr.probProg, 'a_pos');
+        gl.enableVertexAttribArray(aP1);
+        gl.vertexAttribPointer(aP1, 2, gl.FLOAT, false, 0, 0);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, pr.tex);
+        gl.uniform1i(pr.probUni.u_tex, 0);
+        gl.uniform1f(pr.probUni.u_lumCutoff, lumCut);
+        gl.uniform1f(pr.probUni.u_satCutoff, satCut);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        // Pass 2: 64×64 5×5 空间密度滤波 → 引导图
+        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboGuide);
+        gl.viewport(0, 0, 64, 64);
+        gl.useProgram(pr.blurProg);
+        const aP2 = gl.getAttribLocation(pr.blurProg, 'a_pos');
+        gl.enableVertexAttribArray(aP2);
+        gl.vertexAttribPointer(aP2, 2, gl.FLOAT, false, 0, 0);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, pr.texProb);
+        gl.uniform1i(pr.blurUni.u_prob, 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
+      // Pass 3: 全分辨率交叉双边贴合抠图上屏
+      gl.viewport(0, 0, st.canvas.width, st.canvas.height);
+      gl.useProgram(pr.prog);
+      const aPos = gl.getAttribLocation(pr.prog, 'a_pos');
+      gl.bindBuffer(gl.ARRAY_BUFFER, pr.buffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, pr.tex);
+      if (uni.u_tex) gl.uniform1i(uni.u_tex, 0);
+      if (pr.texGuide && uni.u_guide) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, pr.texGuide);
+        gl.uniform1i(uni.u_guide, 1);
+      }
+      if (uni.u_texel) gl.uniform2f(uni.u_texel, 1 / Math.max(1, st.canvas.width), 1 / Math.max(1, st.canvas.height));
       gl.uniform1f(uni.u_mode, effectiveMode);
-      gl.uniform1f(uni.u_lumCutoff, p.lumCutoff != null ? p.lumCutoff : 190);
-      gl.uniform1f(uni.u_satCutoff, p.satCutoff != null ? p.satCutoff : 0.30);
+      gl.uniform1f(uni.u_lumCutoff, lumCut);
+      gl.uniform1f(uni.u_satCutoff, satCut);
       const keyRgb = hexToRgb(p.keyColor || '#ffffff');
       gl.uniform3f(uni.u_key, keyRgb[0] / 255, keyRgb[1] / 255, keyRgb[2] / 255);
       const tol = p.keyTol != null ? p.keyTol : 60;

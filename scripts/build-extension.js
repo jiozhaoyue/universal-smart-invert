@@ -186,15 +186,28 @@ function prelude(version) {
       });
   }
 
+  function __sviIsSafePageFetch(url) {
+    try {
+      var s = String(url || '');
+      if (/^(data:|blob:)/i.test(s)) return true;
+      if (typeof location === 'undefined' || !location.origin) return false;
+      var u = new URL(s, location.href);
+      return u.origin === location.origin;
+    } catch (e) { return false; }
+  }
+
   function __sviGmXhr(opts) {
     opts = opts || {};
     // 只有"取字节"(responseType blob) 才值得多一层转发; 文本拉取走页面 fetch 更直接
     if (opts.responseType !== 'blob' || opts.method === 'POST') { __sviGmXhrViaFetch(opts); return; }
+    // data:/blob: 与同源资源直接本地拉取，零 SW 往返
+    if (__sviIsSafePageFetch(opts.url)) { __sviGmXhrViaFetch(opts); return; }
     var fellBack = false;
     __sviGmXhrViaSw(opts, function () {
       if (fellBack) return;
       fellBack = true;
-      __sviGmXhrViaFetch(opts);
+      // 跨域资源严禁在内容脚本回落 page fetch，避免 DevTools 刷屏红色 CORS 报错
+      if (typeof opts.onerror === 'function') opts.onerror(new Error('cross-origin sw fetch unavailable'));
     });
   }
 

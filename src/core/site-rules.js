@@ -1,4 +1,5 @@
 import SITE_MATRIX_RAW from '../../rules/site-matrix.txt';
+import { debugWarn } from './config-constants.js';
 import { prefsRevision, state } from './state-prefs.js';
 import { hostMatchesPattern, profileKey } from './utils-actions.js';
 
@@ -459,7 +460,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
     const nodes = pendingStyleNodes.splice(0, pendingStyleNodes.length);
     for (let i = 0; i < nodes.length; i++) {
       if (!attachStyleNode(nodes[i])) {
-        console.warn('[SmartInvert] 样式节点挂载失败 (根已就绪但 appendChild 未成功): #' + (nodes[i].id || '(无 id)'));
+        debugWarn('[SmartInvert] 样式节点挂载失败 (根已就绪但 appendChild 未成功): #' + (nodes[i].id || '(无 id)'));
       }
     }
     const waiters = rootReadyWaiters.splice(0, rootReadyWaiters.length);
@@ -496,7 +497,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.js';
       if (rootWatchTries >= ROOT_WATCH_MAX_TRIES) {
         if (!rootUnreadyWarned) {
           rootUnreadyWarned = true;
-          console.warn(
+          debugWarn(
             '[SmartInvert] 根节点迟迟未就绪: ' + pendingStyleNodes.length + ' 个样式节点, ' +
             rootReadyWaiters.length + ' 个启动动作未落地 (样式不生效的原因通常是这一条)'
           );

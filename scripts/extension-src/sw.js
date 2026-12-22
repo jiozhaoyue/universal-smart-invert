@@ -14,7 +14,7 @@
 // 同一份文件在 Chromium 里以 service worker 运行，在 Firefox 里以背景脚本运行
 // （manifest 里 `service_worker` 与 `scripts` 两键并存，各引擎忽略不认识的那个）。
 
-var SVI_MAX_BYTES = 4 * 1024 * 1024;
+var SVI_MAX_BYTES = 12 * 1024 * 1024;
 
 // **必须走 base64 字符串传输**: `Uint8Array` 过 `chrome.runtime` 消息会被 JSON 序列化成
 // 普通对象 ({"0":137,...}), 到内容脚本侧 `new Blob([obj])` 只有 15 字节 ("[object Object]")
@@ -46,7 +46,13 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
   fetch(url, { credentials: 'omit', redirect: 'follow' })
     .then(function (res) {
-      if (!res.ok) return { ok: false, why: 'http' + res.status };
+      if (res.status === 401 || res.status === 403) {
+        return fetch(url, { credentials: 'include', redirect: 'follow' });
+      }
+      return res;
+    })
+    .then(function (res) {
+      if (!res || !res.ok) return { ok: false, why: 'http' + (res ? res.status : 0) };
       return res.arrayBuffer().then(function (buf) {
         if (buf.byteLength > SVI_MAX_BYTES) {
           return { ok: false, why: 'too-large', size: buf.byteLength };

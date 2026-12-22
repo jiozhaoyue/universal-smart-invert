@@ -77,7 +77,20 @@ import { StatsManager } from './stats-manager.js';
       }
 
       if (typeof fetch === 'function') {
-        fetch(url, { mode: 'cors' })
+        // 无 GM/SW 跨域通道时仅允许拉取同源/data:/blob:，严禁在页面发跨域 fetch 污染控制台 CORS 报错
+        let safeFetch = /^(data:|blob:)/i.test(String(url || ''));
+        if (!safeFetch) {
+          try {
+            if (typeof location !== 'undefined' && location.origin) {
+              safeFetch = new URL(String(url || ''), location.href).origin === location.origin;
+            }
+          } catch (e) { safeFetch = false; }
+        }
+        if (!safeFetch) {
+          reject(new Error('cross-origin fetch skipped'));
+          return;
+        }
+        fetch(url)
           .then((r) => {
             if (!r.ok) throw new Error(`fetch HTTP ${r.status}`);
             return r.blob();
@@ -366,14 +379,20 @@ import { StatsManager } from './stats-manager.js';
     }
   }
 
+  const LOGO_META_RE = /(?:^|[\s_\-/])(site-?logo|brand-?logo|header-?logo|nav-?logo|logo-?(?:big|small|mobile|dark|light|mark|img)|favicon|site-?icon|brand-?icon)(?:$|[\s_\-/.])/i;
+
   // 智能小元素屏蔽判定 (p0, 纯函数, 输入为普通对象便于单测)
   export function classifySmallElement(info) {
     const w = info.w | 0;
     const h = info.h | 0;
     const maxDim = Math.max(w, h);
+    const minDim = Math.min(w, h);
 
-    // 1. 元数据图标特征 (头像/表情/验证码等) → 跳过; 例外: 正文上下文且渲染尺寸 ≥ 48px
+    // 1. 元数据图标特征 (头像/表情/验证码/站点 Logo 等) → 跳过; 例外: 正文上下文且渲染尺寸 ≥ 48px
     if (META_ICON_RE.test(info.meta || '') && !(info.isContentContext && maxDim >= 48)) {
+      return { skip: true, reason: 'meta-icon' };
+    }
+    if (LOGO_META_RE.test(info.meta || '') && !info.isContentContext) {
       return { skip: true, reason: 'meta-icon' };
     }
 
@@ -383,6 +402,10 @@ import { StatsManager } from './stats-manager.js';
       const chrome = !info.isContentContext && !!info.isChromeContext;
       if (repeated) return { skip: true, reason: 'repeated-small' };
       if (chrome) return { skip: true, reason: 'chrome-small' };
+    }
+    // 2.5 宽条形页头/导航栏品牌 Logo (如 Discourse/Linux.do #site-logo 120×36): 短边 ≤64 且位于骨架区
+    if (w > 0 && h > 0 && !info.isContentContext && info.isChromeContext && minDim <= 64 && maxDim <= 360) {
+      return { skip: true, reason: 'chrome-small' };
     }
 
     // 3. 尺寸硬门槛 (正文上下文也不豁免)
@@ -506,6 +529,13 @@ import { StatsManager } from './stats-manager.js';
       // 2) 极小图标
       if (maxDim > 0 && maxDim < 32) {
         return { hint: 'protect', score: -0.5, reason: 'tiny-icon' };
+      }
+      // 2.5) 页头/导航栏品牌 Logo (含宽幅 Logo，避免把局部白条误抠成锯齿)
+      const minDim = Math.min(w, h);
+      const inBanner = !!(el.closest && el.closest('header, nav, [role="banner"], .d-header, a[href="/"]'));
+      const inArticle = !!(el.closest && el.closest('article, .post-content, .markdown-body, [role="article"]'));
+      if (inBanner && !inArticle && minDim > 0 && minDim <= 64 && maxDim <= 360) {
+        return { hint: 'protect', score: -0.6, reason: 'brand-logo' };
       }
       // 3) 语义文档容器内的矢量图 / 中大图 (架构图、公式、论文插图)
       const inDoc = !!(el.closest && el.closest('article, main, pre, figure, code, [role="article"], [role="main"]'));

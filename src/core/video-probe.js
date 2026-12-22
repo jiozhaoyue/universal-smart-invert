@@ -100,6 +100,10 @@ import { regionRenderTryMount, regionRenderUnmount } from './media-coverage-regi
       //       也保持 WebGL Canvas 持续接管并由 renderFrame 当帧直通原色 (u_mode=-1)，消除切换首帧延迟
       const vfx = (window.__svi && window.__svi.engines) ? window.__svi.engines.videoFx : null;
       const keepSameFrame = !!(state.videoSameFrameSync !== false && state.autoDetect && !runtime.userRejectedScene);
+      if (vfx && vfx.available && vfx.state && vfx.state.smartMatte && vfx.handles(this.currentVideo)) {
+        this.currentVideo.style.removeProperty('filter');
+        return;
+      }
       if (vfx && vfx.available && state.videoFxMode !== 'off') {
         if (runtime.invertActive || keepSameFrame) {
           vfx.sync(this.currentVideo, true);

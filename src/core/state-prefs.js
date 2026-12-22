@@ -1,4 +1,4 @@
-import { DEFAULT_PREFS, LEGACY_KEY, PREFS_KEY, PRESETS, runtime } from './config-constants.js';
+import { DEFAULT_PREFS, LEGACY_KEY, PREFS_KEY, PRESETS, debugWarn, runtime } from './config-constants.js';
 import { Store } from './store.js';
 import { hash32 } from './utils-actions.js';
 import { getSiteProfile } from './site-rules.js';
@@ -49,7 +49,7 @@ import { bootEngines } from './boot.js';
         }
       }
     } catch (e) {
-      if (!e || e.name !== 'SecurityError') console.warn('[SmartInvert] Failed to load prefs:', e);
+      if (!e || e.name !== 'SecurityError') debugWarn('[SmartInvert] Failed to load prefs:', e);
       stored = null;
     }
 
@@ -317,7 +317,7 @@ import { bootEngines } from './boot.js';
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify(state));
     } catch (e) {
-      console.warn('[SmartInvert] Failed to save prefs:', e);
+      debugWarn('[SmartInvert] Failed to save prefs:', e);
     }
     // svi: 命名空间: 偏好与手动覆盖分键落盘 (manualOverrides 独立为 svi:overrides)
     try {

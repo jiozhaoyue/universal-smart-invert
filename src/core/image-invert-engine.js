@@ -717,13 +717,39 @@ import { StatsManager } from './stats-manager.js';
       //   regionRenderTryMount 只在「开关开启 且 已有该元素的区域掩码」时才成功;
       //   任何失败 (无掩码 / 祖先截断 / 与滤镜互斥 / 无定位祖先 / 预算超限) 都**返回 false**,
       //   于是自然落回下面的整图路径 —— 这就是「绝不静默失效」的落地方式。
-      if (wantInvert && regionRenderTryMount(el, src)) return;
+      const isImgTag = !!(el && String(el.tagName || '').toLowerCase() === 'img');
+      const regionMask = (regionByElement && regionByElement.get(el)) || (src && regionBySrc && regionBySrc.get(String(src))) || null;
+      if (wantInvert && state.regionRender === true && regionMask && regionMask.source === 'region') {
+        // 0.7.2-rc.3 优先走硬件 GPU 像素级贴合抠图反色 (原生免疫全屏灯箱 backdrop-filter/opacity/缩放，零狗牙)
+        if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
+          applyInvertState(el, false, 'gpu-matte');
+          if (fx.enqueueGpuMatte(el, src, regionMask, () => {
+            if (!regionRenderTryMount(el, src)) applyInvertState(el, true, 'pixel');
+          })) {
+            return;
+          }
+        }
+        if (regionRenderTryMount(el, src)) return;
+      } else if (wantInvert && regionRenderTryMount(el, src)) {
+        return;
+      }
       if (!wantInvert) {
-        // 0.7.2-rc.2 高对比混合图 (如一半白底图表 + 一半深色图): 仅当存在大面积真实白块 (coverage >= 0.11) 时挂载局部反色，
-        // 严禁对暗底/红底封面上的小面积白色文字或高光误挂遮罩
+        // 0.7.2-rc.3 高对比混合图 (如一半白底图表 + 一半深色图): 仅对中大型内容图 (>=180x100) 且真实白块 >=16% 启用局部抠图反色，
+        // 彻底杜绝小图标/品牌 Logo (如 linux.do 中间一条白) 误触发局部反色产生锯齿
         const isManualKeep = (typeof manualStateFor === 'function' && manualStateFor(el) === false);
-        const m = (!isManualKeep && regionByElement && regionByElement.get(el)) || (!isManualKeep && src && regionBySrc && regionBySrc.get(String(src))) || null;
-        if (!isManualKeep && m && m.source === 'region' && m.coverage >= 0.11 && regionRenderTryMount(el, src)) return;
+        const cw = (el && (el.clientWidth || el.naturalWidth || 0)) | 0;
+        const ch = (el && (el.clientHeight || el.naturalHeight || 0)) | 0;
+        const largeEnough = Math.max(cw, ch) >= 180 && Math.min(cw, ch) >= 100;
+        const m = !isManualKeep ? regionMask : null;
+        if (!isManualKeep && largeEnough && state.regionRender === true && m && m.source === 'region' && m.coverage >= 0.16) {
+          if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
+            applyInvertState(el, false, 'gpu-matte');
+            if (fx.enqueueGpuMatte(el, src, m, () => { regionRenderTryMount(el, src); })) {
+              return;
+            }
+          }
+          if (regionRenderTryMount(el, src)) return;
+        }
         regionRenderUnmount(el, 'keep');
       }
       applyInvertState(el, wantInvert, 'pixel');
@@ -969,9 +995,9 @@ import { StatsManager } from './stats-manager.js';
         return;
       }
 
-      // 5.5 0.7.1 通用视觉与语义先验 (零名单: 圆形头像保护 / 标准文档容器内图表与大 SVG 提权)
+      // 5.5 0.7.1 通用视觉与语义先验 (零名单: 圆形头像与页头品牌 Logo 保护 / 标准文档容器内图表与大 SVG 提权)
       const gPrior = genericMediaPrior(img);
-      if (gPrior.hint === 'protect' && gPrior.reason === 'round-avatar') {
+      if (gPrior.hint === 'protect' && (gPrior.reason === 'round-avatar' || gPrior.reason === 'brand-logo')) {
         this.applyDecision(img, src, this.recordDecision(src, 'skip', 'generic-prior'));
         return;
       }

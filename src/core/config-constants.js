@@ -3,7 +3,23 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  export const SCRIPT_VERSION = '0.7.2-rc.2';
+  export const SCRIPT_VERSION = '0.7.2-rc.3';
+
+  // 静默日志门控: 正常浏览零控制台输出，仅当 window.__svi_debug === true 时打印诊断日志
+  export function debugInfo(...args) {
+    try {
+      if (typeof globalThis !== 'undefined' && globalThis.__svi_debug === true && typeof console !== 'undefined' && console.info) {
+        console.info(...args);
+      }
+    } catch (e) { /* ignore */ }
+  }
+  export function debugWarn(...args) {
+    try {
+      if (typeof globalThis !== 'undefined' && globalThis.__svi_debug === true && typeof console !== 'undefined' && console.warn) {
+        console.warn(...args);
+      }
+    } catch (e) { /* ignore */ }
+  }
   // 构建变体门: full(合体版) | image(纯图片专精) | video(纯视频专精)。
   // scripts/build-variants.js 在派生构建时替换本常量；主真源始终为 'full'。
   export { SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_ENABLED };

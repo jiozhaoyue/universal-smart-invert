@@ -1,3 +1,4 @@
+import { debugInfo } from './config-constants.js';
 import { state } from './state-prefs.js';
 import { getSiteProfile } from './site-rules.js';
 
@@ -99,7 +100,7 @@ import { getSiteProfile } from './site-rules.js';
         if (err.name === 'SecurityError' || (err.message && err.message.includes('tainted'))) {
           try { this._corsMap.set(video, this._videoSrcKey(video)); } catch (e2) { /* ignore */ }
           this.isCorsRestricted = true;
-          console.info('[SmartInvert] Video is cross-origin restricted. Falling back to manual mode.');
+          debugInfo('[SmartInvert] Video is cross-origin restricted. Falling back to manual mode.');
         }
         return null;
       }
