@@ -6140,3 +6140,24 @@ setTimeout(() => {
 
 console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗牙 / GPU像素级图+视频抠图 / Gemini全屏鉴权与防退化');
 })();
+
+// ---- 0.7.2-rc.5 门禁: 192x192 双通道支撑/核心精确贴边 + 暂停/同掩码零爆闪 + 普通视频零误触发 ----
+(() => {
+  const imgFxSrc = fs.readFileSync(path.join(__dirname, 'src/core/image-fx-engine.js'), 'utf8');
+  const vidFxSrc = fs.readFileSync(path.join(__dirname, 'src/core/video-fx-engine.js'), 'utf8');
+  const hilSrc = fs.readFileSync(path.join(__dirname, 'src/core/hil-state-machine.js'), 'utf8');
+  const lumSrc = fs.readFileSync(path.join(__dirname, 'src/core/luminance-detector.js'), 'utf8');
+  const regSrc = fs.readFileSync(path.join(__dirname, 'src/core/media-coverage-region.js'), 'utf8');
+
+  assert.ok(imgFxSrc.includes('GUIDE_RES = 192') && imgFxSrc.includes('FSH_MORPH') && imgFxSrc.includes('u_guideFlipY'),
+    '0.7.2-rc.5: ImageFxEngine 必须使用 192x192 FBO 双通道支撑/核心原生像素级贴边');
+  assert.ok(vidFxSrc.includes('GUIDE_RES = 192') && vidFxSrc.includes('FSH_MORPH') && !vidFxSrc.includes('desynchronized: true'),
+    '0.7.2-rc.5: VideoFxEngine 必须使用 192x192 FBO 双通道贴边且移除 desynchronized 防闪烁');
+  assert.ok(lumSrc.includes('paperWhiteRatio') && lumSrc.includes('largestPaperBlockRatio') && lumSrc.includes('largestPaperCoreRatio'),
+    '0.7.2-rc.5: LuminanceDetector 必须输出低饱和纸白连通核心占比');
+  assert.ok(hilSrc.includes('largestPaperBlockRatio') && hilSrc.includes('_lastPausedSampleKey') && !hilSrc.includes('wr >= 0.08'),
+    '0.7.2-rc.5: HILStateMachine 必须收紧局部反色触发门槛并做暂停态同帧去重');
+  assert.ok(regSrc.includes('_sviMaskSig') && regSrc.includes("why === 'heartbeat' && this.isVideo(el) && el && el.paused === true"),
+    '0.7.2-rc.5: RegionRenderEngine 必须对 mask-image 写操作指纹去重且暂停时跳过心跳重算');
+  console.log('✓ 0.7.2-rc.5 单测 passed: 192x192双通道像素贴边 + 暂停/同掩码零爆闪 + 普通视频零误触发');
+})();

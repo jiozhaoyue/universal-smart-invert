@@ -31,6 +31,10 @@ import { StatsManager } from './stats-manager.js';
       this._boundSeekVideo = null;
       this._seekTimer = null;
       this._frameLoopRunning = false;
+      this._partialHitCount = 0;
+      this._partialActive = false;
+      this._lastPartialQualifyAt = 0;
+      this._lastPausedSampleKey = '';
       this.startLoop();
       this.startFrameLoop();
     }
@@ -95,6 +99,10 @@ import { StatsManager } from './stats-manager.js';
     onVideoChanged(video) {
       this._seq = [];
       this._lastWhiteRatio = 0;
+      this._partialHitCount = 0;
+      this._partialActive = false;
+      this._lastPartialQualifyAt = 0;
+      this._lastPausedSampleKey = '';
       if (!video) return;
       this.bindSeekGuard(video);
       try {
@@ -267,6 +275,21 @@ import { StatsManager } from './stats-manager.js';
       }
       if (!this.detector) return;
 
+      // 暂停态同帧静默去重: 暂停且时间轴与尺寸未变时绝不以 80ms 频次重复触发采样/重挂，根除暂停爆闪
+      const isPausedVideo = !!(video && video.paused === true && String(video.tagName || '').toLowerCase() === 'video');
+      if (isPausedVideo) {
+        const pKey = String(video.currentSrc || video.src || '') + '|' + Math.round((video.currentTime || 0) * 100)
+          + '|' + (video.clientWidth || 0) + 'x' + (video.clientHeight || 0)
+          + '|' + String(runtime.userRejectedScene || '') + '|' + String(state.regionRender === true);
+        if (this._lastPausedSampleKey === pKey) {
+          this.ui && this.ui.updateStatusBadge();
+          return;
+        }
+        this._lastPausedSampleKey = pKey;
+      } else {
+        this._lastPausedSampleKey = '';
+      }
+
       const result = this.detectSequenced(video); // v5.4: 与 onFrame 共用同一判定 (避免两路结论抖动)
       if (!result) {
         this.ui && this.ui.updateStatusBadge();
@@ -304,16 +327,40 @@ import { StatsManager } from './stats-manager.js';
     // 场景判定结果应用; timeBased=true 时使用时间维退出迟滞 (rVFC 高频路径); immediate=true 跳过退出迟滞与冷却 (seeked)
     applySceneResult(result, timeBased, immediate) {
       const newScene = result.scene;
-      // 0.7.2-rc.3 高对比混合帧视频局部反色 (如一半白PPT+一半暗IDE):
-      // 优先走硬件 GPU 两阶段交叉双边像素级实时抠图 (60fps 零滞后零狗牙)，WebGL 不可用/跨域污染时回落 CSS 两层遮罩
+      // 0.7.2-rc.5 严格分屏白底文档帧局部反色 (如一半白PPT/文档 + 一半暗IDE):
+      // 严禁对普通视频画面、天空、衣物、字幕或小面积桌面菜单误触局部反色；
+      // 必须满足低饱和纸白占比 ≥26% 且存在 ≥20% 连续大块纸白区（核心 ≥12%）才激活，带帧间防抖与暂停静默
       try {
         const vid = this.probe && this.probe.currentVideo;
         if (vid && state.regionRender === true && state.regionStaticOnly !== true && typeof result.whiteRatio === 'number') {
           const wr = result.whiteRatio;
+          const hasPaperStats = typeof result.paperWhiteRatio === 'number';
+          const pwr = hasPaperStats ? result.paperWhiteRatio : wr;
+          const blockRatio = hasPaperStats ? (result.largestPaperBlockRatio || 0) : wr;
+          const coreRatio = hasPaperStats ? (result.largestPaperCoreRatio || 0) : wr;
           const vfx = this.videoFx || (window.__svi && window.__svi.engines ? window.__svi.engines.videoFx : null);
-          const isVideoTag = String(vid.tagName || '').toLowerCase() === 'video';
-          if (wr >= 0.08 && wr < 0.92) {
-            if (isVideoTag && vfx && vfx.available && state.videoFxMode === 'off' && typeof vfx.syncSmartMatte === 'function') {
+          const tagL = String(vid.tagName || '').toLowerCase();
+          const isGpuEligible = (tagL === 'video' || tagL === 'canvas');
+          const userBlocked = runtime.userRejectedScene === 'white_slide';
+          const qualifiesPartial = !userBlocked && pwr >= 0.26 && pwr < 0.88 && blockRatio >= 0.20 && coreRatio >= 0.12;
+          const keepPartial = !userBlocked && pwr >= 0.20 && pwr < 0.90 && blockRatio >= 0.15;
+          const now = Date.now();
+          let wantPartial = false;
+          if (qualifiesPartial) {
+            this._partialHitCount = (this._partialHitCount || 0) + 1;
+            this._lastPartialQualifyAt = now;
+            if (immediate || this._partialActive || this._partialHitCount >= 2) {
+              wantPartial = true;
+            }
+          } else if (this._partialActive && keepPartial && !immediate && (now - (this._lastPartialQualifyAt || 0) < 350)) {
+            wantPartial = true;
+          } else {
+            this._partialHitCount = 0;
+          }
+
+          if (wantPartial) {
+            this._partialActive = true;
+            if (isGpuEligible && vfx && vfx.available && state.videoFxMode === 'off' && typeof vfx.syncSmartMatte === 'function') {
               if (vfx.syncSmartMatte(vid, true)) {
                 if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) regionRenderUnmount(vid, 'gpu-matte');
                 vid.style.removeProperty('filter');
@@ -322,10 +369,9 @@ import { StatsManager } from './stats-manager.js';
                 return;
               }
             }
-            const now = Date.now();
-            if (immediate || !this._lastVideoRegionAt || (now - this._lastVideoRegionAt >= 100)) {
+            if (immediate || !this._lastVideoRegionAt || (now - this._lastVideoRegionAt >= 250)) {
               this._lastVideoRegionAt = now;
-              if (regionRenderSyncVideo(vid, wr)) {
+              if (regionRenderSyncVideo(vid, pwr)) {
                 if (runtime.invertActive) this.setInvertState(vid, false, 'region-takeover');
                 else this.probe && this.probe.applyFilterToCurrent();
                 this.ui && this.ui.updateStatusBadge();
@@ -335,6 +381,7 @@ import { StatsManager } from './stats-manager.js';
               return;
             }
           } else {
+            this._partialActive = false;
             if (vfx && vfx.state && vfx.state.smartMatte && typeof vfx.syncSmartMatte === 'function') {
               vfx.syncSmartMatte(vid, false);
             }

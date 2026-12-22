@@ -189,6 +189,7 @@ import { StatsManager } from './stats-manager.js';
     }
 
     _buildGpuMatteProgram(gl) {
+      const GUIDE_RES = 192;
       const VSH = `
         attribute vec2 a_pos;
         varying vec2 v_uv;
@@ -196,12 +197,87 @@ import { StatsManager } from './stats-manager.js';
           v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5);
           gl_Position = vec4(a_pos, 0.0, 1.0);
         }`;
+      const VSH_FBO = `
+        attribute vec2 a_pos;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = vec2(a_pos.x * 0.5 + 0.5, a_pos.y * 0.5 + 0.5);
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }`;
+      const FSH_PROB = `
+        precision mediump float;
+        varying vec2 v_uv;
+        uniform sampler2D u_tex;
+        uniform float u_lumCutoff;
+        uniform float u_satCutoff;
+        void main() {
+          vec4 px = texture2D(u_tex, vec2(v_uv.x, 1.0 - v_uv.y));
+          if (px.a < 0.05) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+          vec3 c = px.rgb;
+          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float mx = max(c.r, max(c.g, c.b));
+          float mn = min(c.r, min(c.g, c.b));
+          float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+          float lc = u_lumCutoff / 255.0;
+          float wL = smoothstep(lc - 0.10, lc + 0.04, lum);
+          float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.45, u_satCutoff + 0.05), sat);
+          float p = wL * wS;
+          gl_FragColor = vec4(p, p, 0.0, 1.0);
+        }`;
+      const FSH_BLUR_1D = `
+        precision mediump float;
+        varying vec2 v_uv;
+        uniform sampler2D u_src;
+        uniform vec2 u_dir;
+        uniform float u_finalize;
+        void main() {
+          float raw = texture2D(u_src, v_uv).g;
+          float acc = texture2D(u_src, v_uv).r * 0.24;
+          acc += (texture2D(u_src, clamp(v_uv + u_dir * 1.0, 0.0, 1.0)).r + texture2D(u_src, clamp(v_uv - u_dir * 1.0, 0.0, 1.0)).r) * 0.22;
+          acc += (texture2D(u_src, clamp(v_uv + u_dir * 2.0, 0.0, 1.0)).r + texture2D(u_src, clamp(v_uv - u_dir * 2.0, 0.0, 1.0)).r) * 0.16;
+          if (u_finalize > 0.5) {
+            float region = smoothstep(0.36, 0.68, acc);
+            gl_FragColor = vec4(region, raw, acc, 1.0);
+          } else {
+            gl_FragColor = vec4(acc, raw, 0.0, 1.0);
+          }
+        }`;
+      const FSH_MORPH = `
+        precision mediump float;
+        varying vec2 v_uv;
+        uniform sampler2D u_src;
+        uniform vec2 u_step;
+        void main() {
+          float center = texture2D(u_src, v_uv).r;
+          float sup = center;
+          float core = center;
+          vec2 d1 = u_step * 1.6;
+          vec2 d2 = u_step * 1.1;
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2( d1.x,  0.0), 0.0, 1.0)).r);
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2(-d1.x,  0.0), 0.0, 1.0)).r);
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2( 0.0,  d1.y), 0.0, 1.0)).r);
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2( 0.0, -d1.y), 0.0, 1.0)).r);
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2( d1.x,  d1.y), 0.0, 1.0)).r);
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2(-d1.x,  d1.y), 0.0, 1.0)).r);
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2( d1.x, -d1.y), 0.0, 1.0)).r);
+          sup = max(sup, texture2D(u_src, clamp(v_uv + vec2(-d1.x, -d1.y), 0.0, 1.0)).r);
+
+          core = min(core, texture2D(u_src, clamp(v_uv + vec2( d2.x,  0.0), 0.0, 1.0)).r);
+          core = min(core, texture2D(u_src, clamp(v_uv + vec2(-d2.x,  0.0), 0.0, 1.0)).r);
+          core = min(core, texture2D(u_src, clamp(v_uv + vec2( 0.0,  d2.y), 0.0, 1.0)).r);
+          core = min(core, texture2D(u_src, clamp(v_uv + vec2( 0.0, -d2.y), 0.0, 1.0)).r);
+          gl_FragColor = vec4(sup, core, center, 1.0);
+        }`;
       const FSH = `
         precision highp float;
         varying vec2 v_uv;
         uniform sampler2D u_image;
         uniform sampler2D u_guide;
         uniform vec2 u_texel;
+        uniform float u_guideFlipY;
         uniform float u_lumCutoff;
         uniform float u_satCutoff;
         uniform float u_brightness;
@@ -213,8 +289,8 @@ import { StatsManager } from './stats-manager.js';
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
-          float wL = smoothstep(lumCut - 0.13, lumCut + 0.05, lum);
-          float wS = 1.0 - smoothstep(max(0.06, satCut - 0.16), min(0.56, satCut + 0.07), sat);
+          float wL = smoothstep(lumCut - 0.10, lumCut + 0.04, lum);
+          float wS = 1.0 - smoothstep(max(0.05, satCut - 0.14), min(0.45, satCut + 0.05), sat);
           return wL * wS;
         }
 
@@ -228,59 +304,42 @@ import { StatsManager } from './stats-manager.js';
           float lumCut = u_lumCutoff / 255.0;
           float satCut = u_satCutoff;
           float pSelf = pixelLightProb(c, lumCut, satCut);
-          vec2 gSelf = texture2D(u_guide, v_uv).rg;
-          float guideSelf = max(gSelf.r, gSelf.g * 0.75);
-
-          // 多尺度 8 邻域交叉双边边缘吸附: 精确贴合 1px 轮廓并平滑过渡半透明抗锯齿边界，根除犬牙与白边
-          float wSum = 1.0;
-          float gAcc = guideSelf;
-          float bgLightAcc = pSelf;
-          float bgWeight = 1.0;
-          float pNbrAcc = pSelf;
-
-          vec2 dirs[8];
-          dirs[0] = vec2( 1.0,  0.0);
-          dirs[1] = vec2(-1.0,  0.0);
-          dirs[2] = vec2( 0.0,  1.0);
-          dirs[3] = vec2( 0.0, -1.0);
-          dirs[4] = vec2( 0.7071,  0.7071);
-          dirs[5] = vec2(-0.7071,  0.7071);
-          dirs[6] = vec2( 0.7071, -0.7071);
-          dirs[7] = vec2(-0.7071, -0.7071);
-
-          for (int i = 0; i < 8; i++) {
-            vec2 uv1 = clamp(v_uv + dirs[i] * u_texel * 1.15, 0.0, 1.0);
-            vec3 c1 = texture2D(u_image, uv1).rgb;
-            vec3 d1 = c1 - c;
-            float wr1 = exp(-dot(d1, d1) * 32.0);
-            vec2 g1 = texture2D(u_guide, uv1).rg;
-            gAcc += max(g1.r, g1.g * 0.75) * wr1;
-            wSum += wr1;
-            pNbrAcc += pixelLightProb(c1, lumCut, satCut) * (0.35 + 0.65 * wr1);
-
-            vec2 uv2 = clamp(v_uv + dirs[i] * u_texel * 2.8, 0.0, 1.0);
-            vec3 c2 = texture2D(u_image, uv2).rgb;
-            bgLightAcc += pixelLightProb(c2, lumCut, satCut);
-            bgWeight += 1.0;
-          }
-
-          float gRefined = gAcc / wSum;
-          float localLightBg = bgLightAcc / bgWeight;
-          float pSmooth = mix(pSelf, pNbrAcc / (1.0 + 8.0 * 0.65), 0.28);
+          vec2 gUv = u_guideFlipY > 0.5 ? vec2(v_uv.x, 1.0 - v_uv.y) : v_uv;
+          vec2 sc = texture2D(u_guide, gUv).rg;
+          float support = sc.r;
+          float core = sc.g;
 
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
 
-          // 1) 浅色底像素: 抗锯齿平滑软掩码
-          float matteLight = smoothstep(0.14, 0.56, pSmooth * (0.32 + 0.88 * gRefined));
-          // 2) 浅色纸面上的细深色文字/线条与抗锯齿边缘: 同步反色避免黑字沉底或边缘发白
-          float textOnPaper = smoothstep(0.38, 0.72, gSelf.r)
-                            * smoothstep(0.22, 0.54, localLightBg)
-                            * (1.0 - smoothstep(0.16, 0.36, sat));
-          // 3) 非浅色主体区域保护: 彩色插图、人物、深色 UI 保持原色
-          float regionGate = smoothstep(0.10, 0.36, max(gRefined, gSelf.r));
-          float matte = clamp(max(matteLight, textOnPaper) * regionGate, 0.0, 1.0);
+          // 1) 浅色底像素: 外扩支撑域确保不规则边界 100% 由原生像素 pSelf 精确贴合，零狗牙零阶梯
+          float matteLight = pSelf * smoothstep(0.15, 0.55, support);
+
+          // 2) 白底内部细深色文字/线条保护: 严格限定在内缩核心域内 + 对向两翼皆为纸白，绝不向外部暗区/彩图渗黑边
+          float textOnPaper = 0.0;
+          if (core > 0.18 && pSelf < 0.92 && sat < 0.34) {
+            vec2 t2 = u_texel * 2.2;
+            vec2 t4 = u_texel * 4.5;
+            float pL = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t2.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut),
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t4.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut));
+            float pR = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t2.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut),
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t4.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut));
+            float pU = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0, -t2.y), 0.0, 1.0)).rgb, lumCut, satCut),
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0, -t4.y), 0.0, 1.0)).rgb, lumCut, satCut));
+            float pD = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0,  t2.y), 0.0, 1.0)).rgb, lumCut, satCut),
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0,  t4.y), 0.0, 1.0)).rgb, lumCut, satCut));
+            float pTL = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t2.x, -t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
+            float pBR = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t2.x,  t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
+            float pTR = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t2.x, -t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
+            float pBL = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t2.x,  t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
+            float enclosed = max(max(min(pL, pR), min(pU, pD)), max(min(pTL, pBR), min(pTR, pBL)));
+            float avgP = (pL + pR + pU + pD + pTL + pBR + pTR + pBL) * 0.125;
+            textOnPaper = smoothstep(0.28, 0.72, core)
+                        * smoothstep(0.25, 0.62, max(enclosed, avgP * 0.85))
+                        * (1.0 - smoothstep(0.16, 0.34, sat));
+          }
+          float matte = clamp(max(matteLight, textOnPaper), 0.0, 1.0);
 
           vec3 inv = vec3(1.0) - c;
           mat3 hr = mat3(-0.574, 0.426, 0.426, 1.430, 0.430, 1.430, 0.144, 0.144, -0.856);
@@ -291,23 +350,40 @@ import { StatsManager } from './stats-manager.js';
           invCol = mix(vec3(invLum), invCol, u_saturate);
           invCol = clamp(invCol, 0.0, 1.0);
 
-          // 边缘抗白边去污: 半混合边缘若局部背景为浅色且前景较暗，轻微压暗过渡带消除灰白光晕
-          float fringe = matte * (1.0 - matte) * 4.0;
           vec3 outc = mix(c, invCol, matte);
-          if (fringe > 0.08 && localLightBg > 0.35 && sat < 0.25) {
-            outc = mix(outc, invCol, fringe * 0.25);
-          }
           gl_FragColor = vec4(clamp(outc, 0.0, 1.0), px.a);
         }`;
-      try {
-        const vs = this._compileShader(gl, gl.VERTEX_SHADER, VSH);
-        const fs = this._compileShader(gl, gl.FRAGMENT_SHADER, FSH);
+      const linkProg = (vsrc, fsrc) => {
+        const vs = this._compileShader(gl, gl.VERTEX_SHADER, vsrc);
+        const fs = this._compileShader(gl, gl.FRAGMENT_SHADER, fsrc);
         if (!vs || !fs) return null;
-        const prog = gl.createProgram();
-        gl.attachShader(prog, vs);
-        gl.attachShader(prog, fs);
-        gl.linkProgram(prog);
-        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+        const p = gl.createProgram();
+        gl.attachShader(p, vs);
+        gl.attachShader(p, fs);
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+        return p;
+      };
+      const makeTex = (w, h) => {
+        const t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if (w && h) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        return t;
+      };
+      const makeFbo = (tex) => {
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return fb;
+      };
+      try {
+        const prog = linkProg(VSH, FSH);
+        if (!prog) return null;
         const buf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -315,23 +391,63 @@ import { StatsManager } from './stats-manager.js';
         const aPos = gl.getAttribLocation(prog, 'a_pos');
         gl.enableVertexAttribArray(aPos);
         gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-        const makeTex = () => {
-          const t = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, t);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-          return t;
-        };
-        this._gpuTexImg = makeTex();
-        this._gpuTexGuide = makeTex();
+        this._gpuTexImg = makeTex(0, 0);
+        this._gpuTexGuide = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate']) {
+        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
-        return { prog, uni, aPos };
+        let probProg = null;
+        let blurProg = null;
+        let morphProg = null;
+        let aPosProb = -1;
+        let aPosBlur = -1;
+        let aPosMorph = -1;
+        let probUni = null;
+        let blurUni = null;
+        let morphUni = null;
+        let texProb = null;
+        let texBlurH = null;
+        let texGuideFbo = null;
+        let fboProb = null;
+        let fboBlurH = null;
+        let fboGuide = null;
+        try {
+          probProg = linkProg(VSH_FBO, FSH_PROB);
+          blurProg = linkProg(VSH_FBO, FSH_BLUR_1D);
+          morphProg = linkProg(VSH_FBO, FSH_MORPH);
+          if (probProg && blurProg && morphProg) {
+            aPosProb = gl.getAttribLocation(probProg, 'a_pos');
+            aPosBlur = gl.getAttribLocation(blurProg, 'a_pos');
+            aPosMorph = gl.getAttribLocation(morphProg, 'a_pos');
+            texProb = makeTex(GUIDE_RES, GUIDE_RES);
+            texBlurH = makeTex(GUIDE_RES, GUIDE_RES);
+            texGuideFbo = makeTex(GUIDE_RES, GUIDE_RES);
+            fboProb = makeFbo(texProb);
+            fboBlurH = makeFbo(texBlurH);
+            fboGuide = makeFbo(texGuideFbo);
+            probUni = {
+              u_tex: gl.getUniformLocation(probProg, 'u_tex'),
+              u_lumCutoff: gl.getUniformLocation(probProg, 'u_lumCutoff'),
+              u_satCutoff: gl.getUniformLocation(probProg, 'u_satCutoff'),
+            };
+            blurUni = {
+              u_src: gl.getUniformLocation(blurProg, 'u_src'),
+              u_dir: gl.getUniformLocation(blurProg, 'u_dir'),
+              u_finalize: gl.getUniformLocation(blurProg, 'u_finalize'),
+            };
+            morphUni = {
+              u_src: gl.getUniformLocation(morphProg, 'u_src'),
+              u_step: gl.getUniformLocation(morphProg, 'u_step'),
+            };
+          }
+        } catch (e2) { probProg = null; blurProg = null; morphProg = null; }
+        return {
+          prog, uni, aPos, guideRes: GUIDE_RES,
+          probProg, blurProg, morphProg, aPosProb, aPosBlur, aPosMorph, probUni, blurUni, morphUni,
+          texProb, texBlurH, texGuideFbo, fboProb, fboBlurH, fboGuide,
+        };
       } catch (e) {
         return null;
       }
@@ -588,21 +704,77 @@ import { StatsManager } from './stats-manager.js';
           this._gpuCanvas.width = w;
           this._gpuCanvas.height = h;
         }
+        const pr = this._gpuProg;
+        const lumCut = state.imgLumCutoff || 180;
+        const satCut = 0.34;
+        let guideTex = this._gpuTexGuide;
+        let guideFlipY = 0.0;
+
+        if (pr.probProg && pr.blurProg && pr.morphProg && pr.fboProb && pr.fboBlurH && pr.fboGuide) {
+          const gRes = pr.guideRes || 192;
+          const step = 1 / gRes;
+          gl.bindBuffer(gl.ARRAY_BUFFER, this._gpuBuf);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboProb);
+          gl.viewport(0, 0, gRes, gRes);
+          gl.useProgram(pr.probProg);
+          gl.enableVertexAttribArray(pr.aPosProb);
+          gl.vertexAttribPointer(pr.aPosProb, 2, gl.FLOAT, false, 0, 0);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, this._gpuTexImg);
+          gl.uniform1i(pr.probUni.u_tex, 0);
+          gl.uniform1f(pr.probUni.u_lumCutoff, lumCut);
+          gl.uniform1f(pr.probUni.u_satCutoff, satCut);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
+          gl.useProgram(pr.blurProg);
+          gl.enableVertexAttribArray(pr.aPosBlur);
+          gl.vertexAttribPointer(pr.aPosBlur, 2, gl.FLOAT, false, 0, 0);
+          gl.bindTexture(gl.TEXTURE_2D, pr.texProb);
+          gl.uniform1i(pr.blurUni.u_src, 0);
+          gl.uniform2f(pr.blurUni.u_dir, step, 0.0);
+          gl.uniform1f(pr.blurUni.u_finalize, 0.0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboGuide);
+          gl.bindTexture(gl.TEXTURE_2D, pr.texBlurH);
+          gl.uniform2f(pr.blurUni.u_dir, 0.0, step);
+          gl.uniform1f(pr.blurUni.u_finalize, 1.0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
+          gl.useProgram(pr.morphProg);
+          gl.enableVertexAttribArray(pr.aPosMorph);
+          gl.vertexAttribPointer(pr.aPosMorph, 2, gl.FLOAT, false, 0, 0);
+          gl.bindTexture(gl.TEXTURE_2D, pr.texGuideFbo);
+          gl.uniform1i(pr.morphUni.u_src, 0);
+          gl.uniform2f(pr.morphUni.u_step, step, step);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          guideTex = pr.texBlurH;
+          guideFlipY = 1.0;
+        } else {
+          const { gw, gh, gPixels } = this._buildSoftGuidePixels(mask);
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(gl.TEXTURE_2D, this._gpuTexGuide);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, gPixels);
+        }
+
         gl.viewport(0, 0, w, h);
-        gl.useProgram(this._gpuProg.prog);
+        gl.useProgram(pr.prog);
         gl.bindBuffer(gl.ARRAY_BUFFER, this._gpuBuf);
-        gl.enableVertexAttribArray(this._gpuProg.aPos);
-        gl.vertexAttribPointer(this._gpuProg.aPos, 2, gl.FLOAT, false, 0, 0);
-        const uni = this._gpuProg.uni;
+        gl.enableVertexAttribArray(pr.aPos);
+        gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 0, 0);
+        const uni = pr.uni;
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this._gpuTexImg);
         gl.uniform1i(uni.u_image, 0);
 
-        const { gw, gh, gPixels } = this._buildSoftGuidePixels(mask);
         gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, this._gpuTexGuide);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, gPixels);
+        gl.bindTexture(gl.TEXTURE_2D, guideTex);
         gl.uniform1i(uni.u_guide, 1);
 
         let b = 0.92;
@@ -618,8 +790,9 @@ import { StatsManager } from './stats-manager.js';
           s = PRESETS[state.presetId].saturate;
         }
         gl.uniform2f(uni.u_texel, 1 / Math.max(1, w), 1 / Math.max(1, h));
-        gl.uniform1f(uni.u_lumCutoff, state.imgLumCutoff || 180);
-        gl.uniform1f(uni.u_satCutoff, 0.34);
+        if (uni.u_guideFlipY) gl.uniform1f(uni.u_guideFlipY, guideFlipY);
+        gl.uniform1f(uni.u_lumCutoff, lumCut);
+        gl.uniform1f(uni.u_satCutoff, satCut);
         gl.uniform1f(uni.u_brightness, b);
         gl.uniform1f(uni.u_contrast, c);
         gl.uniform1f(uni.u_saturate, s);

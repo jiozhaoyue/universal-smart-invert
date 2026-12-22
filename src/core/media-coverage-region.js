@@ -552,11 +552,15 @@ import { StatsManager } from './stats-manager.js';
           }
         }
       } catch (e) { /* fallback to offsetLeft/Top */ }
-      node.style.position = 'absolute';
-      node.style.left = leftPx + 'px';
-      node.style.top = topPx + 'px';
-      node.style.width = elemW + 'px';
-      node.style.height = elemH + 'px';
+      if (node.style.position !== 'absolute') node.style.position = 'absolute';
+      const nextLeft = leftPx + 'px';
+      const nextTop = topPx + 'px';
+      const nextW = elemW + 'px';
+      const nextH = elemH + 'px';
+      if (node.style.left !== nextLeft) node.style.left = nextLeft;
+      if (node.style.top !== nextTop) node.style.top = nextTop;
+      if (node.style.width !== nextW) node.style.width = nextW;
+      if (node.style.height !== nextH) node.style.height = nextH;
       node.style.pointerEvents = 'none';
       node.style.userSelect = 'none';
       node.style.touchAction = 'none';
@@ -564,33 +568,45 @@ import { StatsManager } from './stats-manager.js';
       node.style.borderRadius = 'inherit';
       // 滤镜串**只引用变量**, 不写字面量 —— 与整图路径逐字符一致由构造保证 (PRD R1 的 AC)
       const bfVal = 'var(--svi-img-filter, ' + REGION_FILTER_FALLBACK + ')';
-      node.style.backdropFilter = bfVal;
-      try { node.style.setProperty('-webkit-backdrop-filter', bfVal); } catch (e) { /* ignore */ }
+      if (node.style.backdropFilter !== bfVal) {
+        node.style.backdropFilter = bfVal;
+        try { node.style.setProperty('-webkit-backdrop-filter', bfVal); } catch (e) { /* ignore */ }
+      }
 
       // —— 掩码表达 (design D2 / 偏离 1: 用同步 data URL, 不用异步 blob) ——
       let maskEl = null;
-      // 复用节点时先清空子节点: 里面只放 clipPath 容器, 不清会一次挂载叠一份定义
-      try { while (node.firstChild) node.removeChild(node.firstChild); } catch (e) { /* ignore */ }
       // 0.7.2-rc.1 统一走 mask-image Alpha 位图遮罩（规避 Chromium backdrop-filter + SVG clip-path evenodd 贴边失效缺陷，
       // 且规则矩形与不规则异形共用同一套两层合成路径；carve-light 且无手工纠正时保留 rawLight 细尖端）
       const maskCells = (mask.polarity === 'carve-light' && mask.rawLight && mask.rawLight.length === built.cells.length && !built.corrected)
         ? mask.rawLight
         : built.cells;
-      const url = this.encodeBitmap(maskCells, built.n, doc);
-      if (url) {
-        node.style.setProperty('-webkit-mask-image', 'url("' + url + '")');
-        node.style.setProperty('mask-image', 'url("' + url + '")');
-        node.style.setProperty('-webkit-mask-size', '100% 100%');
-        node.style.setProperty('mask-size', '100% 100%');
-        node.style.setProperty('mask-repeat', 'no-repeat');
-        node.style.clipPath = 'none';
-        node.maskUrl = url;
-      } else {
-        maskEl = this.makeClip(built.expr, doc);
-        node.style.setProperty('mask-image', 'none');
-        node.style.setProperty('-webkit-mask-image', 'none');
-        node.style.clipPath = 'url(#' + maskEl.id + ')';
-        node.maskUrl = '';
+      // 掩码指纹去重: 格网未变时严禁重设 mask-image data URL，彻底根除 Chromium 异步重解导致的持续爆闪
+      let maskHash = 2166136261 ^ (built.n | 0);
+      for (let mi = 0; mi < maskCells.length; mi++) {
+        maskHash ^= maskCells[mi] ? 1 : 0;
+        maskHash = Math.imul(maskHash, 16777619) >>> 0;
+      }
+      const maskSig = built.n + ':' + maskCells.length + ':' + maskHash.toString(36);
+      if (node._sviMaskSig !== maskSig || !node.maskUrl) {
+        try { while (node.firstChild) node.removeChild(node.firstChild); } catch (e) { /* ignore */ }
+        const url = this.encodeBitmap(maskCells, built.n, doc);
+        if (url) {
+          node.style.setProperty('-webkit-mask-image', 'url("' + url + '")');
+          node.style.setProperty('mask-image', 'url("' + url + '")');
+          node.style.setProperty('-webkit-mask-size', '100% 100%');
+          node.style.setProperty('mask-size', '100% 100%');
+          node.style.setProperty('mask-repeat', 'no-repeat');
+          node.style.clipPath = 'none';
+          node.maskUrl = url;
+          node._sviMaskSig = maskSig;
+        } else {
+          maskEl = this.makeClip(built.expr, doc);
+          node.style.setProperty('mask-image', 'none');
+          node.style.setProperty('-webkit-mask-image', 'none');
+          node.style.clipPath = 'url(#' + maskEl.id + ')';
+          node.maskUrl = '';
+          node._sviMaskSig = '';
+        }
       }
 
       if (node.parentNode !== anc) {
@@ -656,7 +672,7 @@ import { StatsManager } from './stats-manager.js';
               uctx.imageSmoothingEnabled = true;
               if ('imageSmoothingQuality' in uctx) uctx.imageSmoothingQuality = 'high';
               try {
-                if ('filter' in uctx) uctx.filter = 'blur(1.25px)';
+                if ('filter' in uctx) uctx.filter = 'blur(0.35px)';
               } catch (ef) { /* ignore */ }
               uctx.drawImage(cv, 0, 0, outN, outN);
               try { if ('filter' in uctx) uctx.filter = 'none'; } catch (ef) { /* ignore */ }
@@ -733,6 +749,7 @@ import { StatsManager } from './stats-manager.js';
     async recalc(el, why) {
       const rec = this.mounts.get(el) || (this._suspended && this._suspended.get(el)) || null;
       if (!rec) return false;
+      if (why === 'heartbeat' && this.isVideo(el) && el && el.paused === true) return true;
       this.lastRecalcReason = why || 'manual';
       // 键优先用**当下**重算的 (元素可能已加载完成/尺寸变了), 旧键只作兜底
       let liveKey = '';
@@ -792,7 +809,9 @@ import { StatsManager } from './stats-manager.js';
       if (!this.isVideo(el) && !this.isAnimated(el, src)) return false; // 静态图无需调度
       this.watchMediaEvents();
       const period = Math.max(200, Math.min(5000, Math.round(Number(state.regionHeartbeatMs) || 1000)));
+      if (rec.timer && rec._timerPeriod === period) return true;
       try { clearInterval(rec.timer); } catch (e) { /* ignore */ }
+      rec._timerPeriod = period;
       rec.timer = setInterval(() => { this.recalc(el, 'heartbeat'); }, period);
       if (this.isVideo(el)) {
         rec.onSeek = () => { this.recalc(el, 'seek'); }; // 跳转往往就是换场景
@@ -998,13 +1017,13 @@ import { StatsManager } from './stats-manager.js';
       if (video && RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'disabled');
       return false;
     }
-    if (typeof whiteRatio === 'number' && (whiteRatio < 0.08 || whiteRatio >= 0.92)) {
+    if (typeof whiteRatio === 'number' && (whiteRatio < 0.24 || whiteRatio >= 0.88)) {
       if (RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'whole-or-dark');
       return false;
     }
     const grid = regionGridFromVideo(video, 32);
     if (!grid) return false;
-    const mask = buildRegionMask(grid, { wholeRatioHigh: 0.92, wholeRatioLow: 0.08, minAreaRatio: 0.02 });
+    const mask = buildRegionMask(grid, { wholeRatioHigh: 0.88, wholeRatioLow: 0.24, minAreaRatio: 0.10 });
     if (!mask || mask.source !== 'region') {
       if (RegionRenderEngine.mounts.has(video)) RegionRenderEngine.unmount(video, 'not-region');
       return false;
