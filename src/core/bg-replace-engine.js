@@ -143,7 +143,7 @@ import { StatsManager } from './stats-manager.js';
       const parts = LOGIN_SELECTORS.slice();
       if (profile && Array.isArray(profile.excludeSelectors)) parts.push(...profile.excludeSelectors);
       if (Array.isArray(state.bgExcludeSelectors)) parts.push(...state.bgExcludeSelectors);
-      parts.push('.svi-capsule-root', '.svi-modal-mask', '#svi-toast');
+      parts.push('.svi-capsule-root', '.svi-modal-mask', '#svi-toast', '.darkreader', '[id^="immersive-translate"]', '[class*="immersive-translate"]');
       const valid = [];
       for (const p of parts) {
         try {
@@ -394,10 +394,8 @@ import { StatsManager } from './stats-manager.js';
       const de = document.documentElement;
       const drMode = de.getAttribute('data-darkreader-mode');
       const drScheme = de.getAttribute('data-darkreader-scheme');
-      const drProxy = de.getAttribute('data-darkreader-proxy-injected');
       if (drMode && drMode !== 'off' && drMode !== 'none') return 'external';
       if (drScheme === 'dark') return 'external';
-      if (drProxy === 'true') return 'external';
       if (document.querySelector('meta[name="darkreader"]')) return 'external';
       // 仅在存在非空 Dark Reader 样式规则时判定外部接管 (忽略其暂停/探测后遗留的空 style.darkreader--fallback 占位节点)
       const drStyleSel = 'style.darkreader, style.darkreader--sync, style.darkreader--fallback, style.darkreader--user-agent, style.darkreader--variables, style.darkreader--override, style.darkreader--text, style.darkreader--invert, style.darkreader--inline';

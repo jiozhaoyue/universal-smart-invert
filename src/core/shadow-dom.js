@@ -42,6 +42,15 @@
     return true;
   }
 
+  const EXT_UI_HOST_RE = /(?:immersive-translate|grammarly|darkreader|bitwarden|lastpass|1password|svi-capsule|svi-modal)/i;
+  function isForeignExtensionHost(el) {
+    try {
+      if (!el) return false;
+      const sig = String(el.tagName || '') + ' ' + String(el.id || '') + ' ' + String(typeof el.className === 'string' ? el.className : '');
+      return EXT_UI_HOST_RE.test(sig);
+    } catch (e) { return false; }
+  }
+
   // Shadow DOM 注册表: attachShadow 幂等补丁 + 既有开放根收集 + 有界遍历
   export const ShadowDomRegistry = {
     roots: new Set(),
@@ -57,7 +66,7 @@
         Element.prototype.attachShadow = function (...args) {
           const root = original.apply(this, args);
           try {
-            if (root) registry.roots.add(root);
+            if (root && !isForeignExtensionHost(this)) registry.roots.add(root);
           } catch (e) { /* ignore */ }
           return root;
         };
@@ -76,7 +85,7 @@
         const n = Math.min(all.length, cap);
         for (let i = 0; i < n; i++) {
           const sr = all[i].shadowRoot;
-          if (sr) this.roots.add(sr);
+          if (sr && !isForeignExtensionHost(all[i])) this.roots.add(sr);
         }
       } catch (e) { /* ignore */ }
     },

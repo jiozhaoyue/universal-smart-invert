@@ -1049,6 +1049,11 @@ import { StatsManager } from './stats-manager.js';
     // ==========================================
     async decideImage(img, src, opts) {
       if (!src) return;
+      // 跳过其他浏览器扩展自身注入的 UI 图标/资源，避免影响第三方扩展界面
+      if (/^(?:chrome|moz|edge|safari|safari-web)-extension:\/\//i.test(src)) {
+        try { pendingMask.settle(img); } catch (e) { /* ignore */ }
+        return;
+      }
       const profile = getSiteProfile();
       if (state.imageInvert === false || profile.enabled === false || profile.imageInvert === false) return;
       // v4.6 本地优先 (档 B 通道): localOnly=true 只走规则前缀, 到像素门前止步 (R1/R3)

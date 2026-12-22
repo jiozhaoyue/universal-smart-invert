@@ -1408,7 +1408,8 @@ assert.strictEqual(svi.externalDarkThemeKind(), null, '无外部暗色插件标�
   assert.strictEqual(svi.externalDarkThemeKind() === 'external', true, '外部标记探测为只读');
   de.removeAttribute('data-darkreader-mode');
   de.setAttribute('data-darkreader-proxy-injected', 'true');
-  assert.strictEqual(svi.externalDarkThemeKind(), 'external', '检测到 Dark Reader proxy-injected 必须让出页级改色');
+  assert.strictEqual(svi.externalDarkThemeKind(), null, '仅有 proxy-injected 标记而无激活态时不得误判为外部深色接管');
+  assert.strictEqual(svi.hasDarkReaderPresence(), true, '检测到 Dark Reader proxy-injected 必须识别为在场以让出检测窗口');
   de.removeAttribute('data-darkreader-proxy-injected');
   global.document.querySelector = (sel) => (String(sel).includes('meta[name="darkreader"]') ? { content: 'abc' } : null);
   assert.strictEqual(svi.externalDarkThemeKind(), 'external', '检测到 meta[name="darkreader"] 必须让出页级改色');
