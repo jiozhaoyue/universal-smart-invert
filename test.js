@@ -1417,6 +1417,8 @@ assert.strictEqual(svi.externalDarkThemeKind(), null, '无外部暗色插件标�
   assert.strictEqual(svi.externalDarkThemeKind(), null, '空 style.darkreader--fallback 不得误判为已激活');
   assert.strictEqual(svi.hasDarkReaderPresence(), true, '空 style.darkreader--fallback 必须识别为 Dark Reader 在场以让出检测窗口');
   assert.strictEqual(svi.prefs.bgReplace, false, 'bgReplace 全局默认必须关闭，避免抢先涂黑骗过 Dark Reader 原生深色检测');
+  const achRes = svi.classifySmallElement({ w: 64, h: 64, meta: 'achievement-badge-sidebar achievement: yolo /assets/yolo-default.png', isContentContext: false, isChromeContext: false, srcOccurrences: 1 });
+  assert.strictEqual(achRes.skip, true, 'GitHub 成就徽章等小徽章必须直接跳过，严禁局部反色切出狗牙');
   global.document.documentElement = savedDe;
   global.document.querySelector = savedQS;
 })();

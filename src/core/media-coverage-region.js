@@ -1034,6 +1034,15 @@ import { StatsManager } from './stats-manager.js';
 
   export function regionRenderTryMount(el, src) {
     if (!RegionRenderEngine.enabled()) return false;
+    try {
+      const tag = String((el && el.tagName) || '').toLowerCase();
+      if (tag && tag !== 'video') {
+        const rect = (typeof el.getBoundingClientRect === 'function') ? el.getBoundingClientRect() : null;
+        const rw = Math.round((rect && rect.width) || el.clientWidth || 0);
+        const rh = Math.round((rect && rect.height) || el.clientHeight || 0);
+        if ((rw > 0 || rh > 0) && (Math.max(rw, rh) < 180 || Math.min(rw, rh) < 100)) return false;
+      }
+    } catch (e) { /* ignore */ }
     let mask = null;
     try {
       // ① 优先取"这次判定刚算出来的那份" (元素直连, 不受键漂移影响);

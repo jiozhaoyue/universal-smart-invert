@@ -379,7 +379,7 @@ import { StatsManager } from './stats-manager.js';
     }
   }
 
-  const LOGO_META_RE = /(?:^|[\s_\-/])(site-?logo|brand-?logo|header-?logo|nav-?logo|logo-?(?:big|small|mobile|dark|light|mark|img)|favicon|site-?icon|brand-?icon)(?:$|[\s_\-/.])/i;
+  const LOGO_META_RE = /(?:^|[\s_\-/])(site-?logo|brand-?logo|header-?logo|nav-?logo|logo-?(?:big|small|mobile|dark|light|mark|img)|favicon|site-?icon|brand-?icon|achievement(?:-?badge)?|user-?badge|profile-?badge|badge-?(?:icon|img|sidebar|card))(?:$|[\s_\-/.])/i;
 
   // 智能小元素屏蔽判定 (p0, 纯函数, 输入为普通对象便于单测)
   export function classifySmallElement(info) {

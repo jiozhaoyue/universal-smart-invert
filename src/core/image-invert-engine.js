@@ -856,7 +856,33 @@ import { StatsManager } from './stats-manager.js';
       const isImgTag = !!(el && String(el.tagName || '').toLowerCase() === 'img');
       const viewerTransformed = this.isViewerOrLightboxMedia(el) && this.hasActiveViewerTransform(el);
       const regionMask = (regionByElement && regionByElement.get(el)) || (src && regionBySrc && regionBySrc.get(String(src))) || null;
-      if (wantInvert && state.regionRender === true && regionMask && regionMask.source === 'region') {
+      // 0.7.2-rc.6: 严格按实际渲染尺寸与圆形徽章门控局部反色，严禁用 naturalWidth 冒充渲染尺寸，
+      // 彻底杜绝 64x64 成就徽章/圆形头像/小图标被 16x16 粗网格或局部抠图切出狗牙锯齿
+      let rw = 0;
+      let rh = 0;
+      try {
+        const rect = (el && typeof el.getBoundingClientRect === 'function') ? el.getBoundingClientRect() : null;
+        rw = Math.round((rect && rect.width) || (el && el.clientWidth) || 0);
+        rh = Math.round((rect && rect.height) || (el && el.clientHeight) || 0);
+      } catch (e) { /* ignore */ }
+      const largeEnoughForRegion = Math.max(rw, rh) >= 180 && Math.min(rw, rh) >= 100;
+      let isCircularBadge = false;
+      if (rw > 0 && rh > 0 && Math.max(rw, rh) <= 220) {
+        const aspect = rw / rh;
+        if (aspect >= 0.8 && aspect <= 1.25) {
+          try {
+            const br = window.getComputedStyle(el).borderRadius || '';
+            if (/%/.test(br)) {
+              isCircularBadge = parseFloat(br) >= 40;
+            } else {
+              const px = parseFloat(br) || 0;
+              isCircularBadge = px >= Math.min(rw, rh) * 0.4;
+            }
+          } catch (e) { /* ignore */ }
+        }
+      }
+      const allowRegionPartial = largeEnoughForRegion && !isCircularBadge;
+      if (wantInvert && allowRegionPartial && state.regionRender === true && regionMask && regionMask.source === 'region') {
         // 优先走硬件 GPU 像素级贴合抠图反色 (content:url 随浮图秀/灯箱缩放旋转 0px 延迟贴合，零狗牙)
         if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
           applyInvertState(el, false, 'gpu-matte');
@@ -867,25 +893,21 @@ import { StatsManager } from './stats-manager.js';
           }
         }
         if (!viewerTransformed && regionRenderTryMount(el, src)) return;
-      } else if (wantInvert && !viewerTransformed && regionRenderTryMount(el, src)) {
+      } else if (wantInvert && allowRegionPartial && !viewerTransformed && regionRenderTryMount(el, src)) {
         return;
       }
       if (!wantInvert) {
-        // 0.7.2-rc.3 高对比混合图 (如一半白底图表 + 一半深色图): 仅对中大型内容图 (>=180x100) 且真实白块 >=16% 启用局部抠图反色，
-        // 彻底杜绝小图标/品牌 Logo (如 linux.do 中间一条白) 误触发局部反色产生锯齿
+        // 0.7.2-rc.6: 高对比混合图 (如一半白底图表 + 一半深色图) 仅对中大型非圆形内容图 (>=180x100) 且真实白块 >=16% 启用 GPU 像素级抠图，
+        // 若 GPU 抠图不可用/跨域失败则保持原图，绝不回退到 16x16 粗网格制造狗牙锯齿
         const isManualKeep = (typeof manualStateFor === 'function' && manualStateFor(el) === false);
-        const cw = (el && (el.clientWidth || el.naturalWidth || 0)) | 0;
-        const ch = (el && (el.clientHeight || el.naturalHeight || 0)) | 0;
-        const largeEnough = Math.max(cw, ch) >= 180 && Math.min(cw, ch) >= 100;
         const m = !isManualKeep ? regionMask : null;
-        if (!isManualKeep && largeEnough && state.regionRender === true && m && m.source === 'region' && m.coverage >= 0.16) {
+        if (!isManualKeep && allowRegionPartial && state.regionRender === true && m && m.source === 'region' && m.coverage >= 0.16) {
           if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
             applyInvertState(el, false, 'gpu-matte');
-            if (fx.enqueueGpuMatte(el, src, m, () => { regionRenderTryMount(el, src); })) {
+            if (fx.enqueueGpuMatte(el, src, m, () => { regionRenderUnmount(el, 'gpu-fallback-keep'); })) {
               return;
             }
           }
-          if (regionRenderTryMount(el, src)) return;
         }
         regionRenderUnmount(el, 'keep');
       }
