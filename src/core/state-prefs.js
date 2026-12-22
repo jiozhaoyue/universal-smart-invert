@@ -212,6 +212,18 @@ import { bootEngines } from './boot.js';
     } else {
       merged.prefsSchemaVersion = Math.max(722, prevSchemaVer);
     }
+    // 0.7.2-rc.6 一次性迁移: 将 rc.2~rc.5 继承的旧默认 bgReplace:true 复位为 false, 防止抢先涂黑页面骗过 Dark Reader
+    if (stored && prevSchemaVer >= 722 && prevSchemaVer < 726) {
+      if (safeStored.bgReplace === true) merged.bgReplace = false;
+      merged.prefsSchemaVersion = 726;
+      if (Store.get('prefs', null)) {
+        try { const prefsCopy = Object.assign({}, merged); delete prefsCopy.manualOverrides; Store.set('prefs', prefsCopy); } catch (e) { /* ignore */ }
+      }
+    } else if (prevSchemaVer >= 726) {
+      merged.prefsSchemaVersion = prevSchemaVer;
+    } else if (!stored) {
+      merged.prefsSchemaVersion = 726;
+    }
     merged.regionStaticOnly = merged.regionStaticOnly === true;
     merged.regionCorrect = merged.regionCorrect === true;
     merged.regionCalibrate = merged.regionCalibrate === true;

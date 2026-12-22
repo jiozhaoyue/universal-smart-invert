@@ -16,7 +16,7 @@ import { ImageInvertEngine } from './image-invert-engine.js';
 import { ImageFxEngine } from './image-fx-engine.js';
 import { VideoFxEngine, VideoPrefetchScanner } from './video-fx-engine.js';
 import { BgImageEngine } from './bg-image-engine.js';
-import { BackgroundReplaceEngine, applyPageDarkForSite, externalDarkThemeKind } from './bg-replace-engine.js';
+import { BackgroundReplaceEngine, applyPageDarkForSite, externalDarkThemeKind, hasDarkReaderPresence } from './bg-replace-engine.js';
 import { MediaCoverageEngine, REGION_RENDER_DEGRADES, RegionCorrection, RegionRenderEngine, regionBoxGrid, regionCalibrateNow, regionCalibrateRollback, regionCalibrationAdvice, regionCalibrationState, regionCellFromPoint, regionContentRect, regionCorrectionPatch, regionCorrectionStore, regionDiffFromFlip, regionDiffStats, regionMutexVerdict, regionRenderExpr, regionGridFromVideo, regionRenderOnSceneChange, regionRenderSyncVideo, regionRenderTryMount, regionRenderUnmount, regionRootVerdict } from './media-coverage-region.js';
 import { StatsManager } from './stats-manager.js';
 import { SviControls } from './ui-controls-schema.js';
@@ -57,7 +57,7 @@ import { UIController } from './ui-controller.js';
       if (!de) return;
       const prof = getSiteProfile();
       if (prof.enabled === false || prof.bgReplace !== true) return;
-      if (externalDarkThemeKind()) return;
+      if (externalDarkThemeKind() || hasDarkReaderPresence()) return;
       if (!de.dataset.sviFlashguard) {
         de.dataset.sviFlashguard = '1';
         // 0.7.2-rc.4: 使用 ::before 伪元素遮幕替代改写 html/body 背景与 color-scheme,
@@ -71,7 +71,7 @@ import { UIController } from './ui-controller.js';
       let done = false;
       const t0 = Date.now();
       const iv = setInterval(() => {
-        if (externalDarkThemeKind()) { off(); return; }
+        if (externalDarkThemeKind() || hasDarkReaderPresence()) { off(); return; }
         // 零白交接: bgr 激活且底色桶就绪即撤; 硬兜底 8s 防卡黑
         if (!de.hasAttribute('data-svi-bgr-on')) return;
         if ((document.body && document.body.hasAttribute('data-svi-bgr-bg')) || Date.now() - t0 > 8000) off();
@@ -331,6 +331,7 @@ import { UIController } from './ui-controller.js';
     // 页级暗化唯一入口 (自有引擎; 无第三方委托)
     applyPageDarkForSite,
     externalDarkThemeKind,
+    hasDarkReaderPresence,
     // v4.5 纯函数导出 (单测契约): 上下文命中忽略文档根
     closestContextHit,
     // v4.6 纯函数导出 (单测契约): 暗色遮罩上下文检测 (任务 v4.6-4)
@@ -779,10 +780,22 @@ import { UIController } from './ui-controller.js';
       }
     }
 
-    // 按站点档案激活背景替换
+    // 按站点档案激活背景替换 (若页面已出现 Dark Reader 初始化占位，先让出检测窗口再二次确认，避免抢先涂黑骗过 detectDarkTheme)
     try {
       if (getSiteProfile().bgReplace && bgrEngine) {
-        applyPageDarkForSite(true);
+        if (externalDarkThemeKind()) {
+          applyPageDarkForSite(false);
+        } else if (hasDarkReaderPresence()) {
+          setTimeout(() => {
+            try {
+              if (getSiteProfile().bgReplace && !externalDarkThemeKind()) {
+                applyPageDarkForSite(true);
+              }
+            } catch (e2) { /* ignore */ }
+          }, 400);
+        } else {
+          applyPageDarkForSite(true);
+        }
       }
     } catch (e) { /* ignore */ }
     });

@@ -1406,6 +1406,16 @@ assert.strictEqual(svi.externalDarkThemeKind(), null, '无外部暗色插件标�
   de.setAttribute('data-darkreader-mode', 'dynamic');
   assert.strictEqual(svi.externalDarkThemeKind(), 'external', '检测到外部主题插件标记时必须让出页级改色');
   assert.strictEqual(svi.externalDarkThemeKind() === 'external', true, '外部标记探测为只读');
+  de.removeAttribute('data-darkreader-mode');
+  de.setAttribute('data-darkreader-proxy-injected', 'true');
+  assert.strictEqual(svi.externalDarkThemeKind(), 'external', '检测到 Dark Reader proxy-injected 必须让出页级改色');
+  de.removeAttribute('data-darkreader-proxy-injected');
+  global.document.querySelector = (sel) => (String(sel).includes('meta[name="darkreader"]') ? { content: 'abc' } : null);
+  assert.strictEqual(svi.externalDarkThemeKind(), 'external', '检测到 meta[name="darkreader"] 必须让出页级改色');
+  global.document.querySelector = (sel) => (String(sel).includes('style.darkreader--fallback') ? { textContent: '' } : null);
+  assert.strictEqual(svi.externalDarkThemeKind(), null, '空 style.darkreader--fallback 不得误判为已激活');
+  assert.strictEqual(svi.hasDarkReaderPresence(), true, '空 style.darkreader--fallback 必须识别为 Dark Reader 在场以让出检测窗口');
+  assert.strictEqual(svi.prefs.bgReplace, false, 'bgReplace 全局默认必须关闭，避免抢先涂黑骗过 Dark Reader 原生深色检测');
   global.document.documentElement = savedDe;
   global.document.querySelector = savedQS;
 })();

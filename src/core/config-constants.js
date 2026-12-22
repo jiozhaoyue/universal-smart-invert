@@ -3,7 +3,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  export const SCRIPT_VERSION = '0.7.2-rc.5';
+  export const SCRIPT_VERSION = '0.7.2-rc.6';
 
   // 静默日志门控: 正常浏览零控制台输出，仅当 window.__svi_debug === true 时打印诊断日志
   export function debugInfo(...args) {
@@ -138,7 +138,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     shieldColors: [],          // 全局原色屏蔽列表 ('#rrggbb')
     manualOverrides: {},       // Alt+点击手动覆盖记忆: { '<host>|<src>': 'invert' | 'restore' | {rect} } (FIFO 上限 400; 落盘至 svi:overrides)
     statsEnabled: true,        // 本地数据统计开关
-    bgReplace: true,           // 页级暗化全局默认: 全网浅色站点自动暗化 (站点覆盖可关)
+    bgReplace: false,          // 页级暗化全局默认关闭 (按站点按需开启; 避免抢先涂黑 body 骗过 Dark Reader 原生深色检测导致假深色)
     bgExcludeSelectors: [],    // 背景替换全局排除选择器 (登录块等)
 
     // ===== v3.0 新增偏好 (schema 3) =====

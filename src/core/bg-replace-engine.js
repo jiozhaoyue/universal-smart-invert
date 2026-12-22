@@ -33,6 +33,22 @@ import { StatsManager } from './stats-manager.js';
           childList: true,
           subtree: true,
         });
+        if (document.documentElement) {
+          this.attrMo = new MutationObserver(() => {
+            if (this.active && externalDarkThemeKind()) this.deactivate();
+          });
+          this.attrMo.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: [
+              'data-darkreader-mode',
+              'data-darkreader-scheme',
+              'data-darkreader-proxy-injected',
+              'class',
+              'data-docs-dark',
+              'data-docs-dark-mode',
+            ],
+          });
+        }
       } catch (e) { /* ignore */ }
     }
 
@@ -348,7 +364,7 @@ import { StatsManager } from './stats-manager.js';
         // v4.3: 门控行同时接受整页激活 (bgr-on) 与局部改色 (bgr-partial)
         const gate = 'html:is([data-svi-bgr-on],[data-svi-bgr-partial])';
         for (const [key, rgb] of this.bucketsBg) {
-          css += `${gate} [data-svi-bgr-bg="${key}"]{background-color:${rgbToHex(rgb)}!important;}`;
+          css += `${gate}[data-svi-bgr-bg="${key}"],${gate} [data-svi-bgr-bg="${key}"]{background-color:${rgbToHex(rgb)}!important;}`;
         }
         for (const [key, rgb] of this.bucketsFg) {
           css += `${gate} [data-svi-bgr-fg="${key}"]{color:${rgbToHex(rgb)}!important;}`;
@@ -378,12 +394,16 @@ import { StatsManager } from './stats-manager.js';
       const de = document.documentElement;
       const drMode = de.getAttribute('data-darkreader-mode');
       const drScheme = de.getAttribute('data-darkreader-scheme');
+      const drProxy = de.getAttribute('data-darkreader-proxy-injected');
       if (drMode && drMode !== 'off' && drMode !== 'none') return 'external';
       if (drScheme === 'dark') return 'external';
+      if (drProxy === 'true') return 'external';
+      if (document.querySelector('meta[name="darkreader"]')) return 'external';
       // 仅在存在非空 Dark Reader 样式规则时判定外部接管 (忽略其暂停/探测后遗留的空 style.darkreader--fallback 占位节点)
+      const drStyleSel = 'style.darkreader, style.darkreader--sync, style.darkreader--fallback, style.darkreader--user-agent, style.darkreader--variables, style.darkreader--override, style.darkreader--text, style.darkreader--invert, style.darkreader--inline';
       const drStyles = typeof document.querySelectorAll === 'function'
-        ? document.querySelectorAll('style.darkreader, style.darkreader--sync, style.darkreader--fallback')
-        : (() => { const one = document.querySelector('style.darkreader, style.darkreader--sync, style.darkreader--fallback'); return one ? [one] : []; })();
+        ? document.querySelectorAll(drStyleSel)
+        : (() => { const one = document.querySelector(drStyleSel); return one ? [one] : []; })();
       for (let i = 0; i < drStyles.length; i++) {
         if ((drStyles[i].textContent || '').trim().length > 0) return 'external';
       }
@@ -395,6 +415,18 @@ import { StatsManager } from './stats-manager.js';
       if (document.querySelector('style#dark-docs-style, style#bdd-dark-style')) return 'docsdark';
       return null;
     } catch (e) { return null; }
+  }
+
+  // 探测 Dark Reader 是否已安装在页面中（含尚未写完规则的空占位阶段），用于让出首屏检测窗口防竞态欺骗
+  export function hasDarkReaderPresence() {
+    try {
+      if (externalDarkThemeKind()) return true;
+      if (typeof document === 'undefined' || !document.documentElement) return false;
+      const de = document.documentElement;
+      if (de.getAttribute('data-darkreader-proxy-injected') !== null || de.getAttribute('data-darkreader-mode') !== null) return true;
+      if (document.querySelector('meta[name="darkreader"], style.darkreader, style.darkreader--sync, style.darkreader--fallback, style.darkreader--user-agent')) return true;
+      return false;
+    } catch (e) { return false; }
   }
 
   // 站点级页级暗化的唯一入口 (取代原先各调用点直呼 applyBackgroundReplace)
