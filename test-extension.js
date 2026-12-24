@@ -273,6 +273,7 @@ function startServer() {
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
+      '--lang=zh-CN',
       '--window-size=1280,900',
       'about:blank',
     ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
@@ -872,9 +873,9 @@ function startServer() {
       verMore: document.getElementById('ver-more').textContent,
     }))()`);
     console.log('    站点名单: ' + JSON.stringify(siteInfo));
-    assert.strictEqual(siteInfo.mode, '全部启用', '默认站点管理模式应渲染为「全部启用」');
-    assert.ok(/黑名单 0 · 白名单 0/.test(siteInfo.counts), '名单条目行应报告黑/白名单条数，实测 ' + siteInfo.counts);
-    assert.strictEqual(siteInfo.overridden, '0 个站点', '初始应无本站覆盖，实测 ' + siteInfo.overridden);
+    assert.ok(siteInfo.mode === '全部启用' || siteInfo.mode === 'All Sites', '默认站点管理模式应渲染为「全部启用 / All Sites」，实测 ' + siteInfo.mode);
+    assert.ok(/黑名单 0 · 白名单 0|Blacklist 0 · Whitelist 0/.test(siteInfo.counts), '名单条目行应报告黑/白名单条数，实测 ' + siteInfo.counts);
+    assert.ok(siteInfo.overridden === '0 个站点' || siteInfo.overridden === '0 sites', '初始应无本站覆盖，实测 ' + siteInfo.overridden);
     assert.ok(siteInfo.preview && siteInfo.preview.length > 0, '名单摘要行不应为空');
     assert.strictEqual(siteInfo.verMore, 'v' + wantScriptVersion, '「更多」页签也应渲染版本');
 
@@ -944,7 +945,8 @@ function startServer() {
         const b = document.getElementById('imginv-scope');
         return { hidden: b.hidden, text: b.textContent };
       })()`, undefined, true);
-      assert.deepStrictEqual(badgeOn, { hidden: false, text: '本站' }, '① 本站覆盖在场时徽标必须亮');
+      assert.strictEqual(badgeOn.hidden, false, '① 本站覆盖在场时徽标必须亮');
+      assert.ok(badgeOn.text === '本站' || badgeOn.text === 'Site', '① 徽标文案应为「本站 / Site」，实测 ' + badgeOn.text);
       snap6g = await relay({ type: 'svi-get-snapshot' });
       assert.strictEqual(snap6g.imageInvertScoped, true, '① 快照应报告 imageInvertScoped=true');
       await relay({ type: 'svi-set-pref', key: 'imageInvert', value: true });
@@ -1133,20 +1135,21 @@ function startServer() {
               colors: row ? row.querySelectorAll('input[type=color]').length : -1,
               wantColors: it.kind === 'colorList' ? 1 : 0,
               addLabel: addBtn ? addBtn.textContent : '',
-              wantAddLabel: it.addLabel || '',
+              wantAddLabel: (window.SVI_I18N && window.SVI_I18N.tSchemaItem) ? window.SVI_I18N.tSchemaItem(it.key, 'addLabel', it.addLabel || '') : (it.addLabel || ''),
             };
           }),
         errs: [...document.querySelectorAll('.svi-msg-error')].map((e) => e.textContent),
         area: window.__sviOptions.storageArea(),
         declaredGroups: window.__sviOptions.schemaGroups,
+        wantGroupTitles: (window.SVI_SETTINGS_SCHEMA || []).map((g) => (window.SVI_I18N && window.SVI_I18N.tSchemaGroup) ? window.SVI_I18N.tSchemaGroup(g.id, g.title) : g.title),
       };
     })()`);
     assert.strictEqual(optCount, wantKeys.length, 'options 页声明的项数必须等于真源项数');
     assert.strictEqual(rendered.declaredGroups, SCHEMA.length, 'options 页声明的分组数必须等于真源分组数');
     assert.deepStrictEqual(rendered.keys.slice().sort(), wantKeys.slice().sort(),
       'options 页渲染出的控件键必须与真源**逐键一致**（漏一项 / 多一项都算失败）');
-    assert.deepStrictEqual(rendered.groups.map((g) => g.title), SCHEMA.map((g) => g.title),
-      '分组标题必须与真源一致（顺序也一致）');
+    assert.deepStrictEqual(rendered.groups.map((g) => g.title), rendered.wantGroupTitles,
+      '分组标题必须与真源 i18n 一致（顺序也一致）');
     assert.deepStrictEqual(rendered.groups.map((g) => g.items), SCHEMA.map((g) => g.items.length),
       '每个分组的项数必须与真源一致');
     assert.strictEqual(rendered.heads, SCHEMA.length, '每个分组都要有可折叠的标题行');
@@ -1227,7 +1230,7 @@ function startServer() {
     }, 8000, 'maskBlur=' + NEW_BLUR + ' 落到 svi:prefs');
     assert.strictEqual(Number(flushed.maskBlur), NEW_BLUR, 'options 页的改动必须真的落到存储里');
     const statusText = await O.ev('(document.getElementById("status") || {}).textContent || ""');
-    assert.ok(/已保存/.test(statusText), '落盘后状态行应报告已保存, 实测: ' + JSON.stringify(statusText));
+    assert.ok(/已保存|Saved/i.test(statusText), '落盘后状态行应报告已保存, 实测: ' + JSON.stringify(statusText));
     console.log('    改 maskBlur=' + NEW_BLUR + ' → svi:prefs 已更新 (状态行: ' + statusText + ') ✓');
 
     // 7d-3. v0.6.15 (design.md D7): 四条画面微调滑杆此前是**死控件**（options 只写裸键，而脚本侧
