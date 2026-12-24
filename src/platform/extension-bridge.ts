@@ -106,11 +106,11 @@ export function extensionGmXhr(opts: GmXhrOptions): void {
 }
 
 export function extensionAddStyle(css: string): void {
-  try {
-    const el = document.createElement('style');
-    el.textContent = String(css);
-    (document.head || document.documentElement).appendChild(el);
-  } catch { /* ignore */ }
+  const root = document.head || document.documentElement;
+  if (!root) throw new Error('document root not ready');
+  const el = document.createElement('style');
+  el.textContent = String(css);
+  root.appendChild(el);
 }
 
 export function installExtensionBridge(): void {

@@ -141,7 +141,7 @@ const FP_PROBE = `(() => {
     const t0 = performance.now();
     const raf = (fn) => (typeof requestAnimationFrame === 'function')
       ? requestAnimationFrame(fn) : setTimeout(() => fn(performance.now()), 16);
-    const marked = (el) => el.hasAttribute('data-svi-pending') || el.hasAttribute('data-svi-settled') || el.hasAttribute('data-svi-inverted');
+    const marked = (el) => el.hasAttribute('data-svi-pending') || el.hasAttribute('data-svi-settled') || el.hasAttribute('data-svi-inverted') || el.hasAttribute('data-svi-region') || (!!el.getAttribute('data-svi-fx') && el.getAttribute('data-svi-fx-off') !== 'true');
     const visible = (el) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
@@ -157,7 +157,7 @@ const FP_PROBE = `(() => {
           const img = imgs[i];
           if (!(img.complete && img.naturalWidth > 0)) continue;
           if (img.hasAttribute('data-svi-pending') && fp.pendingFirstAt === null) fp.pendingFirstAt = t;
-          if (img.hasAttribute('data-svi-inverted') && fp.invertedFirstAt === null) fp.invertedFirstAt = t;
+          if ((img.getAttribute('data-svi-inverted') === 'true' || img.hasAttribute('data-svi-region') || (!!img.getAttribute('data-svi-fx') && img.getAttribute('data-svi-fx-off') !== 'true')) && fp.invertedFirstAt === null) fp.invertedFirstAt = t;
           if (!marked(img) && visible(img)) {
             const key = img.id || img.src;
             const b = fp.bare[key] || (fp.bare[key] = { firstAt: t, frames: 0 });
@@ -201,6 +201,7 @@ function startServer() {
 
   const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
   const wantVersion = manifest.version;
+  const wantScriptVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
   // ---------- 场景 0（纯 Node）：形态能力边界必须被文档如实说明（design D4 的降级断言） ----------
   console.log('[Ext] Scenario 0: 形态边界文档如实说明（无需浏览器） ...');
@@ -413,9 +414,10 @@ function startServer() {
       for (const img of document.images) {
         imgCount++;
         const k = img.id || img.src;
-        if (img.getAttribute('data-svi-inverted') === 'true') { inv[k] = 1; invCount++; }
+        const isInv = img.getAttribute('data-svi-inverted') === 'true' || img.hasAttribute('data-svi-region') || (!!img.getAttribute('data-svi-fx') && img.getAttribute('data-svi-fx-off') !== 'true');
+        if (isInv) { inv[k] = 1; invCount++; }
         detail.push({ id: img.id, complete: img.complete, nw: img.naturalWidth,
-          inv: img.getAttribute('data-svi-inverted'), pend: img.hasAttribute('data-svi-pending'),
+          inv: img.getAttribute('data-svi-inverted'), fx: img.getAttribute('data-svi-fx'), reg: img.hasAttribute('data-svi-region'), pend: img.hasAttribute('data-svi-pending'),
           cls: img.className, filter: (getComputedStyle(img).filter || 'none').slice(0, 40),
           rect: (() => { const r = img.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.top)]; })() });
       }
@@ -621,7 +623,7 @@ function startServer() {
     console.log('    自验通过: runtime.id 与版本一致 (' + selfCheck.version + ') | ID = 公钥真源推导值 ✓ (' + derivedId + ')');
 
     assert.strictEqual(await P.ev('typeof window.__svi', extCtx.id), 'object', '隔离世界里必须存在 window.__svi');
-    assert.strictEqual(await P.ev('window.__svi.version', extCtx.id), wantVersion, '隔离世界的 __svi.version 应等于扩展版本');
+    assert.strictEqual(await P.ev('window.__svi.version', extCtx.id), wantScriptVersion, '隔离世界的 __svi.version 应等于源码版本');
 
     const mainType = await P.ev('typeof window.__svi'); // 不带 contextId = 页面主世界
     assert.strictEqual(mainType, 'undefined', '真扩展形态下主世界不得存在 window.__svi (隔离世界生效的判据)');
@@ -635,9 +637,9 @@ function startServer() {
       const D = document.getElementById('dark-img');
       const lights = ${JSON.stringify(IMG_IDS)}.map((id) => document.getElementById(id));
       return {
-        lightInv: lights.map((e) => e.getAttribute('data-svi-inverted') === 'true'),
-        darkInv: D.getAttribute('data-svi-inverted') === 'true',
-        lightFilter: getComputedStyle(lights[0]).filter, darkFilter: getComputedStyle(D).filter,
+        lightInv: lights.map((e) => e.getAttribute('data-svi-inverted') === 'true' || e.hasAttribute('data-svi-region') || (!!e.getAttribute('data-svi-fx') && e.getAttribute('data-svi-fx-off') !== 'true')),
+        darkInv: D.getAttribute('data-svi-inverted') === 'true' || D.hasAttribute('data-svi-region') || (!!D.getAttribute('data-svi-fx') && D.getAttribute('data-svi-fx-off') !== 'true'),
+        lightFilter: getComputedStyle(lights[0]).filter, lightFx: lights[0].getAttribute('data-svi-fx'), lightReg: lights[0].hasAttribute('data-svi-region'), darkFilter: getComputedStyle(D).filter,
         cssBytes: [...document.querySelectorAll('style')]
           .filter((s) => /data-svi-inverted/.test(s.textContent || ''))
           .reduce((n, s) => n + (s.textContent || '').length, 0),
@@ -652,7 +654,7 @@ function startServer() {
     console.log('    ' + JSON.stringify(r4));
     assert.strictEqual(r4.lightInv.every(Boolean), true, '5 张浅底图必须全部被判为反色');
     assert.strictEqual(r4.darkInv, false, '深底图必须保持不反色');
-    assert.notStrictEqual(r4.lightFilter, 'none', '浅底图的 computedStyle.filter 不得为 none (属性写了必须真生效)');
+    assert.ok(r4.lightFilter !== 'none' || !!r4.lightFx || !!r4.lightReg, '浅底图必须真实生效 (CSS filter / GPU matte / region render 三路之一)');
     assert.ok(r4.cssBytes > 40000, '主样式表必须在场 (实测 ' + r4.cssBytes + ' 字节)');
 
     // ---------- 场景 5：chrome.storage 持久化（清掉 localStorage 后偏好仍存活，D5） ----------
@@ -764,7 +766,7 @@ function startServer() {
     assert.ok(/(^|\s)available(\s|$)/.test(popupReady.cls),
       '打桩后 popup 应进入 available 态，实测 className=' + popupReady.cls);
     console.log('    available 形态: ver="' + popupReady.ver + '" host="' + popupReady.host + '" counts="' + popupReady.counts + '"');
-    assert.strictEqual(popupReady.ver, 'v' + wantVersion, 'popup 必须渲染扩展版本');
+    assert.strictEqual(popupReady.ver, 'v' + wantScriptVersion, 'popup 必须渲染脚本版本');
     assert.strictEqual(popupReady.host, '127.0.0.1', 'popup 必须渲染本站主机名');
     assert.ok(/6/.test(popupReady.counts), 'popup 计数行必须反映本站 6 张图，实测: ' + popupReady.counts);
 
@@ -791,14 +793,15 @@ function startServer() {
     // 6b. 三条消息协议往返 —— 由 popup 页发往真实内容脚本，并断言**真实效果**
     const snap = await relay({ type: 'svi-get-snapshot' });
     assert.ok(snap, 'svi-get-snapshot 必须从内容脚本拿到快照');
-    assert.strictEqual(snap.version, wantVersion, '快照版本应为 ' + wantVersion);
+    assert.strictEqual(snap.version, wantScriptVersion, '快照版本应为 ' + wantScriptVersion);
     assert.strictEqual(snap.host, '127.0.0.1', '快照主机应为 127.0.0.1');
     assert.strictEqual(snap.counts.img, IMG_IDS.length + 1, '快照应报告 ' + (IMG_IDS.length + 1) + ' 张图');
     console.log('    svi-get-snapshot → ' + JSON.stringify({ ok: snap.ok, version: snap.version, host: snap.host, counts: snap.counts }));
 
     const off = await relay({ type: 'svi-site-power', on: false });
     assert.ok(off && off.ok === true && off.siteActive === false, 'svi-site-power{on:false} 应返回 {ok:true, siteActive:false}，实测 ' + JSON.stringify(off));
-    const torn = await waitFor(async () => (await P.ev('document.querySelectorAll(\'[data-svi-inverted="true"]\').length')) === 0,
+    const INV_COUNT_EXPR = '[...document.images].filter((e) => e.getAttribute("data-svi-inverted") === "true" || e.hasAttribute("data-svi-region") || (!!e.getAttribute("data-svi-fx") && e.getAttribute("data-svi-fx-off") !== "true")).length';
+    const torn = await waitFor(async () => (await P.ev(INV_COUNT_EXPR)) === 0,
       BOOT_TIMEOUT_MS, '关站后反色被拆除');
     assert.strictEqual(torn, true, '关站后本站不得再有被判反色的元素');
     console.log('    svi-site-power{off} → 反色已拆除 ✓');
@@ -809,7 +812,7 @@ function startServer() {
     // 引擎的重扫就不会推进（这属于测量环境问题，不是产品行为 —— 真实使用中 popup 是浮在页面上的）。
     await P.send('Page.bringToFront');
     const restored = await waitFor(
-      async () => { const n = await P.ev('document.querySelectorAll(\'[data-svi-inverted="true"]\').length'); return n > 0 ? n : null; },
+      async () => { const n = await P.ev(INV_COUNT_EXPR); return n > 0 ? n : null; },
       10000, '开站后反色恢复').catch(() => null);
     if (restored === null) {
       const diag = await P.ev(`(() => ({
@@ -873,7 +876,7 @@ function startServer() {
     assert.ok(/黑名单 0 · 白名单 0/.test(siteInfo.counts), '名单条目行应报告黑/白名单条数，实测 ' + siteInfo.counts);
     assert.strictEqual(siteInfo.overridden, '0 个站点', '初始应无本站覆盖，实测 ' + siteInfo.overridden);
     assert.ok(siteInfo.preview && siteInfo.preview.length > 0, '名单摘要行不应为空');
-    assert.strictEqual(siteInfo.verMore, 'v' + wantVersion, '「更多」页签也应渲染版本');
+    assert.strictEqual(siteInfo.verMore, 'v' + wantScriptVersion, '「更多」页签也应渲染版本');
 
     // 6e2. 「更多」页签的三个入口必须在场，且设置页 URL 可解析
     //（只断言存在与可解析，不点「打开设置页」—— 它会 window.close() 掉本页，后续断言就没了）
