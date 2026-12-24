@@ -1135,13 +1135,13 @@ function startServer() {
               colors: row ? row.querySelectorAll('input[type=color]').length : -1,
               wantColors: it.kind === 'colorList' ? 1 : 0,
               addLabel: addBtn ? addBtn.textContent : '',
-              wantAddLabel: (window.SVI_I18N && window.SVI_I18N.tSchemaItem) ? window.SVI_I18N.tSchemaItem(it.key, 'addLabel', it.addLabel || '') : (it.addLabel || ''),
+              wantAddLabel: (window.__sviI18n && window.__sviI18n.tSchemaItem) ? window.__sviI18n.tSchemaItem(it.key, 'addLabel', it.addLabel || '') : (it.addLabel || ''),
             };
           }),
         errs: [...document.querySelectorAll('.svi-msg-error')].map((e) => e.textContent),
         area: window.__sviOptions.storageArea(),
         declaredGroups: window.__sviOptions.schemaGroups,
-        wantGroupTitles: (window.SVI_SETTINGS_SCHEMA || []).map((g) => (window.SVI_I18N && window.SVI_I18N.tSchemaGroup) ? window.SVI_I18N.tSchemaGroup(g.id, g.title) : g.title),
+        wantGroupTitles: (window.SVI_SETTINGS_SCHEMA || []).map((g) => (window.__sviI18n && window.__sviI18n.tSchemaGroup) ? window.__sviI18n.tSchemaGroup(g.id, g.title) : g.title),
       };
     })()`);
     assert.strictEqual(optCount, wantKeys.length, 'options 页声明的项数必须等于真源项数');
