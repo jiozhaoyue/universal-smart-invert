@@ -25,7 +25,7 @@
 2. **两层叠加局部反色（支持规则与不规则图形，图片 + 视频通用）**：遇到「一半白底 PPT / 文档、一半深色 IDE / 照片」或「暗底上的不规则白块」等强对比混合画面时，**不整图暴力反色**，而是保持底层原生媒体不动，仅在顶层叠加**单张** `backdrop-filter: invert() hue-rotate(180deg)` 遮罩层（规则矩形走 `clip-path` 矢量分解，不规则形状走 `mask-image` Alpha 位图遮罩）——理论最简两层合成，白区变暗、暗区原色丝毫不伤。
 3. **动态视频零白闪实时反色**：支持 `requestVideoFrameCallback` 逐帧检测 + 平滑渐白多帧上升预测 + 进入反色零冷却，暗画面切到白底 PPT 时提前切入，告别「先亮瞎半秒再变暗」。
 4. **二维站点黑白名单矩阵（零硬编码分类）**：规则统一写在 [`rules/site-matrix.txt`](rules/site-matrix.txt)，格式为 `<allow|block>:<all|image|video|nonweb> <pattern>`。文件内仅用 `#` 注释行做人工说明，解析器完全忽略注释、代码中零硬编码分类。内置常见 NSFW 站点（默认不反色）、摄影图库、设计工具/地图、直播/影院、独立 SVG/PDF、技术文档、Discourse/Reddit 论坛与视频平台。
-5. **纯源码同构架构**：仓库主分支零编译产物，全部油猴三变体与 MV3 扩展三变体由 `src/` + `rules/` 通过 `esbuild` 一键编译生成，并由 GitHub Actions 在每次发版时自动构建上传全套产物与 `SHA256SUMS.txt`。
+5. **纯源码 TypeScript 同构架构**：仓库主分支零编译产物，全部油猴三变体与 Chromium/Firefox 零警告 MV3 扩展三变体由单一 TypeScript `src/` + `rules/` 通过 `esbuild` 编译并裁剪生成（含 `document_start` 抢先深色与首访防白闪遮罩通道），GitHub Actions 每次推送均执行 `tsc` 双层类型检查、单测、三变体隔离测试、`web-ext lint` 零告警校验、Chromium 真扩展 E2E 并上传可直接解压加载的 `.zip` 与 Firefox `.xpi` 产物及 `SHA256SUMS.txt`。
 
 ---
 
@@ -33,7 +33,8 @@
 
 ```bash
 npm ci
-npm run build            # 生成 3 变体油猴 + 3 变体 MV3 扩展 + 确定性图标
+npm run typecheck        # TypeScript 全仓 + 严格子集类型检查
+npm run build            # 生成 3 变体油猴 + Chromium/Firefox 双目标 MV3 扩展
 npm run test             # 全量单元测试与漂移门禁
 npm run test:variants    # full / image / video 三变体运行期隔离验证
 node scripts/pack.js     # 打包 MV3 ZIP 并校验 CRC
