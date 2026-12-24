@@ -1101,7 +1101,7 @@ function startServer() {
         }
         return false;
       };
-      const outer = (sel) => [...document.querySelectorAll(sel)].filter((e) => !inner(e)).length;
+      const outer = (sel) => [...document.querySelectorAll('main ' + sel)].filter((e) => !inner(e)).length;
       return {
         keys: [...document.querySelectorAll('[data-svi-key]')].map((e) => e.dataset.sviKey),
         groups: cards.map((e) => ({
