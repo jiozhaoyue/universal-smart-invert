@@ -159,5 +159,6 @@ $('reset-site').addEventListener('click', async () => {
     tabId = null;
   }
   initTabs();
-  loadSnapshot();
+  (window as any).loadSnapshot = loadSnapshot;
+loadSnapshot();
 })();
