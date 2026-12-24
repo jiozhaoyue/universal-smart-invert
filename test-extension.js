@@ -213,7 +213,9 @@ function startServer() {
   // ---------- 降级纪律：无 Chrome → 打印「未验证」并以 0 退出 ----------
   const chromePath = findChrome();
   if (!chromePath) {
-    console.log('[Ext] SKIP: 未验证 (未找到浏览器，试过: ' + CHROME_CANDIDATES.join(', ') + '；可设 SVI_CHROME_PATH 指定)');
+    const msg = '[Ext] 未找到浏览器，试过: ' + CHROME_CANDIDATES.join(', ');
+    if (process.env.SVI_REQUIRE_CHROME === '1') { console.error(msg); process.exit(1); }
+    console.log('[Ext] SKIP: ' + msg);
     process.exit(0);
   }
   console.log('[Ext] 浏览器: ' + chromePath);
@@ -260,6 +262,7 @@ function startServer() {
       `--user-data-dir=${userDataDir}`,
       '--remote-debugging-pipe',              // fd3 入 / fd4 出：Extensions.loadUnpacked 只能走这条
       '--enable-unsafe-extension-debugging',  // loadUnpacked 通道的前置开关
+      ...(process.env.CI || process.env.SVI_CHROME_NO_SANDBOX === '1' ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
       '--disable-gpu',
       '--no-first-run',
       '--no-default-browser-check',

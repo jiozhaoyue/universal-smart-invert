@@ -21,16 +21,16 @@ var SVI_MAX_BYTES = 12 * 1024 * 1024;
 // **必须走 base64 字符串传输**: `Uint8Array` 过 `chrome.runtime` 消息会被 JSON 序列化成
 // 普通对象 ({"0":137,...}), 到内容脚本侧 `new Blob([obj])` 只有 15 字节 ("[object Object]")
 // → 解码必失败。实测见该任务 research/。字符串可无损过 JSON。
-function toBase64(u8) {
+function toBase64(u8: Uint8Array): string {
   var out = '';
   var CH = 0x8000;   // 分块, 避免 apply 的参数个数上限
   for (var i = 0; i < u8.length; i += CH) {
-    out += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    out += String.fromCharCode.apply(null, Array.from(u8.subarray(i, i + CH)));
   }
   return btoa(out);
 }
 
-chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+chrome.runtime.onMessage.addListener(function (msg: any, sender: any, sendResponse: (res: any) => void) {
   if (!msg || msg.type !== 'svi-fetch-bytes') return false;
   // 只接受本扩展自己上下文发来的请求（页面无法触达：manifest 无 externally_connectable）
   try {
@@ -47,15 +47,15 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   }
 
   fetch(url, { credentials: 'omit', redirect: 'follow' })
-    .then(function (res) {
+    .then(function (res: Response) {
       if (res.status === 401 || res.status === 403) {
         return fetch(url, { credentials: 'include', redirect: 'follow' });
       }
       return res;
     })
-    .then(function (res): Promise<any> | any {
+    .then(function (res: Response): Promise<any> | any {
       if (!res || !res.ok) return { ok: false, why: 'http' + (res ? res.status : 0) };
-      return res.arrayBuffer().then(function (buf) {
+      return res.arrayBuffer().then(function (buf: ArrayBuffer) {
         if (buf.byteLength > SVI_MAX_BYTES) {
           return { ok: false, why: 'too-large', size: buf.byteLength };
         }
@@ -67,10 +67,10 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
         };
       });
     })
-    .catch(function (err) {
+    .catch(function (err: any) {
       return { ok: false, why: 'network', detail: String((err && err.message) || err) };
     })
-    .then(function (out) {
+    .then(function (out: any) {
       try { sendResponse(out); } catch (e) { /* 通道已关闭 */ }
     });
 

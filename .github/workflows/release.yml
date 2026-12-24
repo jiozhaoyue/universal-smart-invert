@@ -29,7 +29,7 @@ jobs:
       - run: npm run test:variants
       - run: npm run pack
       - name: Lint MV3 extension manifest (web-ext)
-        run: npx --yes web-ext lint --source-dir=extension --warnings-as-errors=false
+        run: npx --yes web-ext lint --source-dir=dist/firefox/full --warnings-as-errors=true
       - name: Stage verified release artifacts
         run: |
           mkdir -p release-assets

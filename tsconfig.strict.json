@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "noImplicitThis": true
+  },
+  "include": [
+    "src/types/**/*.d.ts",
+    "src/shared/**/*.ts",
+    "src/platform/**/*.ts",
+    "src/entry/extension-sw.ts"
+  ]
+}

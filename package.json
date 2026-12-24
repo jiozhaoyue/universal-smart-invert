@@ -14,10 +14,10 @@
     "test:variants": "node scripts/test-variants.js",
     "test:browser": "node test-browser.js",
     "test:extension": "node test-extension.js",
-    "lint": "npx web-ext lint --source-dir=extension",
+    "lint": "npx --yes web-ext lint --source-dir=dist/firefox/full --warnings-as-errors=true",
     "audit:ui": "node scripts/audit-ui-shots.mjs",
     "test:media": "node scripts/verify-media-sites.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.strict.json --noEmit",
     "verify": "npm run typecheck && npm run build && npm test && npm run test:variants && npm run pack"
   },
   "devDependencies": {

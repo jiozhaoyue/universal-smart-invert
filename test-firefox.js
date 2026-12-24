@@ -36,7 +36,7 @@ const http = require('http');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = __dirname;
-const EXT_DIR = path.join(ROOT, 'extension');
+const EXT_DIR = path.join(ROOT, 'dist', 'firefox', 'full');
 const MANIFEST = path.join(EXT_DIR, 'manifest.json');
 const DIST_DIR = path.join(ROOT, 'dist');
 

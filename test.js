@@ -5054,14 +5054,16 @@ setTimeout(() => {
   const path = require('path');
   const ROOT = __dirname;
 
-  const TOKEN_RE = /\/\* v6\.4-TOKENS-START \*\/([\s\S]*?)\/\* v6\.4-TOKENS-END \*\//;
+  const tokensSrc = fs.readFileSync(path.join(ROOT, 'src/styles/tokens.css'), 'utf8');
+  const panelSrc = fs.readFileSync(path.join(ROOT, 'src/styles/panel.css'), 'utf8');
   const userscript = fs.readFileSync(path.join(ROOT, 'universal-smart-invert.user.js'), 'utf8');
 
-  // ---- 1. token 块存在且是唯一真源 ----
+  // ---- 1. token 块存在且是唯一真源 (src/styles/tokens.css) ----
   {
-    const m = TOKEN_RE.exec(userscript);
-    assert.ok(m, 'R1: 用户脚本里必须有 v6.4-TOKENS-START/END 块');
-    const block = m[1];
+    assert.ok(tokensSrc.trim().length > 0, 'R1: src/styles/tokens.css 必须非空');
+    assert.ok(userscript.includes(tokensSrc.trim().split('\n')[0].trim()),
+      'R1: 编译后的用户脚本必须内嵌 src/styles/tokens.css 全部设计 token');
+    const block = tokensSrc;
     // 关键角色必须在 (数量按 PRD R7 的 DR 表 + 本项目需求声明)
     const need = ['--svi-bg', '--svi-fg', '--svi-ctl-bg', '--svi-ctl-hover', '--svi-ctl-active',
       '--svi-input-fg', '--svi-input-active', '--svi-input-ph', '--svi-border', '--svi-title',
@@ -5082,9 +5084,9 @@ setTimeout(() => {
     assert.ok(/--svi-fs:\s*\.75rem/.test(block), 'R1: 正文字号 = DR .75rem');
   }
 
-  // ---- 2. 三处消费点逐字节一致 (用户脚本 / popup / options) ----
+  // ---- 2. 三处消费点逐字节一致 (src/styles/tokens.css / popup / options) ----
   {
-    const mine = TOKEN_RE.exec(userscript)[1].trim();
+    const mine = tokensSrc.trim();
     const consumers = ['extension/popup.html', 'extension/options.html'];
     for (let i = 0; i < consumers.length; i++) {
       const f = consumers[i];
@@ -5104,10 +5106,7 @@ setTimeout(() => {
   {
     // 面板 CSS 块 (injectStyles 里的模板串)。
     //   注意: 真源文件是 CRLF 行尾, 用 indexOf('\n...') 定位会找不到 —— 用正则抓模板体更稳。
-    const cssMatch = /const css = `([\s\S]*?)`;/.exec(userscript);
-    assert.ok(cssMatch, 'R1: 必须能定位 injectStyles 里的 CSS 模板串');
-    const block = cssMatch[1];
-    const afterTokens = block.slice(block.indexOf('--svi-tr-slow: 250ms;'));
+    const afterTokens = panelSrc;
     assert.deepStrictEqual(afterTokens.match(/#[0-9a-fA-F]{3,8}\b/g) || [], [],
       'R1: 面板 CSS 里 token 块之外不得再有 #hex 字面量');
     const strayRgba = (afterTokens.match(/rgba?\([^)]*\)/g) || []).filter((x) => x.indexOf('var(') < 0 && /[0-9]/.test(x));
@@ -5115,7 +5114,7 @@ setTimeout(() => {
 
     // 两个 HTML 产物: 同样只允许 token 块内有颜色字面量
     //   注入时做的是 trim 过的块 (去掉真源里的缩进), 所以这里也必须拿 trim 版本去剔除
-    const mine = TOKEN_RE.exec(userscript)[1].trim();
+    const mine = tokensSrc.trim();
     for (const f of ['extension/popup.html', 'extension/options.html']) {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
       const outside = text.replace(mine, '');
@@ -5916,7 +5915,7 @@ setTimeout(() => {
   const bundled = esbuild.buildSync({
     entryPoints: [path.join(ROOT, 'src', entryRel)],
     bundle: true,
-    loader: { '.txt': 'text' },
+    loader: { '.txt': 'text', '.css': 'text' },
     format: 'iife',
     target: 'es2020',
     write: false,
