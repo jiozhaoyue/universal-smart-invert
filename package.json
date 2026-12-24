@@ -2,7 +2,7 @@
   "name": "universal-smart-invert",
   "version": "0.7.2-rc.6",
   "private": true,
-  "description": "Universal Smart Video & Image Invert — single src/ compiled via esbuild to Userscript + MV3 Extension (Chrome/Edge/Firefox) + full/image/video variants",
+  "description": "Universal Smart Video & Image Invert \u2014 single TypeScript src/ compiled via esbuild to Userscript + MV3 Extension (Chrome/Edge/Firefox) + full/image/video variants",
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "build": "node scripts/gen-icons.js && node scripts/build.mjs --target=all --variant=all",
@@ -16,9 +16,12 @@
     "test:extension": "node test-extension.js",
     "lint": "npx web-ext lint --source-dir=extension",
     "audit:ui": "node scripts/audit-ui-shots.mjs",
-    "test:media": "node scripts/verify-media-sites.mjs"
+    "test:media": "node scripts/verify-media-sites.mjs",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run build && npm test && npm run test:variants && npm run pack"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
   }
 }

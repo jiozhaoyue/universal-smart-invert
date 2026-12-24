@@ -129,7 +129,7 @@ function runExtensionSmoke() {
   run(['--check', 'extension/popup.js']);
 
   const contentCode = fs.readFileSync(path.join(__dirname, 'extension', 'content.js'), 'utf8');
-  assert.ok(contentCode.includes('var EXT_MODE = true'), 'content.js must carry the EXT_MODE prelude');
+  assert.ok(contentCode.includes('installExtensionBridge') || contentCode.includes('var EXT_MODE = true'), 'content.js must carry the extension bridge / EXT_MODE prelude');
   assert.ok(contentCode.includes('svi-get-snapshot'), 'content.js must register the svi-* popup message channel');
   run(['--check', 'extension/content.js']);
 

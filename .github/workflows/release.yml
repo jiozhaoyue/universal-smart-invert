@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.7.2-rc.2)'
+        description: 'Release tag (e.g. v0.7.2-rc.6)'
         required: true
 
 permissions:
@@ -23,27 +23,38 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run build
-      - run: npm run test
+      - run: npm test
       - run: npm run test:variants
-      - name: Pack all 3 MV3 extension variants + userscripts + SHA256SUMS
+      - run: npm run pack
+      - name: Lint MV3 extension manifest (web-ext)
+        run: npx --yes web-ext lint --source-dir=extension --warnings-as-errors=false
+      - name: Stage verified release artifacts
         run: |
           mkdir -p release-assets
           cp universal-smart-invert.user.js release-assets/
           cp dist/variants/universal-smart-invert.image.user.js release-assets/
           cp dist/variants/universal-smart-invert.video.user.js release-assets/
-          node scripts/pack.js
-          cp dist/universal-smart-invert-extension-*.zip release-assets/universal-smart-invert-extension-full.zip
-          (cd dist/variants/image && zip -r ../../../release-assets/universal-smart-invert-extension-image.zip .)
-          (cd dist/variants/video && zip -r ../../../release-assets/universal-smart-invert-extension-video.zip .)
-          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          cp dist/universal-smart-invert-extension-full.zip release-assets/
+          cp dist/universal-smart-invert-extension-image.zip release-assets/
+          cp dist/universal-smart-invert-extension-video.zip release-assets/
+          cp dist/universal-smart-invert-firefox-full.xpi release-assets/
+          cp dist/universal-smart-invert-firefox-image.xpi release-assets/
+          cp dist/universal-smart-invert-firefox-video.xpi release-assets/
+          cp dist/SHA256SUMS.txt release-assets/
           ls -lh release-assets
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (idempotent + auto prerelease detection)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          gh release create "$TAG" release-assets/* \
-            --title "$TAG" \
-            --generate-notes \
-            --latest
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            if echo "$TAG" | grep -Eqi '-(rc|alpha|beta|pre)'; then
+              gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes --prerelease
+            else
+              gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes --latest
+            fi
+          fi

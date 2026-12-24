@@ -5349,7 +5349,7 @@ setTimeout(() => {
   const path = require('path');
   const ROOT = __dirname;
   const src = fs.readFileSync(path.join(ROOT, 'universal-smart-invert.user.js'), 'utf8');
-  const optSrc = fs.readFileSync(path.join(ROOT, 'scripts/extension-src/options.js'), 'utf8');
+  const optSrc = fs.readFileSync(path.join(ROOT, 'src/entry/extension-options.ts'), 'utf8');
 
   // ---- 0. 真源抽取（与 scripts/build-extension.js 用同一条抽块规则）----
   const blockM = /\/\*!? v6\.4-SETTINGS-SCHEMA-START \*\/([\s\S]*?)\/\*!? v6\.4-SETTINGS-SCHEMA-END \*\//.exec(src);
@@ -5813,7 +5813,7 @@ setTimeout(() => {
   // 三处路径 (prd.md R6): 用户脚本真源 / 扩展生成物 / 扩展页源码
   const targets = [
     'universal-smart-invert.user.js',
-    'scripts/extension-src/options.js', 'scripts/extension-src/popup.js',
+    'src/entry/extension-options.ts', 'src/entry/extension-popup.ts',
     'scripts/extension-src/options.html', 'scripts/extension-src/popup.html',
     'extension/content.js', 'extension/options.js', 'extension/popup.js',
     'extension/ui-controls.js', 'extension/settings-schema.js',
@@ -5916,6 +5916,7 @@ setTimeout(() => {
   const bundled = esbuild.buildSync({
     entryPoints: [path.join(ROOT, 'src', entryRel)],
     bundle: true,
+    loader: { '.txt': 'text' },
     format: 'iife',
     target: 'es2020',
     write: false,
@@ -5942,10 +5943,10 @@ setTimeout(() => {
     new Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require);
     return mod.exports.default || mod.exports;
   };
-  const schemaZh = loadEsmDict('src/i18n/schema-zh.js');
-  const schemaEn = loadEsmDict('src/i18n/schema-en.js');
-  const dictZh = loadEsmDict('src/i18n/zh-CN.js');
-  const dictEn = loadEsmDict('src/i18n/en.js');
+  const schemaZh = loadEsmDict('src/i18n/schema-zh.ts');
+  const schemaEn = loadEsmDict('src/i18n/schema-en.ts');
+  const dictZh = loadEsmDict('src/i18n/zh-CN.ts');
+  const dictEn = loadEsmDict('src/i18n/en.ts');
 
   const schBlockM = /\/\*!? v6\.4-SETTINGS-SCHEMA-START \*\/([\s\S]*?)\/\*!? v6\.4-SETTINGS-SCHEMA-END \*\//.exec(src);
   assert.ok(schBlockM, '0.7.2: 必须能定位 SVI_SETTINGS_SCHEMA 块');
@@ -6019,8 +6020,8 @@ setTimeout(() => {
 (function test072Rc3() {
   const ROOT = __dirname;
   const userSrc = fs.readFileSync(path.join(ROOT, 'universal-smart-invert.user.js'), 'utf8');
-  const swSrc = fs.readFileSync(path.join(ROOT, 'scripts/extension-src/sw.js'), 'utf8');
-  const buildExtSrc = fs.readFileSync(path.join(ROOT, 'scripts/build-extension.js'), 'utf8');
+  const swSrc = fs.readFileSync(path.join(ROOT, 'src/entry/extension-sw.ts'), 'utf8');
+  const buildExtSrc = fs.readFileSync(path.join(ROOT, 'src/platform/extension-bridge.ts'), 'utf8');
 
   // 1) 零控制台噪音：捆绑后的 userscript 除 debugInfo/debugWarn 定义体内外，不得直接调用 console.info/warn/log
   const stripped = userSrc
@@ -6031,7 +6032,7 @@ setTimeout(() => {
     '0.7.2-rc.3: 捆绑脚本不得残留裸 console.info/warn/log 调用，实测: ' + bareConsoleHits.join(', '));
 
   // 2) debugInfo / debugWarn 默认静默，仅在 __svi_debug === true 时输出
-  const cfgSrc = fs.readFileSync(path.join(ROOT, 'src/core/config-constants.js'), 'utf8');
+  const cfgSrc = fs.readFileSync(path.join(ROOT, 'src/core/config-constants.ts'), 'utf8');
   assert.ok(cfgSrc.includes('__svi_debug === true'), '0.7.2-rc.3: debugInfo/debugWarn 必须受 __svi_debug === true 门控');
 
   // 3) 扩展后台 SW 提额至 12MB 且对 401/403 带 credentials:'include' 重试；content script 跨域失败禁降级页面 fetch
@@ -6039,12 +6040,12 @@ setTimeout(() => {
     '0.7.2-rc.3: sw.js SVI_MAX_BYTES 必须为 12MB 以支持高清全屏图');
   assert.ok(swSrc.includes("credentials: 'include'"),
     '0.7.2-rc.3: sw.js 必须对鉴权图片支持 credentials: include 重试');
-  assert.ok(buildExtSrc.includes('__sviIsSafePageFetch'),
+  assert.ok(buildExtSrc.includes('isSafePageFetch'),
     '0.7.2-rc.3: build-extension.js 必须限制仅同源/data/blob 走页面 fetch，禁止跨域红字刷屏');
 
   // 4) 品牌 Logo / Linux.do 图标保护（LOGO_META_RE + chrome 宽幅 Logo + brand-logo 先验 + 局部反色尺寸/占比门槛）
-  const pxSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-pixels.js'), 'utf8');
-  const invSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-invert-engine.js'), 'utf8');
+  const pxSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-pixels.ts'), 'utf8');
+  const invSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-invert-engine.ts'), 'utf8');
   assert.ok(pxSrc.includes('LOGO_META_RE') && pxSrc.includes('site-logo'),
     '0.7.2-rc.3: image-pixels.js 必须包含 site-logo 品牌图标正则过滤');
   assert.ok(pxSrc.includes("reason: 'brand-logo'"),
@@ -6055,16 +6056,16 @@ setTimeout(() => {
     '0.7.2-rc.3: finalizeInvert 混合图局部反色门槛必须收紧至 coverage >= 0.16 且有最小尺寸保护');
 
   // 5) 区域遮罩高画质平滑放大 + 不永久缓存瞬态 ancestor-opacity（修复全屏灯箱渐显退化）
-  const regSrc = fs.readFileSync(path.join(ROOT, 'src/core/media-coverage-region.js'), 'utf8');
+  const regSrc = fs.readFileSync(path.join(ROOT, 'src/core/media-coverage-region.ts'), 'utf8');
   assert.ok(regSrc.includes("imageSmoothingQuality = 'high'"),
     '0.7.2-rc.3: encodeBitmap 必须启用高质量平滑放大消除低分块狗牙');
   assert.ok(regSrc.includes("reason !== 'ancestor-opacity'"),
     '0.7.2-rc.3: RegionRenderEngine 不得永久缓存瞬态 ancestor-opacity');
 
   // 6) GPU WebGL2/1 像素级抠图引擎（图片 + 视频双端）
-  const imgFxSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-fx-engine.js'), 'utf8');
-  const vidFxSrc = fs.readFileSync(path.join(ROOT, 'src/core/video-fx-engine.js'), 'utf8');
-  const hilSrc = fs.readFileSync(path.join(ROOT, 'src/core/hil-state-machine.js'), 'utf8');
+  const imgFxSrc = fs.readFileSync(path.join(ROOT, 'src/core/image-fx-engine.ts'), 'utf8');
+  const vidFxSrc = fs.readFileSync(path.join(ROOT, 'src/core/video-fx-engine.ts'), 'utf8');
+  const hilSrc = fs.readFileSync(path.join(ROOT, 'src/core/hil-state-machine.ts'), 'utf8');
   assert.ok(imgFxSrc.includes('enqueueGpuMatte') && imgFxSrc.includes('powerPreference'),
     '0.7.2-rc.3: ImageFxEngine 必须提供 WebGL 高性能像素级 GPU 抠图管线');
   assert.ok(invSrc.includes('fx.enqueueGpuMatte('),
@@ -6077,10 +6078,10 @@ setTimeout(() => {
   
 // ---- 0.7.2-rc.4 门禁: 设置项零「与/和/and/&」分类 + Schema 解耦复用 + 浮图秀词干归一化 + 引导图预羽化 ----
 (() => {
-  const i18nMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/zh-CN.js'), 'utf8');
-  const enMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/en.js'), 'utf8');
-  const schZhMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/schema-zh.js'), 'utf8');
-  const schEnMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/schema-en.js'), 'utf8');
+  const i18nMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/zh-CN.ts'), 'utf8');
+  const enMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/en.ts'), 'utf8');
+  const schZhMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/schema-zh.ts'), 'utf8');
+  const schEnMod = require('fs').readFileSync(path.join(__dirname, 'src/i18n/schema-en.ts'), 'utf8');
   const extractDict = (s) => {
     const out = {};
     for (const m of s.matchAll(/'([^']+)':\s*'((?:\\'|[^'])*)'/g)) {
@@ -6156,11 +6157,11 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
 
 // ---- 0.7.2-rc.5 门禁: 192x192 双通道支撑/核心精确贴边 + 暂停/同掩码零爆闪 + 普通视频零误触发 ----
 (() => {
-  const imgFxSrc = fs.readFileSync(path.join(__dirname, 'src/core/image-fx-engine.js'), 'utf8');
-  const vidFxSrc = fs.readFileSync(path.join(__dirname, 'src/core/video-fx-engine.js'), 'utf8');
-  const hilSrc = fs.readFileSync(path.join(__dirname, 'src/core/hil-state-machine.js'), 'utf8');
-  const lumSrc = fs.readFileSync(path.join(__dirname, 'src/core/luminance-detector.js'), 'utf8');
-  const regSrc = fs.readFileSync(path.join(__dirname, 'src/core/media-coverage-region.js'), 'utf8');
+  const imgFxSrc = fs.readFileSync(path.join(__dirname, 'src/core/image-fx-engine.ts'), 'utf8');
+  const vidFxSrc = fs.readFileSync(path.join(__dirname, 'src/core/video-fx-engine.ts'), 'utf8');
+  const hilSrc = fs.readFileSync(path.join(__dirname, 'src/core/hil-state-machine.ts'), 'utf8');
+  const lumSrc = fs.readFileSync(path.join(__dirname, 'src/core/luminance-detector.ts'), 'utf8');
+  const regSrc = fs.readFileSync(path.join(__dirname, 'src/core/media-coverage-region.ts'), 'utf8');
 
   assert.ok(imgFxSrc.includes('GUIDE_RES = 192') && imgFxSrc.includes('FSH_MORPH') && imgFxSrc.includes('u_guideFlipY'),
     '0.7.2-rc.5: ImageFxEngine 必须使用 192x192 FBO 双通道支撑/核心原生像素级贴边');
