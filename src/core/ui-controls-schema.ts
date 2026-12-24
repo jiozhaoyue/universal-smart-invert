@@ -632,7 +632,15 @@ import { tText } from '../i18n/index.ts';
           return span;
         }
       } catch (e) { /* fallback */ }
-      try { span.innerHTML = svg; } catch (e) { /* TrustedHTML fallback */ }
+      try {
+        if (typeof DOMParser === 'function') {
+          const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+          const el = doc && doc.documentElement;
+          if (el && el.tagName && el.tagName.toLowerCase() === 'svg') {
+            span.appendChild(document.importNode ? document.importNode(el, true) : el);
+          }
+        }
+      } catch (e) { /* SVG DOMParser fallback */ }
       return span;
     },
 
