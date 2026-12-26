@@ -22,7 +22,8 @@
     "test:fixtures": "node tests/tdd-fixtures.test.js",
     "test:tdd:e2e": "node tests/tdd-e2e-real.js",
     "test:tdd": "npm run test:fixtures && npm run test:tdd:e2e",
-    "fixtures:serve": "node tests/lib/fixture-server.js"
+    "fixtures:serve": "node tests/lib/fixture-server.js",
+    "bench:gpu": "node tests/bench-gpu-video.js"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

@@ -230,7 +230,12 @@ import { StatsManager } from './stats-manager.ts';
     onFrame(video) {
       if (!video || document.hidden) return;
       if (runtime.siteActive === false) return; // v4.2: 站点电源/定时档挂起闸
-      this._lastFrameAt = Date.now(); // rVFC 链活性标记 (轮询互斥判定 + 死链复活看门狗)
+      const now = Date.now();
+      this._lastFrameAt = now; // rVFC 链活性标记 (轮询互斥判定 + 死链复活看门狗)
+      // 性能优化: 按 sampleIntervalMs 节流同步 getImageData GPU→CPU 读回 (60Hz → ~10Hz)，消除 1080p60 掉帧
+      const minSampleMs = Math.max(50, Math.min(250, Number(state.sampleIntervalMs) || 100));
+      if (this._lastSampleAt && (now - this._lastSampleAt < minSampleMs)) return;
+      this._lastSampleAt = now;
       this.bindSeekGuard(video);
       this.updateMediaDominance(video);
       const profile = getSiteProfile();
@@ -339,12 +344,16 @@ import { StatsManager } from './stats-manager.ts';
           const pwr = hasPaperStats ? result.paperWhiteRatio : wr;
           const blockRatio = hasPaperStats ? (result.largestPaperBlockRatio || 0) : wr;
           const coreRatio = hasPaperStats ? (result.largestPaperCoreRatio || 0) : wr;
+          const darkColorRatio = typeof result.darkColorRatio === 'number' ? result.darkColorRatio : Math.max(0, 1 - pwr);
           const vfx = this.videoFx || (window.__svi && window.__svi.engines ? window.__svi.engines.videoFx : null);
           const tagL = String(vid.tagName || '').toLowerCase();
           const isGpuEligible = (tagL === 'video' || tagL === 'canvas');
           const userBlocked = runtime.userRejectedScene === 'white_slide';
-          const qualifiesPartial = !userBlocked && pwr >= 0.26 && pwr < 0.88 && blockRatio >= 0.20 && coreRatio >= 0.12;
-          const keepPartial = !userBlocked && pwr >= 0.20 && pwr < 0.90 && blockRatio >= 0.15;
+          // 逻辑优化: 当画面整体已由浅白主导且暗/彩色保护区 <28% 时，直接晋升零开销全屏 CSS 反色，绝不卡在局部 WebGL 里漏白
+          const preferFullScreen = (newScene === 'white_slide' && (darkColorRatio < 0.28 || pwr >= 0.66))
+            || (pwr >= 0.72 && darkColorRatio < 0.25);
+          const qualifiesPartial = !userBlocked && !preferFullScreen && pwr >= 0.24 && pwr < 0.74 && blockRatio >= 0.18 && coreRatio >= 0.10 && darkColorRatio >= 0.20;
+          const keepPartial = !userBlocked && !preferFullScreen && pwr >= 0.18 && pwr < 0.78 && blockRatio >= 0.14 && darkColorRatio >= 0.16;
           const now = Date.now();
           let wantPartial = false;
           if (qualifiesPartial) {
@@ -362,7 +371,7 @@ import { StatsManager } from './stats-manager.ts';
           if (wantPartial) {
             this._partialActive = true;
             if (isGpuEligible && vfx && vfx.available && state.videoFxMode === 'off' && typeof vfx.syncSmartMatte === 'function') {
-              if (vfx.syncSmartMatte(vid, true)) {
+              if (vfx.syncSmartMatte(vid, true, result.paperMask16 || null)) {
                 if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) regionRenderUnmount(vid, 'gpu-matte');
                 vid.style.removeProperty('filter');
                 if (runtime.invertActive) this.setInvertState(vid, false, 'region-takeover');

@@ -26,7 +26,7 @@
 3. **多格式二进制魔数嗅探与动图光谱分类**：支持真实 JPEG、PNG（含多 `IDAT` 分层 PNG 与 8-bit 索引 `tRNS` PNG）、APNG（含 `.png` 伪装扩展名 `acTL/fcTL`）、静态/动态 GIF、静态/动态 WebP（`VP8X`/`ANIM`/`ANMF`）、AVIF、JXL 与多种 SVG 嵌入形态。静态 WebP/AVIF 落回静态像素与局部遮罩管线；混合动图默认保真不乱闪。
 4. **动态视频零白闪预测与跨域污染隔离**：`requestVideoFrameCallback` 逐帧采样 + 渐白上升预测；当同页存在无 CORS 跨域 `<video>` 触发 `SecurityError` 时自动重建未污染离屏画布，确保同页其他正常/CORS 视频不受连带污染。
 5. **纯源码同构与 `document_start` 防白闪通道**：Chromium / Firefox MV3 扩展内置 `document_start` 抢先深色与首访防白闪遮罩通道，油猴脚本与双平台扩展均由单一 TypeScript `src/` 经 `esbuild` 编译裁剪生成。
-6. **二维站点黑白名单矩阵与双语 i18n**：规则集中于 [`rules/site-matrix.txt`](rules/site-matrix.txt)（`<allow|block>:<all|image|video|nonweb> <pattern>`）；内嵌面板、扩展 Popup、Options 页与文档站全部支持中/英文实时切换（97 项双语配置 Schema 100% 对齐）。
+6. **二维站点黑白名单矩阵与双语 i18n**：规则集中于 [`rules/site-matrix.txt`](rules/site-matrix.txt)（`<allow|block>:<all|image|video|nonweb> <pattern>`）；内嵌面板、扩展 Popup、Options 页与文档站全部支持中/英文实时切换（101 项双语配置 Schema 100% 对齐）。
 
 ## 实物驱动 TDD 测试体系与云 CI
 
@@ -59,7 +59,7 @@ npm run fixtures:serve   # 启动本地三源测试沙盒，浏览器手动目�
 ## 常见问题（FAQ）
 
 - **当前版本是多少？** 脚本与扩展版本号均与 `@version` 一致（当前 **0.7.2-rc.9**）。
-- **设置项有多少？** 内嵌控制面板、扩展 Popup 与 Options 页共享同一份双语 Schema，包含全部 97 项设置，支持中/英文实时切换。
+- **设置项有多少？** 内嵌控制面板、扩展 Popup 与 Options 页共享同一份双语 Schema，包含全部 101 项设置，支持中/英文实时切换。
 - **如何快速覆盖单张图片或某站点？** 悬停媒体按 `Alt + 点击` 即可切换并记住规则，或在 [`rules/site-matrix.txt`](rules/site-matrix.txt) 中维护 `allow|block:all|image|video|nonweb` 规则。
 
 ## 开源协议

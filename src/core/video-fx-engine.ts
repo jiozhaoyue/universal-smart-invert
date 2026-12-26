@@ -1,4 +1,4 @@
-import { PRESETS, hexToRgb, runtime } from './config-constants.ts';
+import { GPU_PERF_TIERS, PRESETS, hexToRgb, runtime } from './config-constants.ts';
 import { state } from './state-prefs.ts';
 import { showToast } from './utils-actions.ts';
 import { mergeSegments } from './fx-math.ts';
@@ -18,6 +18,9 @@ import { StatsManager } from './stats-manager.ts';
       this.state = null;          // 当前覆盖层状态 { video, canvas, gl, program, uniforms, mode }
       this.ro = null;             // 共享 ResizeObserver (唯一)
       this.rectTimer = null;
+      this.gpuRenderer = 'unknown';
+      this.detectedTier = 'balanced';
+      this.runtimeDowngradeTier = null;
       this.detectSupport();
       window.__svi_video_fx = this;
     }
@@ -25,12 +28,27 @@ import { StatsManager } from './stats-manager.ts';
     detectSupport() {
       try {
         const c = document.createElement('canvas');
-        const opts = { preserveDrawingBuffer: true, antialias: false, powerPreference: 'high-performance' };
+        const opts = { preserveDrawingBuffer: false, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' };
         const gl = c.getContext('webgl2', opts) || c.getContext('webgl', opts);
         this.available = !!gl;
         if (!gl) {
           this.unavailableReason = 'webgl-unavailable';
         } else {
+          try {
+            const dbg = (gl as any).getExtension('WEBGL_debug_renderer_info');
+            const glAny = gl as any;
+            const ren = dbg ? String(glAny.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : String(glAny.getParameter(glAny.RENDERER) || '');
+            this.gpuRenderer = ren || 'webgl';
+            const rL = this.gpuRenderer.toLowerCase();
+            if (/swiftshader|llvmpipe|softpipe|basic render|software|warp/i.test(rL)) {
+              this.detectedTier = 'eco';
+            } else if (/radeon rx|rtx |gtx |geforce|arc a|arc b|quadro|radeon pro|apple m[2-9] (pro|max|ultra)/i.test(rL)) {
+              this.detectedTier = 'quality';
+            } else {
+              const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) ? navigator.hardwareConcurrency : 4;
+              this.detectedTier = cores <= 4 ? 'eco' : 'balanced';
+            }
+          } catch (e1) { /* ignore */ }
           // 立即释放探测上下文，避免触发浏览器 WebGL 上下文数量告警
           try { const ext = (gl as any).getExtension('WEBGL_lose_context'); if (ext) ext.loseContext(); } catch (e2) { /* ignore */ }
         }
@@ -38,6 +56,48 @@ import { StatsManager } from './stats-manager.ts';
         this.available = false;
         this.unavailableReason = 'webgl-error';
       }
+    }
+
+    resolveGpuProfile() {
+      const req = String(state.gpuPerfTier || 'auto');
+      const tierName = (req !== 'auto' && GPU_PERF_TIERS[req])
+        ? req
+        : (this.runtimeDowngradeTier || this.detectedTier || 'balanced');
+      const base = GPU_PERF_TIERS[tierName] || GPU_PERF_TIERS.balanced;
+      const overrideH = Number(state.gpuMaxHeight) || 0;
+      const overrideGuideMs = Number(state.gpuGuideIntervalMs) || 0;
+      return {
+        tier: req,
+        resolvedTier: tierName,
+        maxHeight: overrideH > 0 ? Math.max(360, Math.min(2160, overrideH)) : base.maxHeight,
+        dprCap: base.dprCap,
+        guideRes: base.guideRes,
+        guideIntervalMs: overrideGuideMs > 0 ? Math.max(16, Math.min(250, overrideGuideMs)) : base.guideIntervalMs,
+        textProtect: base.textProtect,
+        renderer: this.gpuRenderer,
+      };
+    }
+
+    getPerfStats() {
+      const prof = this.resolveGpuProfile();
+      const st = this.state;
+      const pf = (st && st.perf) ? st.perf : { renderedFrames: 0, guideUpdates: 0, guideSkips: 0, lastFrameMs: 0, avgFrameMs: 0, autoDowngraded: false };
+      return {
+        tier: prof.tier,
+        resolvedTier: prof.resolvedTier,
+        renderer: prof.renderer,
+        backingWidth: st && st.canvas ? st.canvas.width : 0,
+        backingHeight: st && st.canvas ? st.canvas.height : 0,
+        guideRes: st && st.program ? (st.program.guideRes || prof.guideRes) : prof.guideRes,
+        guideIntervalMs: prof.guideIntervalMs,
+        textProtect: prof.textProtect,
+        renderedFrames: pf.renderedFrames,
+        guideUpdates: pf.guideUpdates,
+        guideSkips: pf.guideSkips,
+        lastFrameMs: Number(pf.lastFrameMs.toFixed(3)),
+        avgFrameMs: Number(pf.avgFrameMs.toFixed(3)),
+        autoDowngraded: !!pf.autoDowngraded,
+      };
     }
 
     // 模式映射: videoFxMode / GPU 智能抠图 + 反色状态 → u_mode; overlay 接管时返回 true
@@ -48,7 +108,7 @@ import { StatsManager } from './stats-manager.ts';
     }
 
     // 0.7.2-rc.3 硬件 GPU 实时像素级抠图同步 (供 HIL 状态机混合帧调用，零 CPU 读回、60fps 原生帧率)
-    syncSmartMatte(video, active) {
+    syncSmartMatte(video, active, mask16?: any) {
       if (!this.available || !video || !active) {
         if (this.state && this.state.smartMatte) {
           this.state.smartMatte = false;
@@ -68,7 +128,25 @@ import { StatsManager } from './stats-manager.ts';
       const wasActive = st.smartMatte && st.desired && st.mode === 5;
       st.smartMatte = true;
       st.desired = true;
-      st.mode = 5; // 三阶段 192×192 FBO 支撑/核心双通道 + 原生像素级贴边抠图反色
+      st.mode = 5; // 分级 FBO 支撑/核心双通道 + 16×16 连通块空间门控 + 原生像素级贴边抠图反色
+      if (mask16 && mask16.length === 256) {
+        if (!st.mask16Buf) st.mask16Buf = new Uint8Array(256);
+        let changed = !st.hasCoarseMask;
+        for (let i = 0; i < 256; i++) {
+          const v = mask16[i] & 255;
+          if (st.mask16Buf[i] !== v) {
+            st.mask16Buf[i] = v;
+            changed = true;
+          }
+        }
+        st.hasCoarseMask = true;
+        if (changed) {
+          st.maskDirty = true;
+          st.guideDirty = true;
+        }
+      } else if (!mask16) {
+        st.hasCoarseMask = false;
+      }
       st.canvas.style.display = 'block';
       this.positionOverlay();
       if (!wasActive || video.paused) {
@@ -138,7 +216,7 @@ import { StatsManager } from './stats-manager.ts';
         canvas.style.pointerEvents = 'none';
         canvas.style.userSelect = 'none';
         canvas.style.touchAction = 'none';
-        const glOpts = { preserveDrawingBuffer: true, antialias: false, alpha: false, powerPreference: 'high-performance' };
+        const glOpts = { preserveDrawingBuffer: false, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' };
         const gl = canvas.getContext('webgl2', glOpts) || canvas.getContext('webgl', glOpts);
         if (!gl) {
           this.available = false;
@@ -187,6 +265,15 @@ import { StatsManager } from './stats-manager.ts';
           frameCb: null,
           frameTimer: null,
           onImmediateDraw,
+          hasGuide: false,
+          guideDirty: true,
+          lastGuideAt: 0,
+          hasCoarseMask: false,
+          maskDirty: false,
+          mask16Buf: null,
+          lastSameFrameAt: 0,
+          lastSameFrameScene: 'white_slide',
+          perf: { renderedFrames: 0, guideUpdates: 0, guideSkips: 0, lastFrameMs: 0, avgFrameMs: 0, slowStreak: 0, autoDowngraded: false },
         };
         this.state = st;
         this.positionOverlay();
@@ -250,12 +337,20 @@ import { StatsManager } from './stats-manager.ts';
         // 视频 z 序之上
         const vz = parseInt(cs.zIndex, 10);
         st.canvas.style.zIndex = String(isFinite(vz) ? vz + 1 : 1);
-        // 内部分辨率 ≤1080p
+        // 按 GPU 性能分级与播放器实际显示尺寸自适应内部分辨率 (小窗省 2~4× 像素填充，全屏保锐利)
+        const prof = this.resolveGpuProfile();
         const vw = st.video.videoWidth || st.video.width || Math.round(vRect.width) || 640;
         const vh = st.video.videoHeight || st.video.height || Math.round(vRect.height) || 360;
-        const scale = Math.min(1, 1920 / vw, 1080 / vh);
-        const iw = Math.max(2, Math.round(vw * scale));
-        const ih = Math.max(2, Math.round(vh * scale));
+        const dpr = Math.min(prof.dprCap || 1.25, (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1);
+        const dispW = vRect.width > 0 ? Math.ceil(vRect.width * dpr) : vw;
+        const dispH = vRect.height > 0 ? Math.ceil(vRect.height * dpr) : vh;
+        const maxH = prof.maxHeight || 1080;
+        const maxW = Math.round(maxH * 16 / 9);
+        const targetW = Math.min(vw, Math.max(320, dispW));
+        const targetH = Math.min(vh, Math.max(180, dispH));
+        const scale = Math.min(1, maxW / targetW, maxH / targetH);
+        const iw = Math.max(2, Math.round(targetW * scale));
+        const ih = Math.max(2, Math.round(targetH * scale));
         if (st.canvas.width !== iw || st.canvas.height !== ih) {
           st.canvas.width = iw;
           st.canvas.height = ih;
@@ -264,7 +359,7 @@ import { StatsManager } from './stats-manager.ts';
     }
 
     buildProgram(gl) {
-      const GUIDE_RES = 192;
+      const GUIDE_RES = this.resolveGpuProfile().guideRes || 96;
       const VSH = `
         attribute vec2 a_pos;
         varying vec2 v_uv;
@@ -279,23 +374,27 @@ import { StatsManager } from './stats-manager.ts';
           v_uv = vec2(a_pos.x * 0.5 + 0.5, a_pos.y * 0.5 + 0.5);
           gl_Position = vec4(a_pos, 0.0, 1.0);
         }`;
-      // Pass 1 (192×192 FBO): 逐纹素低饱和纸白概率图
+      // Pass 1 (分级 FBO): 逐纹素低饱和纸白/毛玻璃概率图 + 16×16 连通块空间门控 (剔除孤立天空/云朵)
       const FSH_PROB = `
         precision mediump float;
         varying vec2 v_uv;
         uniform sampler2D u_tex;
+        uniform sampler2D u_coarse;
+        uniform float u_hasCoarse;
         uniform float u_lumCutoff;
         uniform float u_satCutoff;
         void main() {
-          vec3 c = texture2D(u_tex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
+          vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
+          vec3 c = texture2D(u_tex, uv).rgb;
           float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
           float lc = u_lumCutoff / 255.0;
-          float wL = smoothstep(lc - 0.10, lc + 0.04, lum);
-          float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.45, u_satCutoff + 0.05), sat);
-          float p = wL * wS;
+          float wL = smoothstep(lc - 0.08, lc + 0.04, lum);
+          float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.42, u_satCutoff + 0.04), sat);
+          float gate = u_hasCoarse > 0.5 ? smoothstep(0.08, 0.45, texture2D(u_coarse, uv).r) : 1.0;
+          float p = wL * wS * gate;
           gl_FragColor = vec4(p, p, 0.0, 1.0);
         }`;
       // Pass 2a & 2b (192×192 FBO 可分离 5-tap 密度聚合: 剔除孤立高光与字幕细字，保留真实大片白底)
@@ -350,6 +449,9 @@ import { StatsManager } from './stats-manager.ts';
         varying vec2 v_uv;
         uniform sampler2D u_tex;
         uniform sampler2D u_guide;
+        uniform sampler2D u_coarse;
+        uniform float u_hasCoarse;
+        uniform float u_textProtect;
         uniform vec2 u_texel;
         uniform float u_mode;
         uniform float u_lumCutoff;
@@ -393,34 +495,26 @@ import { StatsManager } from './stats-manager.ts';
             float pSelf = pixelLightProb(c, lumCut, u_satCutoff);
             vec2 gUv = vec2(v_uv.x, 1.0 - v_uv.y);
             vec2 sc = texture2D(u_guide, gUv).rg;
-            float support = sc.r;
-            float core = sc.g;
+            float coarseGate = u_hasCoarse > 0.5 ? smoothstep(0.08, 0.45, texture2D(u_coarse, v_uv).r) : 1.0;
+            float support = sc.r * coarseGate;
+            float core = sc.g * coarseGate;
 
-            // 1) 浅色底像素: 外扩支撑域确保 1px 边界 100% 由原生像素 pSelf 精确切割，零狗牙零模糊
+            // 1) 浅色/毛玻璃底像素: 连通块门控 + 外扩支撑域确保 1px 边界精确贴合，右侧孤立白云零漏白
             float matteLight = pSelf * smoothstep(0.15, 0.55, support);
 
-            // 2) 白底内部细黑字/线条保护: 严格限定在内缩核心域内 + 对向两翼皆为纸白，绝不向外部暗区渗黑边
+            // 2) 白底内部细黑字/线条保护: 4-tap 对角快速采样 (较 12-tap 省 3× 纹理带宽，eco 档可关)
             float textOnPaper = 0.0;
-            if (core > 0.18 && pSelf < 0.92 && sat < 0.34) {
-              vec2 t2 = u_texel * 2.2;
-              vec2 t4 = u_texel * 4.5;
-              float pL = max(pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(-t2.x, 0.0), 0.0, 1.0)).rgb, lumCut, u_satCutoff),
-                             pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(-t4.x, 0.0), 0.0, 1.0)).rgb, lumCut, u_satCutoff));
-              float pR = max(pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2( t2.x, 0.0), 0.0, 1.0)).rgb, lumCut, u_satCutoff),
-                             pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2( t4.x, 0.0), 0.0, 1.0)).rgb, lumCut, u_satCutoff));
-              float pU = max(pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(0.0, -t2.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff),
-                             pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(0.0, -t4.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff));
-              float pD = max(pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(0.0,  t2.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff),
-                             pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(0.0,  t4.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff));
-              float pTL = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(-t2.x, -t2.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
-              float pBR = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2( t2.x,  t2.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
-              float pTR = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2( t2.x, -t2.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
-              float pBL = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(-t2.x,  t2.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
-              float enclosed = max(max(min(pL, pR), min(pU, pD)), max(min(pTL, pBR), min(pTR, pBL)));
-              float avgP = (pL + pR + pU + pD + pTL + pBR + pTR + pBL) * 0.125;
+            if (u_textProtect > 0.5 && core > 0.22 && pSelf < 0.90 && sat < 0.32) {
+              vec2 t = u_texel * 2.4;
+              float pTL = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(-t.x, -t.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
+              float pBR = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2( t.x,  t.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
+              float pTR = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2( t.x, -t.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
+              float pBL = pixelLightProb(texture2D(u_tex, clamp(v_uv + vec2(-t.x,  t.y), 0.0, 1.0)).rgb, lumCut, u_satCutoff);
+              float enclosed = max(min(pTL, pBR), min(pTR, pBL));
+              float avgP = (pTL + pBR + pTR + pBL) * 0.25;
               textOnPaper = smoothstep(0.28, 0.72, core)
                           * smoothstep(0.25, 0.62, max(enclosed, avgP * 0.85))
-                          * (1.0 - smoothstep(0.16, 0.34, sat));
+                          * (1.0 - smoothstep(0.16, 0.32, sat));
             }
             mask = clamp(max(matteLight, textOnPaper), 0.0, 1.0);
           }
@@ -503,7 +597,7 @@ import { StatsManager } from './stats-manager.ts';
         const tex = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_tex', 'u_guide', 'u_texel', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_rect', 'u_brightness', 'u_contrast', 'u_saturate', 'u_sepia', 'u_gray']) {
+        for (const name of ['u_tex', 'u_guide', 'u_coarse', 'u_hasCoarse', 'u_textProtect', 'u_texel', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_rect', 'u_brightness', 'u_contrast', 'u_saturate', 'u_sepia', 'u_gray']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         // 可分离 96×96 引导 FBO (Pass 1 → Pass 2H → Pass 2V)
@@ -538,6 +632,8 @@ import { StatsManager } from './stats-manager.ts';
             fboGuide = makeFbo(texGuide);
             probUni = {
               u_tex: gl.getUniformLocation(probProg, 'u_tex'),
+              u_coarse: gl.getUniformLocation(probProg, 'u_coarse'),
+              u_hasCoarse: gl.getUniformLocation(probProg, 'u_hasCoarse'),
               u_lumCutoff: gl.getUniformLocation(probProg, 'u_lumCutoff'),
               u_satCutoff: gl.getUniformLocation(probProg, 'u_satCutoff'),
             };
@@ -552,8 +648,14 @@ import { StatsManager } from './stats-manager.ts';
             };
           }
         } catch (e2) { probProg = null; blurProg = null; morphProg = null; }
+        const texCoarse = makeTex(0, 0);
+        gl.bindTexture(gl.TEXTURE_2D, texCoarse);
+        const initMask = new Uint8Array(256);
+        initMask.fill(255);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 16, 16, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, initMask);
         return {
-          prog, uni, tex, buffer, aPos, guideRes: GUIDE_RES,
+          prog, uni, tex, texCoarse, buffer, aPos, guideRes: GUIDE_RES,
           probProg, blurProg, morphProg, aPosProb, aPosBlur, aPosMorph, probUni, blurUni, morphUni,
           texProb, texBlurH, texGuide, fboProb, fboBlurH, fboGuide,
         };
@@ -593,6 +695,9 @@ import { StatsManager } from './stats-manager.ts';
       const pr = st.program;
       const uni = pr.uni;
       try { if (gl.isContextLost && gl.isContextLost()) return; } catch (e) { /* ignore */ }
+      const t0 = performance.now();
+      const now = Date.now();
+      const prof = this.resolveGpuProfile();
       // 纹理上传 (视频帧 → TEXTURE0; 尺寸未变时走 texSubImage2D 零重分配快路径)
       const vw = (st.video.videoWidth || st.video.width || 0) | 0;
       const vh = (st.video.videoHeight || st.video.height || 0) | 0;
@@ -617,72 +722,102 @@ import { StatsManager } from './stats-manager.ts';
         }
         return;
       }
-      // 同帧零延迟判定: 在绘制上屏前同步采样当前视频帧决定是否反色
+      // 同帧判定节流 (≥80ms 一次，避免 60Hz 同步 getImageData 管线停顿)
       let effectiveMode = st.mode;
       if (effectiveMode !== 5 && state.videoSameFrameSync !== false && state.autoDetect && !runtime.userRejectedScene) {
         try {
           const det = window.__svi && window.__svi.engines ? window.__svi.engines.detector : null;
           if (det && !det.isCorsRestricted) {
-            const sample = det.detect(st.video);
-            if (sample && sample.scene === 'normal') {
+            if (!st.lastSameFrameAt || (now - st.lastSameFrameAt >= 80)) {
+              st.lastSameFrameAt = now;
+              const sample = det.detect(st.video);
+              if (sample) st.lastSameFrameScene = sample.scene;
+            }
+            if (st.lastSameFrameScene === 'normal') {
               effectiveMode = -1;
             }
           }
         } catch (e) { /* 降级保持 st.mode */ }
       }
       const p = state.imgFxParams || {};
-      const lumCut = p.lumCutoff != null ? p.lumCutoff : (state.imgLumCutoff || 190);
-      const satCut = p.satCutoff != null ? p.satCutoff : 0.32;
+      const baseLumCut = p.lumCutoff != null ? p.lumCutoff : (state.imgLumCutoff || 190);
+      const lumCut = effectiveMode === 5 ? Math.min(baseLumCut, 174) : baseLumCut;
+      const satCut = p.satCutoff != null ? p.satCutoff : 0.30;
 
-      // Pass 1 & 2 (192×192 FBO 密度聚合 + 外扩支撑/内缩核心双通道形态学, 零 CPU 读回)
-      let guideTex = pr.texGuide;
+      // 仅在 16×16 连通块掩码变化时上传 256B 空间门控纹理
+      if (effectiveMode === 5 && st.hasCoarseMask && st.maskDirty && st.mask16Buf && pr.texCoarse) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, pr.texCoarse);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 16, 16, gl.LUMINANCE, gl.UNSIGNED_BYTE, st.mask16Buf);
+        st.maskDirty = false;
+      }
+
+      // Pass 1 & 2 (分级 FBO 密度聚合 + 双通道形态学，按 guideIntervalMs 节流，上屏仍保持 60fps)
+      let guideTex = pr.texBlurH || pr.texGuide;
       if (effectiveMode === 5 && pr.probProg && pr.blurProg && pr.morphProg && pr.fboProb && pr.fboBlurH && pr.fboGuide) {
-        const gRes = pr.guideRes || 192;
-        const step = 1 / gRes;
-        gl.bindBuffer(gl.ARRAY_BUFFER, pr.buffer);
-        // Pass 1: 纸白概率
-        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboProb);
-        gl.viewport(0, 0, gRes, gRes);
-        gl.useProgram(pr.probProg);
-        gl.enableVertexAttribArray(pr.aPosProb);
-        gl.vertexAttribPointer(pr.aPosProb, 2, gl.FLOAT, false, 0, 0);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, pr.tex);
-        gl.uniform1i(pr.probUni.u_tex, 0);
-        gl.uniform1f(pr.probUni.u_lumCutoff, lumCut);
-        gl.uniform1f(pr.probUni.u_satCutoff, satCut);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const needGuide = !st.hasGuide || st.guideDirty || (now - (st.lastGuideAt || 0) >= prof.guideIntervalMs);
+        if (needGuide) {
+          const gRes = pr.guideRes || 96;
+          const step = 1 / gRes;
+          gl.bindBuffer(gl.ARRAY_BUFFER, pr.buffer);
+          // Pass 1: 纸白/毛玻璃概率 + 16×16 空间门控
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboProb);
+          gl.viewport(0, 0, gRes, gRes);
+          gl.useProgram(pr.probProg);
+          gl.enableVertexAttribArray(pr.aPosProb);
+          gl.vertexAttribPointer(pr.aPosProb, 2, gl.FLOAT, false, 0, 0);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, pr.tex);
+          gl.uniform1i(pr.probUni.u_tex, 0);
+          if (pr.texCoarse && pr.probUni.u_coarse) {
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, pr.texCoarse);
+            gl.uniform1i(pr.probUni.u_coarse, 2);
+          }
+          if (pr.probUni.u_hasCoarse) gl.uniform1f(pr.probUni.u_hasCoarse, st.hasCoarseMask ? 1.0 : 0.0);
+          gl.uniform1f(pr.probUni.u_lumCutoff, lumCut);
+          gl.uniform1f(pr.probUni.u_satCutoff, satCut);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-        // Pass 2a: 水平 5-tap 密度聚合
-        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
-        gl.useProgram(pr.blurProg);
-        gl.enableVertexAttribArray(pr.aPosBlur);
-        gl.vertexAttribPointer(pr.aPosBlur, 2, gl.FLOAT, false, 0, 0);
-        gl.bindTexture(gl.TEXTURE_2D, pr.texProb);
-        gl.uniform1i(pr.blurUni.u_src, 0);
-        gl.uniform2f(pr.blurUni.u_dir, step, 0.0);
-        gl.uniform1f(pr.blurUni.u_finalize, 0.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          // Pass 2a: 水平 5-tap 密度聚合
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
+          gl.useProgram(pr.blurProg);
+          gl.enableVertexAttribArray(pr.aPosBlur);
+          gl.vertexAttribPointer(pr.aPosBlur, 2, gl.FLOAT, false, 0, 0);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, pr.texProb);
+          gl.uniform1i(pr.blurUni.u_src, 0);
+          gl.uniform2f(pr.blurUni.u_dir, step, 0.0);
+          gl.uniform1f(pr.blurUni.u_finalize, 0.0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-        // Pass 2b: 垂直 5-tap 密度聚合 + 区域门限
-        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboGuide);
-        gl.bindTexture(gl.TEXTURE_2D, pr.texBlurH);
-        gl.uniform2f(pr.blurUni.u_dir, 0.0, step);
-        gl.uniform1f(pr.blurUni.u_finalize, 1.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          // Pass 2b: 垂直 5-tap 密度聚合 + 区域门限
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboGuide);
+          gl.bindTexture(gl.TEXTURE_2D, pr.texBlurH);
+          gl.uniform2f(pr.blurUni.u_dir, 0.0, step);
+          gl.uniform1f(pr.blurUni.u_finalize, 1.0);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-        // Pass 2c: 复用 fboBlurH 输出外扩支撑(.r) + 内缩核心(.g)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
-        gl.useProgram(pr.morphProg);
-        gl.enableVertexAttribArray(pr.aPosMorph);
-        gl.vertexAttribPointer(pr.aPosMorph, 2, gl.FLOAT, false, 0, 0);
-        gl.bindTexture(gl.TEXTURE_2D, pr.texGuide);
-        gl.uniform1i(pr.morphUni.u_src, 0);
-        gl.uniform2f(pr.morphUni.u_step, step, step);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          // Pass 2c: 复用 fboBlurH 输出外扩支撑(.r) + 内缩核心(.g)
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
+          gl.useProgram(pr.morphProg);
+          gl.enableVertexAttribArray(pr.aPosMorph);
+          gl.vertexAttribPointer(pr.aPosMorph, 2, gl.FLOAT, false, 0, 0);
+          gl.bindTexture(gl.TEXTURE_2D, pr.texGuide);
+          gl.uniform1i(pr.morphUni.u_src, 0);
+          gl.uniform2f(pr.morphUni.u_step, step, step);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          st.hasGuide = true;
+          st.guideDirty = false;
+          st.lastGuideAt = now;
+          if (st.perf) st.perf.guideUpdates++;
+        } else if (st.perf) {
+          st.perf.guideSkips++;
+        }
         guideTex = pr.texBlurH;
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
 
       // Pass 3: 全原生分辨率 1px 精确边缘贴合上屏
@@ -699,6 +834,13 @@ import { StatsManager } from './stats-manager.ts';
         gl.bindTexture(gl.TEXTURE_2D, guideTex);
         gl.uniform1i(uni.u_guide, 1);
       }
+      if (pr.texCoarse && uni.u_coarse) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, pr.texCoarse);
+        gl.uniform1i(uni.u_coarse, 2);
+      }
+      if (uni.u_hasCoarse) gl.uniform1f(uni.u_hasCoarse, st.hasCoarseMask ? 1.0 : 0.0);
+      if (uni.u_textProtect) gl.uniform1f(uni.u_textProtect, prof.textProtect ? 1.0 : 0.0);
       if (uni.u_texel) gl.uniform2f(uni.u_texel, 1 / Math.max(1, st.canvas.width), 1 / Math.max(1, st.canvas.height));
       gl.uniform1f(uni.u_mode, effectiveMode);
       gl.uniform1f(uni.u_lumCutoff, lumCut);
@@ -734,6 +876,27 @@ import { StatsManager } from './stats-manager.ts';
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       st.hasDrawn = true;
       st.lastDrawnTime = typeof st.video.currentTime === 'number' ? st.video.currentTime : -1;
+      if (st.perf) {
+        const dt = performance.now() - t0;
+        st.perf.renderedFrames++;
+        st.perf.lastFrameMs = dt;
+        st.perf.avgFrameMs = st.perf.renderedFrames === 1 ? dt : (st.perf.avgFrameMs * 0.9 + dt * 0.1);
+        if (state.gpuPerfTier === 'auto' && state.gpuAutoDowngrade !== false && dt > 12) {
+          st.perf.slowStreak++;
+          if (st.perf.slowStreak >= 10) {
+            st.perf.slowStreak = 0;
+            const order = ['ultra', 'quality', 'balanced', 'eco'];
+            const curIdx = order.indexOf(prof.resolvedTier);
+            if (curIdx >= 0 && curIdx < order.length - 1) {
+              this.runtimeDowngradeTier = order[curIdx + 1];
+              st.perf.autoDowngraded = true;
+              this.positionOverlay();
+            }
+          }
+        } else {
+          st.perf.slowStreak = 0;
+        }
+      }
     }
 
     teardown() {

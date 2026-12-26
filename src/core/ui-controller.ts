@@ -1226,6 +1226,61 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       sec.add(sameFrameRow);
       this.rowSyncs.push(() => sameFrameRow.sync());
 
+      const syncVfxLive = () => {
+        try {
+          const vfx = window.__svi_video_fx;
+          if (vfx) {
+            vfx.runtimeDowngradeTier = null;
+            if (vfx.state) {
+              vfx.state.guideDirty = true;
+              vfx.positionOverlay();
+            }
+          }
+        } catch (e) { /* ignore */ }
+      };
+
+      const gpuTierRow = SviControls.selectRow('GPU 性能分级',
+        '按显卡算力自动或手动分级控制 WebGL 分辨率上限、FBO 引导刷新率与文字边缘保护',
+        [
+          ['auto', '自动分级', '按显卡型号与核心数自动定档，掉帧时平滑降档。'],
+          ['eco', '省电 / 核显', '720p 上限 + 64×64 引导图 + 8Hz 刷新，最低 GPU 占用。'],
+          ['balanced', '均衡', '1080p 自适应 + 96×96 引导图 + 15Hz 刷新 + 4-tap 文字保护。'],
+          ['quality', '高画质', '1080p 高清 + 128×128 引导图 + 25Hz 刷新。'],
+          ['ultra', '极致 / 独显', '1440p 上限 + 192×192 引导图 + 60Hz 逐帧刷新。'],
+        ],
+        () => state.gpuPerfTier || 'auto',
+        (v) => { state.gpuPerfTier = String(v || 'auto'); savePrefs(); syncVfxLive(); });
+      sec.add(gpuTierRow);
+      this.rowSyncs.push(() => gpuTierRow.sync());
+
+      const gpuMaxHRow = SviControls.selectRow('GPU 覆盖层分辨率上限',
+        '限制 WebGL 视频局部反色画布的垂直分辨率上限（0 为跟随性能分级）',
+        [
+          ['0', '跟随分级', '使用当前 GPU 性能分级的默认分辨率上限。'],
+          ['720', '720p', '适合核显或低功耗本，像素填充量减半以上。'],
+          ['1080', '1080p', '标准全高清，兼顾文字清晰度与 60fps 流畅度。'],
+          ['1440', '1440p', '2K 高分屏独显档位。'],
+        ],
+        () => String(state.gpuMaxHeight || 0),
+        (v) => { state.gpuMaxHeight = Number(v) || 0; savePrefs(); syncVfxLive(); });
+      sec.add(gpuMaxHRow);
+      this.rowSyncs.push(() => gpuMaxHRow.sync());
+
+      const gpuGuideRow = SviControls.sliderRow('GPU 引导图刷新间隔',
+        '局部反色区域引导 FBO 的刷新间隔（0=跟随分级；上屏渲染仍保持原生 60fps）',
+        () => state.gpuGuideIntervalMs || 0,
+        (v) => { state.gpuGuideIntervalMs = Math.round(v); savePrefs(); syncVfxLive(); },
+        0, 250, 10, 'ms');
+      sec.add(gpuGuideRow);
+      this.rowSyncs.push(() => gpuGuideRow.sync());
+
+      const gpuDowngradeRow = SviControls.toggleRow('掉帧自动降档保护',
+        '自动分级下连续多帧 WebGL 渲染耗时超过 12ms 时平滑降档，优先保住视频 60fps 流畅度',
+        () => state.gpuAutoDowngrade !== false,
+        (on) => { state.gpuAutoDowngrade = !!on; savePrefs(); syncVfxLive(); });
+      sec.add(gpuDowngradeRow);
+      this.rowSyncs.push(() => gpuDowngradeRow.sync());
+
       const cooldownRow = SviControls.sliderRow('连续快切冷却',
         '自动路径两次反色切换的最短间隔，抑制连续快速切换造成的灰闪/白闪（0 为不限）',
         () => state.videoSwitchCooldownMs,

@@ -16,6 +16,8 @@ import { getSiteProfile } from './site-rules.ts';
       this._corsMap = new WeakMap();
       this.lastDurationMs = 0;
       this._paperMask = new Uint8Array(256);
+      this._qualifiedMask = new Uint8Array(256);
+      this._compCells = new Int16Array(256);
       this._bfsSeen = new Uint8Array(256);
       this._bfsQueue = new Int16Array(256);
     }
@@ -60,6 +62,7 @@ import { getSiteProfile } from './site-rules.ts';
         let nonWhiteCount = 0;
         let totalSaturation = 0;
         let paperWhiteCount = 0;
+        let darkColorCount = 0;
 
         // v5.3: 站点级阈值优先 (阈值自校准写入 siteOverrides → 档案透传);
         // getSiteProfile() 是按 (host, 偏好版本) 的 Map 命中, 单帧开销可忽略。
@@ -70,8 +73,11 @@ import { getSiteProfile } from './site-rules.ts';
           if (typeof prof.whiteThreshold === 'number') thresholdRatio = prof.whiteThreshold / 100;
           if (typeof prof.lumThreshold === 'number') lumCutoff = prof.lumThreshold;
         } catch (e) { /* ignore */ }
-        const paperLumCutoff = Math.max(200, lumCutoff);
+        // 兼容纯白纸页 (lum >= lumCutoff) 与半透明毛玻璃/浅灰主题窗口 (lum >= 172 且极低饱和)
+        const paperLumCutoff = Math.min(lumCutoff, Math.max(168, lumCutoff - 38));
         const paperMask = this._paperMask;
+        const qualifiedMask = this._qualifiedMask;
+        qualifiedMask.fill(0);
 
         for (let i = 0, p = 0; i < data.length; i += 4, p++) {
           const r = data[i];
@@ -91,8 +97,12 @@ import { getSiteProfile } from './site-rules.ts';
           const sat = max === 0 ? 0 : (max - min) / max;
           totalSaturation += sat;
 
-          // 低饱和纸白像素判定 (严格过滤亮蓝天空、亮黄/肤色高光、彩色画面，专用于分屏白底文档判定)
-          if (lum >= paperLumCutoff && sat <= 0.22) {
+          if (lum < 150 || sat > 0.28) {
+            darkColorCount++;
+          }
+
+          // 低饱和纸白/浅灰毛玻璃窗口像素判定 (严格过滤亮蓝天空、亮黄/肤色高光、彩色画面)
+          if ((lum >= lumCutoff && sat <= 0.24) || (lum >= paperLumCutoff && sat <= 0.18)) {
             paperMask[p] = 1;
             paperWhiteCount++;
           } else {
@@ -100,12 +110,14 @@ import { getSiteProfile } from './site-rules.ts';
           }
         }
 
-        // 计算最大连通纸白块及其内部核心占比 (过滤零散高光、字幕条与小面积桌面菜单)
+        // 计算最大连通纸白块及其内部核心占比，同时生成 16×16 合格大块空间掩码 (剔除孤立天空/云朵/字幕小块)
         let largestPaperBlock = 0;
         let largestPaperCore = 0;
-        if (paperWhiteCount >= 32) {
+        let qualifiedCount = 0;
+        if (paperWhiteCount >= 24) {
           const seen = this._bfsSeen;
           const queue = this._bfsQueue;
+          const compCells = this._compCells;
           seen.fill(0);
           for (let s = 0; s < 256; s++) {
             if (!paperMask[s] || seen[s]) continue;
@@ -117,7 +129,7 @@ import { getSiteProfile } from './site-rules.ts';
             queue[tail++] = s;
             while (head < tail) {
               const cur = queue[head++];
-              area++;
+              compCells[area++] = cur;
               const cx = cur & 15;
               const cy = cur >> 4;
               let nbrs = 0;
@@ -145,16 +157,33 @@ import { getSiteProfile } from './site-rules.ts';
               largestPaperBlock = area;
               largestPaperCore = core;
             }
+            // 仅将面积 ≥24 格 (~9.4%) 且核心 ≥12 格的大块写入合格空间掩码，孤立云块/反光保持 0
+            if (area >= 24 && core >= 12) {
+              qualifiedCount += area;
+              for (let k = 0; k < area; k++) {
+                const c = compCells[k];
+                qualifiedMask[c] = 255;
+                const cx = c & 15;
+                const cy = c >> 4;
+                if (cx > 0 && qualifiedMask[c - 1] < 160) qualifiedMask[c - 1] = 160;
+                if (cx < 15 && qualifiedMask[c + 1] < 160) qualifiedMask[c + 1] = 160;
+                if (cy > 0 && qualifiedMask[c - 16] < 160) qualifiedMask[c - 16] = 160;
+                if (cy < 15 && qualifiedMask[c + 16] < 160) qualifiedMask[c + 16] = 160;
+              }
+            }
           }
         }
 
         const whiteRatio = whitePixelCount / totalPixels;
         const avgSaturation = totalSaturation / totalPixels;
         const paperWhiteRatio = paperWhiteCount / totalPixels;
+        const darkColorRatio = darkColorCount / totalPixels;
         const largestPaperBlockRatio = largestPaperBlock / totalPixels;
         const largestPaperCoreRatio = largestPaperCore / totalPixels;
+        const qualifiedPaperRatio = qualifiedCount / totalPixels;
 
-        const isWhiteSlide = whiteRatio >= thresholdRatio && avgSaturation <= 0.35;
+        const isWhiteSlide = (whiteRatio >= thresholdRatio && avgSaturation <= 0.35)
+          || (paperWhiteRatio >= Math.max(0.66, thresholdRatio) && darkColorRatio <= 0.24 && avgSaturation <= 0.28);
         this.lastDurationMs = performance.now() - t0;
 
         return {
@@ -162,8 +191,11 @@ import { getSiteProfile } from './site-rules.ts';
           whiteRatio,
           avgSaturation,
           paperWhiteRatio,
+          darkColorRatio,
           largestPaperBlockRatio,
           largestPaperCoreRatio,
+          qualifiedPaperRatio,
+          paperMask16: qualifiedMask,
           durationMs: this.lastDurationMs,
         };
       } catch (err) {

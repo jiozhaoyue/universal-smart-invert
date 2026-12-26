@@ -6164,8 +6164,8 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
 
   assert.ok(imgFxSrc.includes('GUIDE_RES = 192') && imgFxSrc.includes('FSH_MORPH') && imgFxSrc.includes('u_guideFlipY'),
     '0.7.2-rc.5: ImageFxEngine 必须使用 192x192 FBO 双通道支撑/核心原生像素级贴边');
-  assert.ok(vidFxSrc.includes('GUIDE_RES = 192') && vidFxSrc.includes('FSH_MORPH') && !vidFxSrc.includes('desynchronized: true'),
-    '0.7.2-rc.5: VideoFxEngine 必须使用 192x192 FBO 双通道贴边且移除 desynchronized 防闪烁');
+  assert.ok(vidFxSrc.includes('resolveGpuProfile') && vidFxSrc.includes('FSH_MORPH') && vidFxSrc.includes('u_coarse') && vidFxSrc.includes('preserveDrawingBuffer: false') && !vidFxSrc.includes('desynchronized: true'),
+    '0.7.2-rc.9: VideoFxEngine 必须使用 GPU 分级 FBO 双通道贴边、16x16 连通块门控、零拷贝 swapchain 且无 desynchronized');
   assert.ok(lumSrc.includes('paperWhiteRatio') && lumSrc.includes('largestPaperBlockRatio') && lumSrc.includes('largestPaperCoreRatio'),
     '0.7.2-rc.5: LuminanceDetector 必须输出低饱和纸白连通核心占比');
   assert.ok(hilSrc.includes('largestPaperBlockRatio') && hilSrc.includes('_lastPausedSampleKey') && !hilSrc.includes('wr >= 0.08'),

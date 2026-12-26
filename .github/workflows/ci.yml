@@ -71,6 +71,7 @@ jobs:
           CHROME_BIN="$(which google-chrome || which chromium-browser || which chromium)"
           echo "Using Chrome: $CHROME_BIN ($($CHROME_BIN --version))"
           SVI_CHROME_PATH="$CHROME_BIN" xvfb-run -a --server-args="-screen 0 1440x1200x24" npm run test:tdd:e2e
+          SVI_CHROME_PATH="$CHROME_BIN" xvfb-run -a --server-args="-screen 0 1440x1200x24" npm run bench:gpu
       - name: Run real unpacked MV3 Extension E2E in Chromium
         env:
           SVI_REQUIRE_CHROME: '1'
