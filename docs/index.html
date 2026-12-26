@@ -15,38 +15,49 @@
         <span class="badge">v0.7.2-rc.9</span>
       </div>
       <nav class="site-nav">
-        <a href="index.html" class="active" data-zh="总览" data-en="Overview">总览</a><a href="architecture.html" class="" data-zh="架构与算法" data-en="Architecture">架构与算法</a><a href="tdd.html" class="" data-zh="实物 TDD 与 CI" data-en="Real-Media TDD">实物 TDD 与 CI</a><a href="rules.html" class="" data-zh="规则矩阵与 FAQ" data-en="Rules & FAQ">规则矩阵与 FAQ</a>
+        <a href="index.html" class="active" data-zh="总览" data-en="Overview">总览</a>
+        <a href="architecture.html" class="" data-zh="架构与算法" data-en="Architecture">架构与算法</a>
+        <a href="tdd.html" class="" data-zh="实物 TDD 与 CI" data-en="Real-Media TDD">实物 TDD 与 CI</a>
+        <a href="rules.html" class="" data-zh="解耦规则与 FAQ" data-en="Rules &amp; FAQ">解耦规则与 FAQ</a>
         <a href="https://github.com/jiozhaoyue/universal-smart-invert" target="_blank" rel="noopener">GitHub</a>
         <button id="lang-toggle" class="lang-btn" type="button">English</button>
       </nav>
     </header>
-    
+
 <section class="hero">
-  <h1 data-zh="把 Dark Reader 管不到的白底媒体，全部智能变暗" data-en="Intelligently darken every blinding-white media Dark Reader misses">把 Dark Reader 管不到的白底媒体，全部智能变暗</h1>
-  <p data-zh="专攻白底 PPT 视频、白底封面、白底流程图、论文公式、动图，以及独立打开的 SVG / PDF / 本地文件。支持规则与不规则区域的两层局部反色，同时放过真实照片、暗色画面与 NSFW 站点。" data-en="Built for white-background lecture videos, thumbnails, diagrams, formulas, animations, and standalone SVG / PDF / file:// documents. Uses 2-layer regional inversion for mixed contrast scenes while preserving real photos, dark scenes, and NSFW sites.">专攻白底 PPT 视频、白底封面、白底流程图、论文公式、动图，以及独立打开的 SVG / PDF / 本地文件。支持规则与不规则区域的两层局部反色，同时放过真实照片、暗色画面与 NSFW 站点。</p>
+  <h1 data-zh="像 Dark Reader 一样护眼——把白底媒体全部智能变暗" data-en="Dark Reader for every blinding-white media element">像 Dark Reader 一样护眼——把白底媒体全部智能变暗</h1>
+  <p data-zh="本体零硬编码站点规则，全靠真实像素亮度、两层局部反色与二进制格式嗅探驱动。内置猫抓 / AIX 风格「媒体收集画廊（Alt+G）」与四层覆盖层穿透（Alt+点击），精准暗化白底 PPT 视频、白底封面、架构图与独立 SVG / PDF，严格保护实拍照片与深色界面截图。" data-en="Zero hardcoded site rules in core—driven purely by real pixel luminance, 2-layer regional inversion, and binary format sniffing. Includes a Cat-Catch / AIX-style Media Gallery (Alt+G) and 4-layer overlay piercing (Alt+Click) to darken bright slides, covers, diagrams, and standalone SVG / PDF while keeping real photos and dark screenshots untouched.">本体零硬编码站点规则，全靠真实像素亮度、两层局部反色与二进制格式嗅探驱动。内置猫抓 / AIX 风格「媒体收集画廊（Alt+G）」与四层覆盖层穿透（Alt+点击），精准暗化白底 PPT 视频、白底封面、架构图与独立 SVG / PDF，严格保护实拍照片与深色界面截图。</p>
   <div class="cta">
     <a class="btn primary" href="https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.user.js" data-zh="安装油猴脚本（自动更新）" data-en="Install Userscript (Auto-Update)">安装油猴脚本（自动更新）</a>
     <a class="btn" href="https://github.com/jiozhaoyue/universal-smart-invert/releases/latest" data-zh="下载 MV3 扩展（Chrome / Firefox）" data-en="Download MV3 Extension (Chrome / Firefox)">下载 MV3 扩展（Chrome / Firefox）</a>
-    <a class="btn" href="tdd.html" data-zh="查看实物 TDD 矩阵" data-en="Explore Real-Media TDD">查看实物 TDD 矩阵</a>
+    <a class="btn" href="rules.html" data-zh="了解零硬编码解耦架构" data-en="Explore Decoupled Rules">了解零硬编码解耦架构</a>
   </div>
 </section>
 
 <div class="grid">
   <div class="card">
+    <h3 data-zh="本体零硬编码（仿 Dark Reader 解耦）" data-en="Zero Hardcoded Site Rules (Dark Reader Model)">本体零硬编码（仿 Dark Reader 解耦）</h3>
+    <p data-zh="核心引擎默认不内置任何站点死规则（<code>BUILTIN_RULES = []</code>），杜绝 GitHub / 论坛深色截图被误反；可选保护性规则独立外置于 <code>rules/official-site-rules.json</code>，由行为逻辑测试强制把关。" data-en="Core ships with zero domain-specific hacks (<code>BUILTIN_RULES = []</code>), preventing false inversion of dark screenshots. Optional protective rules live outside core in <code>rules/official-site-rules.json</code> and are verified by behavioral logic tests.">核心引擎默认不内置任何站点死规则（<code>BUILTIN_RULES = []</code>），杜绝 GitHub / 论坛深色截图被误反；可选保护性规则独立外置于 <code>rules/official-site-rules.json</code>，由行为逻辑测试强制把关。</p>
+  </div>
+  <div class="card">
+    <h3 data-zh="媒体收集画廊（Alt + G）" data-en="Media Gallery (Alt + G)">媒体收集画廊（Alt + G）</h3>
+    <p data-zh="仿猫抓 / AIX 媒体页：无视页面遮罩统一收集 <code>img / video / canvas / svg / background-image</code> 与 Shadow DOM 媒体，一页点击缩略图即刻切换对应元素反色，支持筛选、定位与批量操作。" data-en="Cat-Catch / AIX-style modal collecting all <code>img / video / canvas / svg / background-image</code> and Shadow DOM media past overlays. Click any card to toggle live inversion, filter by state, locate, or batch apply.">仿猫抓 / AIX 媒体页：无视页面遮罩统一收集 <code>img / video / canvas / svg / background-image</code> 与 Shadow DOM 媒体，一页点击缩略图即刻切换对应元素反色，支持筛选、定位与批量操作。</p>
+  </div>
+  <div class="card">
+    <h3 data-zh="四层穿透 &amp; 渐变护底条豁免" data-en="4-Layer Piercing &amp; Gradient Veil Fix">四层穿透 &amp; 渐变护底条豁免</h3>
+    <p data-zh="<code>Alt + 点击</code> 经 <code>composedPath → elementsFromPoint → 几何命中 → 背景图</code> 四层穿透卡片遮罩；透明顶部渐变角标条不再误判白底封面为暗遮罩。" data-en="<code>Alt + Click</code> pierces stacked card masks via <code>composedPath → elementsFromPoint → bounding box → background-image</code>. Transparent-top bottom stat gradients no longer falsely veto bright covers."><code>Alt + 点击</code> 经 <code>composedPath → elementsFromPoint → 几何命中 → 背景图</code> 四层穿透卡片遮罩；透明顶部渐变角标条不再误判白底封面为暗遮罩。</p>
+  </div>
+  <div class="card">
     <h3 data-zh="两层叠加局部反色" data-en="2-Layer Regional Partial Inversion">两层叠加局部反色</h3>
-    <p data-zh="强对比混合画面（一半白底图表 + 一半暗色照片/IDE）保留底层原生媒体不动，仅在顶层叠加单张 <code>backdrop-filter</code> 遮罩层：规则矩形走 <code>clip-path</code>，不规则形状走 <code>mask-image</code>。" data-en="For high-contrast mixed scenes (half white slide + half dark photo/IDE), Layer 1 keeps the native media intact while a single Layer 2 <code>backdrop-filter</code> overlay masks only bright regions via <code>clip-path</code> or <code>mask-image</code>.">强对比混合画面（一半白底图表 + 一半暗色照片/IDE）保留底层原生媒体不动，仅在顶层叠加单张 <code>backdrop-filter</code> 遮罩层：规则矩形走 <code>clip-path</code>，不规则形状走 <code>mask-image</code>。</p>
+    <p data-zh="强对比混合画面（一半白底图表 + 一半暗色照片/IDE）保留底层原生媒体不动，仅在顶层叠加单张 <code>backdrop-filter</code> 遮罩层：规则矩形走 <code>clip-path</code>，不规则形状走 <code>mask-image</code>。" data-en="For high-contrast mixed scenes (half white slide + half dark photo/IDE), Layer 1 keeps native media intact while Layer 2 masks only bright regions via <code>clip-path</code> or <code>mask-image</code>.">强对比混合画面（一半白底图表 + 一半暗色照片/IDE）保留底层原生媒体不动，仅在顶层叠加单张 <code>backdrop-filter</code> 遮罩层：规则矩形走 <code>clip-path</code>，不规则形状走 <code>mask-image</code>。</p>
   </div>
   <div class="card">
     <h3 data-zh="多格式二进制嗅探" data-en="Multi-Format Binary Sniffing">多格式二进制嗅探</h3>
-    <p data-zh="直接基于真实字节头识别 JPEG / PNG（含多 IDAT 分层与 8-bit tRNS）/ APNG（含 .png 伪装）/ GIF / WebP（静态与 ANIM 动图）/ AVIF / JXL / SVG，杜绝扩展名或 MIME 欺骗。" data-en="Sniffs true container bytes for JPEG, PNG (multi-IDAT &amp; 8-bit tRNS), APNG (including .png-disguised), GIF, static &amp; animated WebP, AVIF, JXL, and SVG—never fooled by misleading extensions or headers.">直接基于真实字节头识别 JPEG / PNG（含多 IDAT 分层与 8-bit tRNS）/ APNG（含 .png 伪装）/ GIF / WebP（静态与 ANIM 动图）/ AVIF / JXL / SVG，杜绝扩展名或 MIME 欺骗。</p>
-  </div>
-  <div class="card">
-    <h3 data-zh="视频零白闪与跨域隔离" data-en="Zero-Flash Video &amp; CORS Isolation">视频零白闪与跨域隔离</h3>
-    <p data-zh="<code>requestVideoFrameCallback</code> 逐帧采样 + 渐白上升预测；遇到无 CORS 跨域视频污染画布时自动重建未污染离屏画布，同页其他正常视频不受影响。" data-en="<code>requestVideoFrameCallback</code> frame sampling with rising fade-in prediction. Automatically recreates an untainted offscreen canvas on cross-origin <code>SecurityError</code> so clean videos on the same page stay protected."><code>requestVideoFrameCallback</code> 逐帧采样 + 渐白上升预测；遇到无 CORS 跨域视频污染画布时自动重建未污染离屏画布，同页其他正常视频不受影响。</p>
+    <p data-zh="直接基于真实字节头识别 JPEG / PNG（含多 IDAT 分层与 8-bit tRNS）/ APNG / GIF / WebP（静态与 ANIM）/ AVIF / JXL / SVG，杜绝扩展名或 MIME 欺骗。" data-en="Sniffs true container bytes for JPEG, PNG (multi-IDAT &amp; 8-bit tRNS), APNG, GIF, static &amp; animated WebP, AVIF, JXL, and SVG—never fooled by misleading extensions.">直接基于真实字节头识别 JPEG / PNG（含多 IDAT 分层与 8-bit tRNS）/ APNG / GIF / WebP（静态与 ANIM）/ AVIF / JXL / SVG，杜绝扩展名或 MIME 欺骗。</p>
   </div>
   <div class="card">
     <h3 data-zh="实物驱动 TDD + 云 CI" data-en="Real-Fixture TDD &amp; Cloud CI">实物驱动 TDD + 云 CI</h3>
-    <p data-zh="39 份无版权 CC0 / Public Domain 真实二进制素材入仓，配合三源跨域测试服务器与 6 套无头 Chromium 实物 E2E，每次提交自动全量实测。" data-en="39 tracked CC0 / Public Domain real binary fixtures paired with a 3-origin cross-origin server and 6 headless Chromium E2E suites verified on every GitHub Actions CI run.">39 份无版权 CC0 / Public Domain 真实二进制素材入仓，配合三源跨域测试服务器与 6 套无头 Chromium 实物 E2E，每次提交自动全量实测。</p>
+    <p data-zh="39 份无版权 CC0 / Public Domain 真实二进制素材入仓，配合三源跨域测试服务器与无头 Chromium 实物 E2E，每次提交自动全量实测。" data-en="39 tracked CC0 / Public Domain real binary fixtures paired with a 3-origin cross-origin server and headless Chromium E2E suites verified on every CI run.">39 份无版权 CC0 / Public Domain 真实二进制素材入仓，配合三源跨域测试服务器与无头 Chromium 实物 E2E，每次提交自动全量实测。</p>
   </div>
 </div>
 
@@ -54,8 +65,8 @@
 <table>
   <thead><tr><th data-zh="变体" data-en="Variant">变体</th><th data-zh="包含引擎" data-en="Included Engines">包含引擎</th><th data-zh="适用人群" data-en="Best For">适用人群</th></tr></thead>
   <tbody>
-    <tr><td><code>full</code></td><td data-zh="图片 + 局部遮罩 + 视频 + 背景图 + 非网页" data-en="Images + Regional Masks + Video + CSS BG + Non-Web">图片 + 局部遮罩 + 视频 + 背景图 + 非网页</td><td data-zh="绝大多数用户的默认推荐" data-en="Recommended default for most users">绝大多数用户的默认推荐</td></tr>
-    <tr><td><code>image</code></td><td data-zh="仅图片 + 局部遮罩 + 背景图 + 非网页" data-en="Images + Regional Masks + CSS BG + Non-Web only">仅图片 + 局部遮罩 + 背景图 + 非网页</td><td data-zh="只看文档/论坛/图床的轻量用户" data-en="Docs, forums, and image-heavy browsing">只看文档/论坛/图床的轻量用户</td></tr>
+    <tr><td><code>full</code></td><td data-zh="图片 + 媒体画廊 + 局部遮罩 + 视频 + 背景图 + 非网页" data-en="Images + Media Gallery + Regional Masks + Video + CSS BG + Non-Web">图片 + 媒体画廊 + 局部遮罩 + 视频 + 背景图 + 非网页</td><td data-zh="绝大多数用户的默认推荐" data-en="Recommended default for most users">绝大多数用户的默认推荐</td></tr>
+    <tr><td><code>image</code></td><td data-zh="仅图片 + 媒体画廊 + 局部遮罩 + 背景图 + 非网页" data-en="Images + Media Gallery + Regional Masks + CSS BG + Non-Web only">仅图片 + 媒体画廊 + 局部遮罩 + 背景图 + 非网页</td><td data-zh="只看文档/论坛/图床的轻量用户" data-en="Docs, forums, and image-heavy browsing">只看文档/论坛/图床的轻量用户</td></tr>
     <tr><td><code>video</code></td><td data-zh="仅视频检测 + 渐白预测 + 视频局部遮罩" data-en="Video detection + fade prediction + video regional mask">仅视频检测 + 渐白预测 + 视频局部遮罩</td><td data-zh="专注网课/PPT/视频站用户" data-en="Lectures, slides, and video platforms">专注网课/PPT/视频站用户</td></tr>
   </tbody>
 </table>

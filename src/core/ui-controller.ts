@@ -11,6 +11,7 @@ import { applyPageDarkForSite } from './bg-replace-engine.ts';
 import { RegionCorrection, RegionRenderEngine, regionCalibrateRollback } from './media-coverage-region.ts';
 import { StatsManager } from './stats-manager.ts';
 import { SviControls } from './ui-controls-schema.ts';
+import { MediaGalleryController } from './media-gallery.ts';
 import { pendingMaskGate } from './boot.ts';
 import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
 
@@ -58,6 +59,10 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       this.siteOff = false;
       this.activeTab = 'site';
       this.tabBtns = {};
+      this.mediaGallery = new MediaGalleryController({
+        onLocate: (el) => this.locateMedia(el),
+        onSyncExternal: () => { try { this.refreshMediaSection(); } catch (e) { /* ignore */ } },
+      });
       this.capCards = {};
       this.powerSwitch = null;
       this.powerStatus = null;
@@ -2422,7 +2427,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       sec.appendChild(learnTitle);
 
       const seedRow = SviControls.toggleRow('内置种子规则', '内置站点规则库作为兜底层，学习规则优先于它',
-        () => state.rulesEnabled !== false,
+        () => state.rulesEnabled === true,
         (v) => {
           state.rulesEnabled = v;
           savePrefs();
@@ -2538,6 +2543,14 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       const sec = SviControls.section(t('ui.secMediaTitle', '当前页媒体'), t('ui.secMediaDesc', '排查被改动的媒体，并逐项还原或固化规则'), 'svi-sec-media', 'layers');
       this.mediaShownCount = 200;
       this.mediaView = this.mediaView || 'processed'; // v5.2: 默认「已处理」视图
+
+      sec.add(SviControls.btnRow([
+        {
+          icon: 'image',
+          label: t('gallery.openBtn', '打开媒体收集画廊 (Alt+G)'),
+          onClick: () => this.openMediaGallery(),
+        },
+      ]));
 
       // v5.2 双视图切换 (「全部媒体」= v3.1 原行为, 原样保留不回归)
       sec.add(SviControls.btnRow([
@@ -3550,8 +3563,24 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
           if (state.undoEnabled === false) { showToast('撤销已关闭（设置 → 元素动作）'); return; }
           const done = undoLast(1);
           showToast(done ? ('已撤销 1 项 · 还可撤销 ' + undoStack.items.length + ' 项') : '没有可撤销的记录');
+        } else if (e.altKey && !e.shiftKey && (e.key === 'g' || e.key === 'G')) {
+          // Alt+G = 打开/关闭媒体收集画廊（猫抓/AIX 风格统一媒体页）
+          e.preventDefault();
+          this.toggleMediaGallery();
         }
       });
+    }
+
+    openMediaGallery() {
+      try {
+        if (this.mediaGallery) this.mediaGallery.open();
+      } catch (e) { /* ignore */ }
+    }
+
+    toggleMediaGallery() {
+      try {
+        if (this.mediaGallery) this.mediaGallery.toggle();
+      } catch (e) { /* ignore */ }
     }
 
     bindFullscreen() {

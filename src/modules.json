@@ -27,6 +27,7 @@
     "media-coverage-region.ts",
     "stats-manager.ts",
     "ui-controls-schema.ts",
+    "media-gallery.ts",
     "ui-controller.ts",
     "boot.ts"
   ],

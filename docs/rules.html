@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <title>规则矩阵与 FAQ — Universal Smart Invert</title>
+  <title>解耦规则与 FAQ — Universal Smart Invert</title>
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
@@ -15,18 +15,31 @@
         <span class="badge">v0.7.2-rc.9</span>
       </div>
       <nav class="site-nav">
-        <a href="index.html" class="" data-zh="总览" data-en="Overview">总览</a><a href="architecture.html" class="" data-zh="架构与算法" data-en="Architecture">架构与算法</a><a href="tdd.html" class="" data-zh="实物 TDD 与 CI" data-en="Real-Media TDD">实物 TDD 与 CI</a><a href="rules.html" class="active" data-zh="规则矩阵与 FAQ" data-en="Rules & FAQ">规则矩阵与 FAQ</a>
+        <a href="index.html" class="" data-zh="总览" data-en="Overview">总览</a>
+        <a href="architecture.html" class="" data-zh="架构与算法" data-en="Architecture">架构与算法</a>
+        <a href="tdd.html" class="" data-zh="实物 TDD 与 CI" data-en="Real-Media TDD">实物 TDD 与 CI</a>
+        <a href="rules.html" class="active" data-zh="解耦规则与 FAQ" data-en="Rules &amp; FAQ">解耦规则与 FAQ</a>
         <a href="https://github.com/jiozhaoyue/universal-smart-invert" target="_blank" rel="noopener">GitHub</a>
         <button id="lang-toggle" class="lang-btn" type="button">English</button>
       </nav>
     </header>
-    
+
 <section class="hero">
-  <h1 data-zh="二维规则矩阵、快捷键与常见问题" data-en="2D Site Rules Matrix, Shortcuts &amp; FAQ">二维规则矩阵、快捷键与常见问题</h1>
-  <p data-zh="统一在 <code>rules/site-matrix.txt</code> 维护站点级与维度级黑白名单，零硬编码分类。" data-en="All site-level and dimension-level allow/block rules live in <code>rules/site-matrix.txt</code> with zero hardcoded categories.">统一在 <code>rules/site-matrix.txt</code> 维护站点级与维度级黑白名单，零硬编码分类。</p>
+  <h1 data-zh="零硬编码解耦规则架构、快捷键与 FAQ" data-en="Zero-Hardcode Decoupled Rules, Shortcuts &amp; FAQ">零硬编码解耦规则架构、快捷键与 FAQ</h1>
+  <p data-zh="仿 Dark Reader 配置分离设计：核心引擎默认零站点硬编码（<code>BUILTIN_RULES = []</code>，<code>rulesEnabled = false</code>），所有判定由像素亮度与视觉算法完成；可选官方兼容包外置于 <code>rules/</code> 按需导入。" data-en="Modeled on Dark Reader’s decoupled config design: core engine ships with zero hardcoded site rules (<code>BUILTIN_RULES = []</code>, <code>rulesEnabled = false</code>) while optional official compatibility packs live externally in <code>rules/</code>.">仿 Dark Reader 配置分离设计：核心引擎默认零站点硬编码（<code>BUILTIN_RULES = []</code>，<code>rulesEnabled = false</code>），所有判定由像素亮度与视觉算法完成；可选官方兼容包外置于 <code>rules/</code> 按需导入。</p>
 </section>
 
-<h2 data-zh="规则语法" data-en="Rule Syntax">规则语法</h2>
+<h2 data-zh="三层规则分层" data-en="Three-Layer Rule Separation">三层规则分层</h2>
+<table>
+  <thead><tr><th data-zh="层级" data-en="Layer">层级</th><th data-zh="文件 / 入口" data-en="Location">文件 / 入口</th><th data-zh="默认状态与约束" data-en="Default &amp; Invariant">默认状态与约束</th></tr></thead>
+  <tbody>
+    <tr><td data-zh="核心算法本体" data-en="Core Engine">核心算法本体</td><td><code>src/core/</code></td><td data-zh="默认启用；零域名硬编码、零盲目 <code>forceInvert</code>，纯像素亮度 + 遮罩分析" data-en="Always on; zero hardcoded domains or blind <code>forceInvert</code>—pure pixel &amp; veil analysis">默认启用；零域名硬编码、零盲目 <code>forceInvert</code>，纯像素亮度 + 遮罩分析</td></tr>
+    <tr><td data-zh="可选官方兼容包" data-en="Optional Official Pack">可选官方兼容包</td><td><code>rules/official-site-rules.json</code><br/><code>rules/svi-pack.import.json</code></td><td data-zh="默认不启用；仅含播放器控件/弹幕/头像等保护性选择器，逻辑单测强制零盲目反色" data-en="Opt-in via Import / Subscribe; protective selectors only (player chrome, danmaku, avatars), zero blind force-invert">默认不启用；仅含播放器控件/弹幕/头像等保护性选择器，逻辑单测强制零盲目反色</td></tr>
+    <tr><td data-zh="二维维度矩阵 &amp; 用户覆盖" data-en="2D Matrix &amp; User Overrides">二维维度矩阵 &amp; 用户覆盖</td><td><code>rules/site-matrix.txt</code> · <code>Alt+Click</code> · <code>Alt+G</code></td><td data-zh="控制非网页 <code>.svg / .pdf / file://</code> 及用户手动记忆，手动结论永久最高优先" data-en="Controls standalone <code>.svg / .pdf / file://</code> and user overrides—manual choices always win">控制非网页 <code>.svg / .pdf / file://</code> 及用户手动记忆，手动结论永久最高优先</td></tr>
+  </tbody>
+</table>
+
+<h2 data-zh="规则矩阵语法" data-en="Matrix Syntax">规则矩阵语法</h2>
 <pre><code># Format: &lt;allow|block&gt;:&lt;all|image|video|nonweb&gt; &lt;pattern&gt;
 block:all      *.example-nsfw.com
 block:image    unsplash.com
@@ -35,12 +48,12 @@ allow:video    bilibili.com</code></pre>
 
 <div class="grid">
   <div class="card">
-    <h3 data-zh="单元素快速覆盖" data-en="Per-Element Instant Override">单元素快速覆盖</h3>
-    <p data-zh="悬停任意图片或视频按 <code>Alt + 点击</code> 立即切换反色并写入本地学习规则，手动结论永久优先于自动检测。" data-en="Hover any image or video and press <code>Alt + Click</code> to toggle inversion and persist the override—manual decisions always take precedence.">悬停任意图片或视频按 <code>Alt + 点击</code> 立即切换反色并写入本地学习规则，手动结论永久优先于自动检测。</p>
+    <h3 data-zh="媒体收集画廊（Alt + G）" data-en="Media Gallery (Alt + G)">媒体收集画廊（Alt + G）</h3>
+    <p data-zh="遇到带覆盖层、伪元素遮罩或动态卡片的页面，按 <code>Alt + G</code> 打开全页媒体收集面板，直接点击缩略图切换对应元素反色，或点「定位」高亮原图。" data-en="On pages with stacked overlays or masks, press <code>Alt + G</code> to collect every media element into one dark gallery and click any card to toggle live inversion or locate it on the page.">遇到带覆盖层、伪元素遮罩或动态卡片的页面，按 <code>Alt + G</code> 打开全页媒体收集面板，直接点击缩略图切换对应元素反色，或点「定位」高亮原图。</p>
   </div>
   <div class="card">
-    <h3 data-zh="97 项双语配置" data-en="97 Bilingual Settings">97 项双语配置</h3>
-    <p data-zh="油猴内嵌面板、MV3 Popup 与扩展 Options 页共享同一份中/英文双语 Schema，支持实时语言切换与 JSON 导入导出。" data-en="Userscript panel, MV3 popup, and options page share one unified bilingual schema with live language switching and JSON import/export.">油猴内嵌面板、MV3 Popup 与扩展 Options 页共享同一份中/英文双语 Schema，支持实时语言切换与 JSON 导入导出。</p>
+    <h3 data-zh="单元素穿透覆盖（Alt + 点击）" data-en="Overlay-Piercing Override (Alt + Click)">单元素穿透覆盖（Alt + 点击）</h3>
+    <p data-zh="悬停任意图片、封面或视频按 <code>Alt + 点击</code>，自动穿透遮罩层与 Shadow DOM 切换反色并写入本地记忆，手动结论永久优先于自动检测。" data-en="Hover any image, cover, or video and press <code>Alt + Click</code> to pierce overlays and Shadow DOM, toggle inversion, and persist your manual override.">悬停任意图片、封面或视频按 <code>Alt + 点击</code>，自动穿透遮罩层与 Shadow DOM 切换反色并写入本地记忆，手动结论永久优先于自动检测。</p>
   </div>
 </div>
 

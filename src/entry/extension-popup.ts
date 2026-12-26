@@ -132,6 +132,14 @@ $('open-settings').addEventListener('click', async () => {
   window.close();
 });
 
+const openGalleryBtn = $('open-gallery');
+if (openGalleryBtn) {
+  openGalleryBtn.addEventListener('click', async () => {
+    await send({ type: 'svi-open-gallery' });
+    window.close();
+  });
+}
+
 // 扩展设置页：优先官方 API；极少数形态下不可用则退回开标签页
 $('open-options').addEventListener('click', () => {
   try {

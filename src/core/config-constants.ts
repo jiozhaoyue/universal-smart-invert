@@ -141,7 +141,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     siteBlacklist: [],         // 黑名单域名模式: 'example.com', '*.163.com'
     siteWhitelist: [],         // 白名单域名模式
     siteOverrides: {},         // 本站覆盖: { '<pattern>': { enabled, videoInvert, imageInvert, bgReplace, imgFxMode, excludeSelectors: [], shieldColors: [] } }
-    rulesEnabled: true,        // 内置站点规则库总开关 (v3.0 降级为种子/兜底规则)
+    rulesEnabled: false,       // 外置/种子站点规则默认关闭（核心引擎零硬编码，纯像素算法驱动）
     shieldColors: [],          // 全局原色屏蔽列表 ('#rrggbb')
     manualOverrides: {},       // Alt+点击手动覆盖记忆: { '<host>|<src>': 'invert' | 'restore' | {rect} } (FIFO 上限 400; 落盘至 svi:overrides)
     statsEnabled: true,        // 本地数据统计开关
@@ -298,7 +298,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
   };
 
   // 智能小元素屏蔽上下文选择器 (p0)
-  export const CONTENT_CONTEXT_SELECTOR = '.markdown-body, [class*="article"], [class*="content"], .post-content, .rich-text, .comment-content';
+  export const CONTENT_CONTEXT_SELECTOR = 'article, main, [role="main"], [class*="markdown"], [class*="article"], [class*="content"], [class*="prose"], .post-content, .rich-text, .comment-content';
   export const CHROME_CONTEXT_SELECTOR = 'nav, header, footer, aside, [role="banner"], [class*="logo"], [class*="icon"], [aria-hidden="true"]';
   export const META_ICON_RE = /(avatar|user-pic|profile-pic|emoji|emoticon|captcha|\/avatars?\/)/;
 

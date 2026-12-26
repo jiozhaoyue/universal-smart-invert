@@ -1,17 +1,13 @@
 {
   "kind": "svi-rules",
   "schema": 1,
-  "version": "0.7.1",
-  "generatedAt": "2026-12-19T19:38:11.750Z",
+  "version": "0.7.2-rc.9",
+  "generatedAt": "2026-12-26T11:29:23.219Z",
   "generator": "scripts/export-rules-pack.js",
-  "note": "一体化分发规则包: 内置暗色兼容名单 + 内置站点适配可翻译子集 (元素级规则/本站覆盖)。",
+  "note": "可选外置官方兼容规则包（仅含保护性选择器，零盲目强制反色；核心引擎默认不内置站点硬编码）。",
   "rules": {
     "siteBlacklist": [],
-    "siteOverrides": {
-      "163.com": {
-        "bgReplace": true
-      }
-    },
+    "siteOverrides": {},
     "elementRules": [
       {
         "pattern": "bilibili.com",
@@ -42,16 +38,6 @@
         "pattern": "live.bilibili.com",
         "action": "protect",
         "selector": ".bpx-player-control-wrap"
-      },
-      {
-        "pattern": "github.com",
-        "action": "invert",
-        "selector": ".markdown-body img"
-      },
-      {
-        "pattern": "github.com",
-        "action": "invert",
-        "selector": "img[src*=\"camo.githubusercontent.com\"]"
       },
       {
         "pattern": "github.com",
@@ -92,21 +78,6 @@
         "pattern": "docs.google.com",
         "action": "protect",
         "selector": ".docs-titlebar"
-      },
-      {
-        "pattern": "163.com",
-        "action": "invert",
-        "selector": ".mail-body img"
-      },
-      {
-        "pattern": "163.com",
-        "action": "invert",
-        "selector": "img[src*=\"coremail\"]"
-      },
-      {
-        "pattern": "zhihu.com",
-        "action": "invert",
-        "selector": ".RichContent-inner img"
       },
       {
         "pattern": "zhihu.com",
@@ -190,33 +161,13 @@
       },
       {
         "pattern": "stackoverflow.com",
-        "action": "invert",
-        "selector": ".s-prose img"
-      },
-      {
-        "pattern": "stackoverflow.com",
         "action": "protect",
         "selector": ".s-avatar"
       },
       {
         "pattern": "juejin.cn",
-        "action": "invert",
-        "selector": ".markdown-body img"
-      },
-      {
-        "pattern": "juejin.cn",
         "action": "protect",
         "selector": ".avatar"
-      },
-      {
-        "pattern": "csdn.net",
-        "action": "invert",
-        "selector": "#content_views img"
-      },
-      {
-        "pattern": "csdn.net",
-        "action": "invert",
-        "selector": ".markdown_views img"
       },
       {
         "pattern": "csdn.net",

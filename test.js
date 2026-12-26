@@ -512,10 +512,10 @@ assert.strictEqual(hm('evil-163.com', '163.com'), false);
 assert.strictEqual(hm('', '163.com'), false);
 assert.strictEqual(hm('bilibili.com', 'bilibili.com'), true);
 
-// —— 7c. 站点档案解析 + 内置规则 + 用户覆盖合并 (R2/R4) ——
+// —— 7c. 站点档案解析 + 零默认硬编码 + 用户覆盖合并 (R2/R4) ——
 const p163 = svi.resolveSiteProfile('mail.163.com');
-assert.ok(p163.builtin && p163.ruleName, '163 builtin rule must match mail.163.com');
-assert.strictEqual(p163.bgReplace, false, '163 builtin rule defaults bgReplace off to avoid Dark Reader conflict');
+assert.strictEqual(p163.builtin, null, 'core must ship zero hardcoded builtin rules by default');
+assert.strictEqual(p163.bgReplace, false, 'default bgReplace off to avoid Dark Reader conflict');
 assert.strictEqual(p163.videoInvert, true);
 
 svi.prefs.siteOverrides['mail.163.com'] = { bgReplace: true, imageInvert: false };
@@ -544,10 +544,14 @@ svi.prefs.siteMode = 'all';
 svi.prefs.siteBlacklist = [];
 svi.prefs.siteWhitelist = [];
 
-// rulesEnabled=false 跳过内置规则层
-svi.prefs.rulesEnabled = false;
-assert.strictEqual(svi.resolveSiteProfile('mail.163.com').builtin, null, 'rulesEnabled=false skips builtin layer');
+// rulesEnabled 默认 false；注入可选种子规则后仅在 rulesEnabled=true 时生效
+assert.strictEqual(svi.prefs.rulesEnabled, false, 'rulesEnabled defaults to false');
+svi.BUILTIN_RULES.push({ pattern: '163.com', name: 'Test Seed', protect: [], forceInvert: [], bgImageSelectors: [], disableVideoAuto: false, bgReplace: false });
+assert.strictEqual(svi.resolveSiteProfile('mail.163.com').builtin, null, 'rulesEnabled=false skips optional seed layer');
 svi.prefs.rulesEnabled = true;
+assert.ok(svi.resolveSiteProfile('mail.163.com').builtin, 'rulesEnabled=true enables loaded optional seed layer');
+svi.prefs.rulesEnabled = false;
+svi.BUILTIN_RULES.length = 0;
 
 // —— 7c-2. v3.3 元素级规则: 归一化 + 站点档案解析 + 首条命中 ——
 const normER = svi.normalizeElementRules;
@@ -653,39 +657,47 @@ assert.ok(!('k1' in moStore), 'oldest entries evicted FIFO');
 assert.ok('k401' in moStore, 'latest entry retained');
 assert.strictEqual(moStore['k401'], 'invert');
 
-// —— 7h. BUILTIN_RULES 完整性 (R4) ——
-const requiredRules = [
-  'bilibili.com', 'live.bilibili.com', 'github.com', '163.com', 'zhihu.com',
-  'weibo.com', 'youtube.com', 'douyin.com', 'iqiyi.com', 'youku.com',
-  'v.qq.com', 'twitter.com', 'x.com', 'qq.com', 'taobao.com',
-  'jd.com', 'stackoverflow.com', 'juejin.cn', 'csdn.net',
+// —— 7h. 零核心硬编码逻辑校验 + 外置可选官方规则包校验 (Dark Reader 解耦架构) ——
+assert.ok(Array.isArray(svi.BUILTIN_RULES) && svi.BUILTIN_RULES.length === 0, 'core BUILTIN_RULES must be empty by default (zero hardcoded site rules)');
+assert.ok(svi.SITE_RULE_TEMPLATE && typeof svi.SITE_RULE_TEMPLATE === 'object', 'SITE_RULE_TEMPLATE schema must be exported');
+assert.strictEqual(svi.prefs.rulesEnabled, false, 'DEFAULT_PREFS.rulesEnabled must be false');
+
+const probedHosts = [
+  'bilibili.com', 'live.bilibili.com', 'github.com', 'docs.google.com',
+  '163.com', 'mail.163.com', 'zhihu.com', 'weibo.com', 'youtube.com',
+  'douyin.com', 'iqiyi.com', 'youku.com', 'v.qq.com', 'twitter.com',
+  'x.com', 'qq.com', 'taobao.com', 'jd.com', 'stackoverflow.com',
+  'juejin.cn', 'csdn.net', 'example.org',
 ];
-const seenPatterns = new Set();
-for (const rule of svi.BUILTIN_RULES) {
-  assert.ok(rule.pattern && rule.name, 'each rule needs pattern + name');
-  assert.ok(!seenPatterns.has(rule.pattern), 'rule patterns must be unique: ' + rule.pattern);
-  seenPatterns.add(rule.pattern);
+for (const h of probedHosts) {
+  const prof = svi.resolveSiteProfile(h);
+  assert.strictEqual(prof.builtin, null, h + ' must NOT match any hardcoded builtin rule');
+  assert.strictEqual(prof.forceInvert.length, 0, h + ' must have zero default forceInvert selectors');
+  assert.strictEqual(prof.protect.length, 0, h + ' must have zero default hardcoded protect selectors');
+  assert.strictEqual(prof.bgImageSelectors.length, 0, h + ' must have zero default hardcoded bgImageSelectors');
+  assert.strictEqual(prof.disableVideoAuto, false, h + ' must not disable video auto detection by default');
+}
+
+// 外置可选官方规则包逻辑审计 (JSON 语义校验, 非正则)
+const officialPack = JSON.parse(fs.readFileSync(path.join(__dirname, 'rules', 'official-site-rules.json'), 'utf8'));
+assert.ok(Array.isArray(officialPack.rules) && officialPack.rules.length > 0, 'official-site-rules.json must have rules');
+const seenOfficialPatterns = new Set();
+for (const rule of officialPack.rules) {
+  assert.ok(rule.pattern && rule.name, 'official rule needs pattern + name');
+  assert.ok(!seenOfficialPatterns.has(rule.pattern), 'official rule patterns must be unique: ' + rule.pattern);
+  seenOfficialPatterns.add(rule.pattern);
   for (const key of ['protect', 'forceInvert', 'bgImageSelectors']) {
     assert.ok(Array.isArray(rule[key]), rule.pattern + '.' + key + ' must be an array');
-    for (const sel of rule[key]) {
-      assert.ok(typeof sel === 'string' && sel.length > 0, rule.pattern + '.' + key + ' selectors must be non-empty strings');
-    }
   }
+  assert.strictEqual(rule.forceInvert.length, 0, 'official rule pack forbids blind forceInvert on ' + rule.pattern);
   assert.strictEqual(typeof rule.disableVideoAuto, 'boolean', 'disableVideoAuto must be boolean');
   assert.strictEqual(typeof rule.bgReplace, 'boolean', 'bgReplace must be boolean');
 }
-for (const p of requiredRules) {
-  assert.ok(seenPatterns.has(p), 'missing required builtin rule: ' + p);
+const distPack = JSON.parse(fs.readFileSync(path.join(__dirname, 'rules', 'svi-pack.import.json'), 'utf8'));
+assert.ok(distPack.rules && Array.isArray(distPack.rules.elementRules), 'svi-pack.import.json must contain elementRules');
+for (const er of distPack.rules.elementRules) {
+  assert.notStrictEqual(er.action, 'invert', 'official import pack must not ship blind force-invert elementRule: ' + er.pattern + ' ' + er.selector);
 }
-for (const p of ['youtube.com', 'douyin.com', 'iqiyi.com', 'youku.com', 'v.qq.com']) {
-  const rule = svi.BUILTIN_RULES.find((r) => r.pattern === p);
-  assert.ok(rule && rule.disableVideoAuto === false, p + ' must allow video auto detect (per-video CORS fallback)');
-}
-const biliRule = svi.BUILTIN_RULES.find((r) => r.pattern === 'bilibili.com');
-assert.ok(biliRule.bgImageSelectors.length >= 2, 'bilibili comment bg-image thumbnail selectors required');
-const ghRule = svi.BUILTIN_RULES.find((r) => r.pattern === 'github.com');
-assert.ok(ghRule.forceInvert.some((s) => s.includes('camo.githubusercontent.com')), 'github camo forceInvert required');
-assert.ok(ghRule.forceInvert.some((s) => s.includes('.markdown-body img')), 'github markdown forceInvert required');
 
 // —— 7i. 统计导出 schema + 日志上限 200 (R5/p2) ——
 const export1 = svi.exportStats();
@@ -1533,11 +1545,17 @@ const sameParentSibs = (self, n, w, h) => {
   // 迁移单测 (7a) 种入 imageInvert=false —— 引擎管线测试需要图片反色开启
   svi.prefs.imageInvert = true;
 
-  // 9d-1. forceInvert 首通即生效 (F3 顺序修复: 强制反色先于小元素门 —— v3.0 中 10px coremail 图
-  // 会在首个处理通道被 'tiny' 跳过, 滚动后的重处理通道才反色, 决策随通道翻转)
+  // 9d-1. 当用户显式加载外部规则并启用 rulesEnabled 时，forceInvert 首通即生效 (F3 顺序修复)
+  svi.prefs.rulesEnabled = true;
+  svi.BUILTIN_RULES.push({ pattern: '163.com', name: 'Test Seed', protect: [], forceInvert: ['img[src*="coremail"]'], bgImageSelectors: [], disableVideoAuto: false, bgReplace: false });
+  if (svi.profileCache) svi.profileCache.clear();
   const srcA = 'https://mail.163.com/img/coremail/badge.png';
   const imgA = makeImgStub({ src: srcA, w: 10, h: 10, matches: (sel) => sel.indexOf('coremail') !== -1 });
-  await engine.decideImage(imgA, srcA);
+  const pA = engine.decideImage(imgA, srcA);
+  svi.BUILTIN_RULES.length = 0;
+  svi.prefs.rulesEnabled = false;
+  if (svi.profileCache) svi.profileCache.clear();
+  await pA;
   assert.strictEqual(engine.decisionBySrc.get(srcA).verdict, 'invert', 'forceInvert fires on the FIRST pass (F3 ordering fix)');
   assert.strictEqual(engine.decisionBySrc.get(srcA).reason, 'seed-force', 'forceInvert reason recorded');
   assert.strictEqual(imgA.attrs['data-svi-inverted'], 'true', '10px forceInvert img inverted despite tiny size');
@@ -1550,6 +1568,9 @@ const sameParentSibs = (self, n, w, h) => {
   assert.strictEqual(imgA2.attrs['data-svi-inverted'], 'true', 'cached decision applied synchronously to a new element');
   assert.strictEqual(engine.decisionBySrc.get(srcA), decisionA, 'decision object untouched (no re-analysis)');
   assert.strictEqual(engine.cache.get(srcA), true, 'pixel-verdict cache carries seed-force conclusion');
+  svi.BUILTIN_RULES.length = 0;
+  svi.prefs.rulesEnabled = false;
+  if (svi.profileCache) svi.profileCache.clear();
 
   // 9d-3. 小元素门照常生效 (非规则图)
   const srcC = 'https://mail.163.com/static/tiny.png';
@@ -1579,13 +1600,23 @@ const sameParentSibs = (self, n, w, h) => {
   // 9d-6. 保护选择器优先于强制反色 (种子层内部: protect > forceInvert)
   const oldHost = global.location.hostname;
   global.location.hostname = 'github.com';
+  svi.prefs.rulesEnabled = true;
+  svi.BUILTIN_RULES.push({ pattern: 'github.com', name: 'Test Seed', protect: ['.avatar'], forceInvert: ['img[src*="camo"]'], bgImageSelectors: [], disableVideoAuto: false, bgReplace: false });
+  if (svi.profileCache) svi.profileCache.clear();
   const srcF = 'https://camo.githubusercontent.com/avatar-x.png';
-  await engine.decideImage(makeImgStub({
+  const pF = engine.decideImage(makeImgStub({
     src: srcF, w: 40, h: 40,
     matches: (sel) => sel.indexOf('avatar') !== -1 || sel.indexOf('markdown-body') !== -1 || sel.indexOf('camo') !== -1,
   }), srcF);
+  svi.BUILTIN_RULES.length = 0;
+  svi.prefs.rulesEnabled = false;
+  if (svi.profileCache) svi.profileCache.clear();
+  await pF;
   assert.strictEqual(engine.decisionBySrc.get(srcF).verdict, 'keep', 'protect wins over forceInvert');
   assert.strictEqual(engine.decisionBySrc.get(srcF).reason, 'protected', 'protected reason recorded');
+  svi.BUILTIN_RULES.length = 0;
+  svi.prefs.rulesEnabled = false;
+  if (svi.profileCache) svi.profileCache.clear();
   global.location.hostname = oldHost;
 
   // 9d-7. 分析失败有界重试 (R2): 60s TTL 内未决; 3 次后永久跳过 (记录原因)
@@ -5914,7 +5945,7 @@ setTimeout(() => {
   const esbuild = require('esbuild');
   const modIdx = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/modules.json'), 'utf8'));
   const entryRel = modIdx.entry || 'entry/userscript.js';
-  assert.strictEqual(modIdx.modules.length, 24, '0.7.2: src/core 应有 24 个标准 ES Module');
+  assert.strictEqual(modIdx.modules.length, 25, '0.7.2: src/core 应有 25 个标准 ES Module');
   for (const mf of modIdx.modules) {
     assert.ok(!/^\d+-/.test(mf), '0.7.2: src/core ES Module 不得保留数字序号前缀: ' + mf);
     const mCode = fs.readFileSync(path.join(ROOT, 'src', modIdx.coreDir, mf), 'utf8');
@@ -6233,4 +6264,117 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
     assert.strictEqual(mTop.source, 'none', '仅单边 1 格细条不应误触发贴边白框保活');
   }
   console.log('✓ 0.7.2-rc.6+ 回归单测 passed: 后台标签页重扫 + 档B防锁死 + 样式自愈 + CSP回退 + Dark Reader零冲突');
+})();
+
+// ============================================================
+// 0.7.2-rc.10 回归单测: GitHub README 深色图零误反 + B站底部渐变护底条防误判 masked-dark
+//   + Alt+点击 elementsFromPoint 穿透覆盖层 + 统一媒体收集画廊 (MediaGallery)
+// ============================================================
+(() => {
+  // 1. 技术站点规则不再盲目 forceInvert 正文图片 (交给像素亮度判定)
+  // 1. 行为逻辑断言（非正则）：跨域名默认配置下，绝不因硬编码域名规则触发 seed-force 误反色暗色截图
+  assert.strictEqual(svi.BUILTIN_RULES.length, 0, 'core BUILTIN_RULES must remain empty');
+  assert.strictEqual(svi.prefs.rulesEnabled, false, 'rulesEnabled must default to false');
+  const savedHost = global.location.hostname;
+  for (const testHost of ['github.com', 'zhihu.com', 'stackoverflow.com', 'juejin.cn', 'csdn.net', '163.com', 'bilibili.com', 'example.com']) {
+    global.location.hostname = testHost;
+    if (svi.profileCache) svi.profileCache.clear();
+    const prof = svi.resolveSiteProfile(testHost);
+    assert.strictEqual(prof.builtin, null, testHost + ' must have no hardcoded builtin rule');
+    assert.strictEqual(prof.forceInvert.length, 0, testHost + ' must have no default forceInvert');
+    // 行为测试：通过 resolveStage(rule) 传入匹配任意正文图选择器的元素，验证不会短路到 seed-force
+    const darkEl = {
+      tagName: 'IMG',
+      className: 'markdown-body-img',
+      matches: () => true,
+      closest: () => null,
+      getAttribute: () => null,
+    };
+    const stageHit = svi.resolveStage(darkEl, { src: 'https://' + testHost + '/dark-shot.png', protect: prof.protect, forceInvert: prof.forceInvert }, 'rule');
+    assert.strictEqual(stageHit, null, testHost + ' dark screenshot must NEVER short-circuit to seed-force');
+  }
+  global.location.hostname = savedHost;
+  if (svi.profileCache) svi.profileCache.clear();
+
+  // 2. maskedDarkContext: 顶部透明→底部暗渐变护底条 (如 B站视频卡片底栏) 绝不误判为 masked-dark,
+  //    而全覆暗色渐变 (无透明色标) 仍正常判为 masked-dark
+  const mdc = svi.maskedDarkContext;
+  const origGcs = global.window.getComputedStyle;
+  const STYLE_BASE = {
+    position: 'static', zIndex: 'auto', content: 'none',
+    backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none',
+    opacity: '1', backdropFilter: 'none',
+  };
+  const mkNode = (rect, styles, children) => {
+    const el = {
+      nodeType: 1,
+      _styles: Object.assign({}, STYLE_BASE, styles || {}),
+      _rect: rect,
+      parentElement: null,
+      children: children || [],
+      getBoundingClientRect() { return this._rect; },
+      contains() { return false; },
+    };
+    for (const c of el.children) c.parentElement = el;
+    return el;
+  };
+  global.window.getComputedStyle = (el, pseudo) => pseudo ? Object.assign({}, STYLE_BASE) : (el && el._styles ? el._styles : Object.assign({}, STYLE_BASE));
+  try {
+    const coverRect = { left: 0, top: 0, right: 240, bottom: 135, width: 240, height: 135 };
+    const biliImg = mkNode(coverRect, {});
+    const biliMask = mkNode(coverRect, {
+      position: 'absolute',
+      backgroundImage: 'linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.8) 100%)',
+    });
+    mkNode(coverRect, {}, [biliImg, biliMask]);
+    assert.strictEqual(mdc(biliImg).masked, false, 'Bilibili transparent-to-dark bottom stats gradient must not veto white cover inversion');
+
+    const fullGradImg = mkNode(coverRect, {});
+    const fullGradMask = mkNode(coverRect, {
+      position: 'absolute',
+      backgroundImage: 'linear-gradient(180deg, rgba(0, 0, 0, 0.58) 0%, rgba(0, 0, 0, 0.82) 100%)',
+    });
+    mkNode(coverRect, {}, [fullGradImg, fullGradMask]);
+    assert.strictEqual(mdc(fullGradImg).masked, true, 'Full opaque dark gradient veil must still be detected as masked-dark');
+  } finally {
+    global.window.getComputedStyle = origGcs;
+  }
+
+  // 3. Alt+点击 resolveMediaFromEvent 穿透兄弟覆盖层 (elementsFromPoint)
+  const eng = window.__svi_image_engine;
+  assert.ok(eng && typeof eng.resolveMediaFromEvent === 'function', 'image engine resolveMediaFromEvent available');
+  const origEfp = global.document.elementsFromPoint;
+  try {
+    const hiddenImg = {
+      nodeType: 1, tagName: 'IMG',
+      getAttribute: () => null, hasAttribute: () => false,
+      getBoundingClientRect: () => ({ left: 10, top: 10, right: 250, bottom: 145, width: 240, height: 135 }),
+    };
+    const maskDiv = {
+      nodeType: 1, tagName: 'DIV',
+      getAttribute: () => null, hasAttribute: () => false,
+      closest: () => null,
+      getBoundingClientRect: () => ({ left: 10, top: 10, right: 250, bottom: 145, width: 240, height: 135 }),
+    };
+    global.document.elementsFromPoint = (x, y) => (x === 100 && y === 80 ? [maskDiv, hiddenImg] : []);
+    const resolved = eng.resolveMediaFromEvent({
+      clientX: 100, clientY: 80,
+      target: maskDiv,
+      composedPath: () => [maskDiv],
+    });
+    assert.strictEqual(resolved, hiddenImg, 'Alt+click must pierce overlay div via elementsFromPoint to reach underlying img');
+  } finally {
+    global.document.elementsFromPoint = origEfp;
+  }
+
+  // 4. 媒体收集画廊模块与入口链路校验
+  const gallerySrc = fs.readFileSync(path.join(__dirname, 'src/core/media-gallery.ts'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(__dirname, 'src/core/ui-controller.ts'), 'utf8');
+  const bootSrc = fs.readFileSync(path.join(__dirname, 'src/core/boot.ts'), 'utf8');
+  assert.ok(gallerySrc.includes('export class MediaGalleryController'), 'MediaGalleryController must be exported');
+  assert.ok(gallerySrc.includes('toggleMediaOverride'), 'MediaGallery must toggle real page element via engine.toggleMediaOverride');
+  assert.ok(uiSrc.includes('toggleMediaGallery') && uiSrc.includes('openMediaGallery'), 'UIController must wire MediaGallery');
+  assert.ok(bootSrc.includes('svi-open-gallery'), 'Extension message channel must support svi-open-gallery');
+
+  console.log('✓ 0.7.2-rc.10 回归单测 passed: GitHub零盲目forceInvert + B站渐变护底条豁免 + Alt+点击穿透覆盖层 + 媒体收集画廊');
 })();

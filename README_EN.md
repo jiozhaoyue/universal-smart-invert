@@ -1,58 +1,76 @@
 # Universal Smart Invert
 
 [![CI](https://github.com/jiozhaoyue/universal-smart-invert/actions/workflows/ci.yml/badge.svg)](https://github.com/jiozhaoyue/universal-smart-invert/actions/workflows/ci.yml)
-[![Release](https://github.com/jiozhaoyue/universal-smart-invert/actions/workflows/release.yml/badge.svg)](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest)
+[![Release](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest)](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest)
 [![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0ea5e9)](https://jiozhaoyue.github.io/universal-smart-invert/)
 [![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-[English](README_EN.md) ｜ [简体中文](README.md) ｜ [Docs Site (ZH / EN)](https://jiozhaoyue.github.io/universal-smart-invert/?lang=en)
+[简体中文](README.md) · [English](README_EN.md) · [Documentation Site (EN / 中文)](https://jiozhaoyue.github.io/universal-smart-invert/)
 
-**In plain English**: Dark Reader darkens web pages, but **blinding-white lecture videos, white thumbnails, diagrams, formulas, animated images, and standalone SVGs / PDFs / `file://` documents** still flash pure white. Universal Smart Invert fills every gap Dark Reader cannot touch while keeping real photos, dark scenes, and NSFW sites untouched.
+**Dark Reader for the bright media Dark Reader cannot fix.**  
+Intelligently darkens white-background lecture videos, thumbnails, architecture diagrams, academic formulas, animations, and standalone SVG / PDF / `file://` documents—while strictly preserving real photos and dark-mode UI screenshots.
 
-## Install (Stable Auto-Update URLs)
+---
 
-| Target | Variant | Link |
+## Install
+
+| Target | Variant | Download / Install |
 |---|---|---|
-| Userscript (ScriptCat / Tampermonkey) | Full (Image + Video + Non-Web) | [Install / Auto-Update](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.user.js) |
+| Userscript (ScriptCat / Tampermonkey) | Full (Images + Video + Non-Web) | [One-Click Install / Auto-Update](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.user.js) |
 | Userscript | Image-Only | [`universal-smart-invert.image.user.js`](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.image.user.js) |
 | Userscript | Video-Only | [`universal-smart-invert.video.user.js`](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest/download/universal-smart-invert.video.user.js) |
 | Chromium / Edge MV3 Extension | full / image / video ZIP | [GitHub Releases](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest) |
 | Firefox MV3 Extension | full / image / video XPI | [GitHub Releases](https://github.com/jiozhaoyue/universal-smart-invert/releases/latest) |
 
-## Key Features
+## Core Philosophy (Dark Reader-Style Decoupled Architecture)
 
-1. **Complete Dark Reader Companion**: Covers white videos, thumbnails/covers, CSS `background-image`, Open Shadow DOM media, 2D `<canvas>`, Bilibili WASM `<bwp-video>`, plus standalone `.svg`, `image/*`, `.pdf`, plain text, and `file://` documents.
-2. **2-Layer Regional Partial Inversion (Regular & Irregular Shapes, Images + Videos)**: For high-contrast mixed scenes (half white slide + half real photo, or an irregular white region on dark space), Layer 1 keeps the native media untouched while a single Layer 2 `backdrop-filter: invert() hue-rotate(180deg)` overlay masks only the bright region (`clip-path` rectangles or `mask-image` alpha bitmaps).
-3. **Binary Multi-Format Sniffing & Animated Spectrum Classification**: Handles real JPEG, PNG (including multi-`IDAT` layered PNG and 8-bit indexed `tRNS` PNG), APNG (including `.png`-disguised `acTL/fcTL`), static/animated GIF, static/animated WebP (`VP8X`/`ANIM`/`ANMF`), AVIF, JXL, and all SVG embed modes. Static WebP/AVIF fall cleanly into the static pixel & regional mask pipeline; mixed animations default to keep without flicker.
-4. **Zero-Flash Predictive Video Inversion & Tainted-Canvas Isolation**: `requestVideoFrameCallback` frame sampling + rising fade-in prediction. If a no-CORS cross-origin `<video>` taints the sampling canvas with `SecurityError`, the detector immediately recreates an untainted offscreen canvas so clean/CORS videos on the same page remain unaffected.
-5. **2D Site Matrix Rules & Full Bilingual i18n**: Rules live in [`rules/site-matrix.txt`](rules/site-matrix.txt) (`<allow|block>:<all|image|video|nonweb> <pattern>`). The in-page panel, MV3 popup, options page, and docs site all support live Chinese/English switching across all 101 settings.
+- **Zero Hardcoded Site Rules in Core**: The core engine ships with **zero domain-specific hardcoded rules** (`BUILTIN_RULES = []`, `rulesEnabled = false`). Every inversion verdict comes from real pixel luminance, gradient-veil analysis, and binary container sniffing—eliminating false inversions of dark screenshots on GitHub, Q&A, or docs sites.
+- **Optional External Rule Packs**: Protective compatibility hints (player controls, danmaku overlays, avatars, editor canvases) live outside core in [`rules/official-site-rules.json`](rules/official-site-rules.json) and [`rules/svi-pack.import.json`](rules/svi-pack.import.json) as opt-in importable/subscribable packs—and are strictly guarded to contain **zero blind `forceInvert` rules**.
+- **Behavioral Logic Guards (Not Regex)**: Automated tests verify runtime neutrality and dark/light decision invariants across 20+ real-world domains by executing the actual rule & pixel pipeline.
 
-## Real-Media TDD Architecture & Cloud CI
+## Highlights
 
-This repository uses a **real-fixture TDD suite** grounded in tracked, unrestricted **CC0-1.0 / Public Domain** binary media (100% compatible with AGPL-3.0-or-later) and real headless Chromium rendering:
+1. **Media Gallery (`Alt + G`, Cat-Catch / AIX Style)**  
+   Collects all page `<img>`, `<video>`, `<canvas>`, `<svg>`, `background-image`, and Shadow DOM media in one dark modal—bypassing every overlay or mask. **Click any card to toggle inversion on the live page element**, with search, status filters, small-icon hiding, element locator, and batch invert/restore.
+2. **4-Layer Overlay Piercing (`Alt + Click`)**  
+   Resolves media through `composedPath()` → recursive `elementsFromPoint()` (including Shadow DOM) → bounding-box fallback inside stacked containers → CSS `background-image` fallback, cleanly piercing video card masks.
+3. **Transparent-Top Gradient Veil Exemption**  
+   Bottom-only dark stat bars (`linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.8) 100%)`) no longer falsely veto white-background covers; bright covers auto-invert while dark/photo covers stay untouched.
+4. **2-Layer Regional Partial Inversion (Images & Video)**  
+   For mixed frames (white slide beside a real photo or dark IDE), Layer 1 keeps native media untouched while Layer 2 masks only bright regions via `backdrop-filter: invert() hue-rotate(180deg)` (`clip-path` for rectangles, `mask-image` for irregular shapes).
+5. **Binary Format Sniffing & Zero-Flash Video**  
+   Sniffs true file headers for JPEG, PNG (multi-IDAT & 8-bit tRNS), APNG, GIF, static/animated WebP, AVIF, JXL, and SVG. Uses `requestVideoFrameCallback` rising-white prediction with automatic untainted offscreen canvas recovery on cross-origin `SecurityError`.
+6. **Isomorphic TypeScript Build & Non-Web Media**  
+   Single TypeScript `src/` tree compiled via `esbuild` into 3 Userscript variants and Chromium / Firefox MV3 extensions with `document_start` anti-flash protection and standalone `.svg` / `.pdf` / `image/*` / `file://` support.
 
-- **39 Tracked Real & Container-Authentic Fixtures** (~2.0 MiB total; see [`tests/fixtures/manifest.json`](tests/fixtures/manifest.json) and [`tests/fixtures/LICENSES.md`](tests/fixtures/LICENSES.md)): Wikimedia Commons CC0 real photos, NASA Public Domain deep-space imagery, real white-background scientific diagrams, real APNG/GIF animations, multi-`IDAT` layered PNG, PNG8+tRNS, static & animated WebP, AVIF, SVG variants, and compact H.264 MP4 / VP9 WebM clips (white PPT, dark-to-white fade, 50/50 split, 9:16 irregular vertical, and live-action CC0 footage).
-- **Multi-File Modular HTML Testbed + 3-Origin Cross-Origin Server** ([`tests/lib/fixture-server.js`](tests/lib/fixture-server.js), [`tests/fixtures/pages/`](tests/fixtures/pages/)):
-  - **Origin A (Same-Origin)**: 6 modular pages covering all image formats, contrast/irregular shapes, video codecs, SVG embed modes, CSS backgrounds, Open Shadow DOM, 2D `<canvas>`, dynamic SPA injection, and same-origin `<iframe>`.
-  - **Origin B (Cross-Origin NO-CORS)**: Omits `Access-Control-Allow-Origin` to trigger authentic browser `SecurityError` tainted-canvas degradation.
-  - **Origin C (Cross-Origin WITH CORS)**: Serves full CORS + HTTP `Range` headers for `crossorigin="anonymous"` images, no-size camo SVGs, and cross-origin videos.
-- **Automated GitHub Actions CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): Runs `typecheck`, `build`, unit/contract tests, 3-variant isolation, binary fixture & 3-origin verification (`npm run test:fixtures`), deterministic packaging, `web-ext lint`, real Chromium 6-suite TDD E2E (`npm run test:tdd:e2e`), and unpacked MV3 Extension E2E (`test-extension.js`).
+## Shortcuts
 
-## Local Development & Verification
+| Shortcut | Action |
+|---|---|
+| `Alt + G` | Toggle **Media Gallery** (collect & click-to-invert all page media in one view) |
+| `Alt + Click` | Pierce overlays and toggle inversion on the media element under the cursor |
+| `Esc` | Close Media Gallery or control panel |
+
+## Real-Media TDD & Cloud CI
 
 ```bash
 npm ci
-npm run verify           # typecheck + build + unit + variants + binary fixture contract + pack
-npm run test:tdd         # binary fixture contract + real Chromium 6-suite multi-origin E2E
-npm run test:extension   # unpacked Chromium MV3 extension E2E
-npm run fixtures:serve   # start local 3-origin TDD sandbox for interactive inspection
+npm run verify           # typecheck + build + behavioral tests + variants + real fixtures + pack
+npm run test:tdd         # 39 real CC0/PD binary fixtures + 6 headless Chromium multi-origin E2E suites
+npm run test:extension   # Real Chromium MV3 extension E2E
 ```
 
 ## Documentation
 
-- [Online Docs Site (Dark Theme · Bilingual ZH/EN)](https://jiozhaoyue.github.io/universal-smart-invert/?lang=en)
-- [Fixture License & Attribution Registry](tests/fixtures/LICENSES.md)
-- [2D Site Rules Matrix](rules/README.md) · [Limitations](LIMITATIONS.md) · [Publishing Guide](PUBLISHING.md)
+- [Documentation Site (Dark Theme · Bilingual)](https://jiozhaoyue.github.io/universal-smart-invert/)
+- [Architecture & Algorithms](docs/architecture.html) · [Decoupled Rules & FAQ](docs/rules.html) · [Real-Media TDD](docs/tdd.html)
+- [External Rule Packs](rules/README.md) · [Known Limitations](LIMITATIONS.md) · [Publishing Guide](PUBLISHING.md)
+
+## FAQ
+
+- **What is the current version?** Userscript and extension versions track `@version` (**0.7.2-rc.9**).
+- **Why are there zero hardcoded site rules in core?** Following Dark Reader’s decoupled config model, core stays pure pixel-first so dark screenshots never false-invert; optional protective packs live in `rules/svi-pack.import.json`.
+- **How do I invert covers buried under overlays?** Use `Alt + Click` to pierce 4 layers of overlays, or press `Alt + G` to open the Media Gallery and click any item directly.
 
 ## License
 

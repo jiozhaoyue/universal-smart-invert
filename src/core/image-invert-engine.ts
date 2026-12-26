@@ -464,20 +464,109 @@ import { StatsManager } from './stats-manager.ts';
     // 文档级监听的 composedPath 对开/闭合根一律重定向到 host, 内部节点不可见,
     // 故统一经 ShadowDomRegistry 注册表按 host 解析根内媒体), 兜底回退 closest
     resolveMediaFromEvent(e) {
+      const isDirectMedia = (n) => {
+        if (!n || n.nodeType !== 1) return false;
+        const tag = n.tagName ? String(n.tagName).toLowerCase() : '';
+        return tag === 'img' || tag === 'svg' || tag === 'canvas' || tag === 'video'
+          || tag === 'image'
+          || (tag === 'input' && String(n.getAttribute('type') || '').toLowerCase() === 'image')
+          || (n.hasAttribute && n.hasAttribute('data-svi-bginv'));
+      };
+      const isOwnUi = (n) => {
+        try {
+          if (!n || n.nodeType !== 1) return false;
+          if (n.closest && n.closest('#svi-root, #svi-gallery-overlay, .svi-modal-overlay, .svi-capsule-root')) return true;
+        } catch (err) { /* ignore */ }
+        return false;
+      };
+      const hasBgImage = (n) => {
+        try {
+          if (!n || n.nodeType !== 1 || typeof window === 'undefined' || !window.getComputedStyle) return false;
+          const bg = window.getComputedStyle(n).backgroundImage || '';
+          if (!bg || bg.indexOf('url(') === -1) return false;
+          const r = typeof n.getBoundingClientRect === 'function' ? n.getBoundingClientRect() : null;
+          return !!(r && r.width >= 24 && r.height >= 24);
+        } catch (err) { return false; }
+      };
+
       let target = null;
       let path = null;
       try { path = (typeof e.composedPath === 'function') ? e.composedPath() : null; } catch (err) { path = null; }
       if (path && path.length) {
         for (const n of path) {
-          if (!n || n.nodeType !== 1) continue;
-          const tag = n.tagName ? String(n.tagName).toLowerCase() : '';
-          const isMedia = tag === 'img' || tag === 'svg' || tag === 'canvas' || tag === 'video'
-            || tag === 'image'
-            || (tag === 'input' && String(n.getAttribute('type') || '').toLowerCase() === 'image')
-            || (n.hasAttribute && n.hasAttribute('data-svi-bginv'));
-          if (isMedia) { target = n; break; }
+          if (!n || n.nodeType !== 1 || isOwnUi(n)) continue;
+          if (isDirectMedia(n)) { target = n; break; }
         }
       }
+
+      // 层 2: 坐标栈穿透 (document.elementsFromPoint + ShadowRoot.elementsFromPoint)
+      // 彻底穿透 B站封面遮罩 / 渐变层 / 播放量覆盖层 / 透明链接层等兄弟覆盖节点
+      const cx = (typeof e.clientX === 'number' && isFinite(e.clientX)) ? e.clientX : null;
+      const cy = (typeof e.clientY === 'number' && isFinite(e.clientY)) ? e.clientY : null;
+      if (!target && cx !== null && cy !== null && typeof document !== 'undefined' && typeof document.elementsFromPoint === 'function') {
+        const stack = [];
+        const seen = new Set();
+        const collectPoint = (root) => {
+          try {
+            if (!root || typeof root.elementsFromPoint !== 'function') return;
+            const list = root.elementsFromPoint(cx, cy) || [];
+            for (const el of list) {
+              if (!el || el.nodeType !== 1 || seen.has(el) || isOwnUi(el)) continue;
+              seen.add(el);
+              stack.push(el);
+              if (el.shadowRoot && typeof el.shadowRoot.elementsFromPoint === 'function') {
+                collectPoint(el.shadowRoot);
+              }
+            }
+          } catch (err) { /* ignore */ }
+        };
+        collectPoint(document);
+
+        let bgFallback = null;
+        for (const n of stack) {
+          if (isDirectMedia(n)) {
+            try {
+              const r = typeof n.getBoundingClientRect === 'function' ? n.getBoundingClientRect() : null;
+              if (r && (r.width < 4 || r.height < 4)) continue;
+            } catch (err) { /* ignore */ }
+            target = n;
+            break;
+          }
+          if (!bgFallback && hasBgImage(n)) bgFallback = n;
+        }
+
+        // 层 3: 覆盖层容器几何回溯 (点在卡片/遮罩容器上, 内部子孙有覆盖该坐标的媒体元素)
+        if (!target) {
+          let bestEl = null;
+          let bestArea = Infinity;
+          const containers = stack.slice(0, 8);
+          for (const box of containers) {
+            if (!box || !box.querySelectorAll || box === document.body || box === document.documentElement) continue;
+            try {
+              const cands = box.querySelectorAll('img, video, canvas, svg, image, input[type="image" i], [data-svi-bginv]');
+              const cap = Math.min(cands.length, 24);
+              for (let i = 0; i < cap; i++) {
+                const m = cands[i];
+                if (!m || isOwnUi(m) || typeof m.getBoundingClientRect !== 'function') continue;
+                const r = m.getBoundingClientRect();
+                if (r.width < 24 || r.height < 24) continue;
+                if (cx >= r.left - 2 && cx <= r.right + 2 && cy >= r.top - 2 && cy <= r.bottom + 2) {
+                  const area = r.width * r.height;
+                  if (area < bestArea) {
+                    bestArea = area;
+                    bestEl = m;
+                  }
+                }
+              }
+            } catch (err) { /* ignore */ }
+            if (bestEl) break;
+          }
+          if (bestEl) target = bestEl;
+        }
+
+        if (!target && bgFallback) target = bgFallback;
+      }
+
       // Shadow Root (开/闭合): composedPath 在文档级监听下重定向到 host → 经注册表解析根内媒体
       if (!target && path && path.length) {
         for (const n of path) {
@@ -1237,8 +1326,10 @@ import { StatsManager } from './stats-manager.ts';
           info.contentContext = true;
         }
 
-        // 6. 图片策略门 (0.7.2-rc.4: 大尺寸卡片/封面图仅跳过导航骨架与网格贴图, 白底PPT/文档封面进入像素判定确保适配)
-        const isCoverMedia = info.chromeContext && !info.isChromeContext && (info.maxDim | 0) >= 140 && (info.gridSiblings | 0) < 4;
+        // 6. 图片策略门: 中大型卡片/视频封面图 (非导航骨架, 即使位于多列视频网格) 放行进入像素亮度判定,
+        // 由像素检测决定白底PPT/文档封面反色、彩色/暗色封面保持原样
+        const minDim = Math.min(info.w | 0, info.h | 0);
+        const isCoverMedia = !info.isChromeContext && (info.maxDim | 0) >= 140 && ((info.gridSiblings | 0) < 4 || minDim >= 80);
         if (!passesImagePolicy(info) && !isCoverMedia) {
           this.applyDecision(img, src, this.recordDecision(src, 'skip', 'policy'));
           return;

@@ -61,6 +61,14 @@
 
 <div class="grid">
   <div class="card">
+    <h3 data-zh="零硬编码核心 + 解耦外置规则包" data-en="Zero-Hardcode Core &amp; Decoupled Rule Packs">零硬编码核心 + 解耦外置规则包</h3>
+    <p data-zh="核心模块默认零硬编码站点规则（<code>BUILTIN_RULES = []</code>），通过 <code>test.js</code> 行为逻辑门禁在 20+ 主流域名上实测无暗图误反；可选保护性规则外置于 <code>rules/official-site-rules.json</code>，按需热更新不耦合发版。" data-en="Core ships with zero hardcoded site rules (<code>BUILTIN_RULES = []</code>), verified by behavioral logic tests across 20+ domains so dark screenshots never false-invert. Optional protective rules live in <code>rules/official-site-rules.json</code>.">核心模块默认零硬编码站点规则（<code>BUILTIN_RULES = []</code>），通过 <code>test.js</code> 行为逻辑门禁在 20+ 主流域名上实测无暗图误反；可选保护性规则外置于 <code>rules/official-site-rules.json</code>，按需热更新不耦合发版。</p>
+  </div>
+  <div class="card">
+    <h3 data-zh="媒体收集画廊 &amp; 四层穿透引擎" data-en="Media Gallery &amp; 4-Layer Piercing">媒体收集画廊 &amp; 四层穿透引擎</h3>
+    <p data-zh="<code>MediaGalleryController</code>（<code>Alt + G</code>）遍历文档与 Shadow DOM 收集全部媒体并在单页直点反色；<code>resolveMediaFromEvent()</code> 经四层穿透直接命中覆盖层之下的真实媒体元素。" data-en="<code>MediaGalleryController</code> (<code>Alt + G</code>) collects all document &amp; Shadow DOM media for one-page click-to-invert control; <code>resolveMediaFromEvent()</code> pierces stacked overlays in 4 layers."><code>MediaGalleryController</code>（<code>Alt + G</code>）遍历文档与 Shadow DOM 收集全部媒体并在单页直点反色；<code>resolveMediaFromEvent()</code> 经四层穿透直接命中覆盖层之下的真实媒体元素。</p>
+  </div>
+  <div class="card">
     <h3 data-zh="Shadow DOM 自动穿透与样式注入" data-en="Open Shadow DOM Piercing">Shadow DOM 自动穿透与样式注入</h3>
     <p data-zh="<code>ShadowDomRegistry</code> 劫持 <code>attachShadow</code> 并收集存量开放根，自动向每个业务 ShadowRoot 注入无色字面量滤镜样式并触发媒体扫描，确保 Web Components 内部图片同样受控。" data-en="<code>ShadowDomRegistry</code> hooks <code>attachShadow</code> and collects existing open roots, injecting a scoped filter stylesheet and scanning inner media automatically."><code>ShadowDomRegistry</code> 劫持 <code>attachShadow</code> 并收集存量开放根，自动向每个业务 ShadowRoot 注入无色字面量滤镜样式并触发媒体扫描，确保 Web Components 内部图片同样受控。</p>
   </div>

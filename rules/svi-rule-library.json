@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "kind": "svi-rule-library",
-  "generatedAt": "2026-12-19T19:38:11.683Z",
-  "version": "0.7.1",
-  "count": 20,
+  "generatedAt": "2026-12-26T11:29:23.179Z",
+  "version": "0.7.2-rc.9",
+  "count": 18,
   "builtinRules": [
     {
       "pattern": "bilibili.com",
@@ -44,10 +44,7 @@
         ".avatar",
         "img[src*=\"identicons\"]"
       ],
-      "forceInvert": [
-        ".markdown-body img",
-        "img[src*=\"camo.githubusercontent.com\"]"
-      ],
+      "forceInvert": [],
       "bgImageSelectors": [],
       "disableVideoAuto": false,
       "bgReplace": false
@@ -70,18 +67,15 @@
     },
     {
       "pattern": "163.com",
-      "name": "网易 163 (邮箱/门户/博客)",
+      "name": "网易 163",
       "protect": [],
-      "forceInvert": [
-        ".mail-body img",
-        "img[src*=\"coremail\"]"
-      ],
+      "forceInvert": [],
       "bgImageSelectors": [
         "[class*=\"bg-img\"]",
         ".mail-bg"
       ],
       "disableVideoAuto": false,
-      "bgReplace": true
+      "bgReplace": false
     },
     {
       "pattern": "zhihu.com",
@@ -90,9 +84,7 @@
         ".Avatar",
         ".avatar"
       ],
-      "forceInvert": [
-        ".RichContent-inner img"
-      ],
+      "forceInvert": [],
       "bgImageSelectors": [],
       "disableVideoAuto": false,
       "bgReplace": false
@@ -118,7 +110,7 @@
       ],
       "forceInvert": [],
       "bgImageSelectors": [],
-      "disableVideoAuto": true,
+      "disableVideoAuto": false,
       "bgReplace": false
     },
     {
@@ -130,7 +122,7 @@
       ],
       "forceInvert": [],
       "bgImageSelectors": [],
-      "disableVideoAuto": true,
+      "disableVideoAuto": false,
       "bgReplace": false
     },
     {
@@ -141,7 +133,7 @@
       ],
       "forceInvert": [],
       "bgImageSelectors": [],
-      "disableVideoAuto": true,
+      "disableVideoAuto": false,
       "bgReplace": false
     },
     {
@@ -152,7 +144,7 @@
       ],
       "forceInvert": [],
       "bgImageSelectors": [],
-      "disableVideoAuto": true,
+      "disableVideoAuto": false,
       "bgReplace": false
     },
     {
@@ -164,30 +156,12 @@
       ],
       "forceInvert": [],
       "bgImageSelectors": [],
-      "disableVideoAuto": true,
-      "bgReplace": false
-    },
-    {
-      "pattern": "twitter.com",
-      "name": "Twitter/X",
-      "protect": [],
-      "forceInvert": [],
-      "bgImageSelectors": [],
-      "disableVideoAuto": false,
-      "bgReplace": false
-    },
-    {
-      "pattern": "x.com",
-      "name": "Twitter/X",
-      "protect": [],
-      "forceInvert": [],
-      "bgImageSelectors": [],
       "disableVideoAuto": false,
       "bgReplace": false
     },
     {
       "pattern": "qq.com",
-      "name": "腾讯 (QQ/邮箱/门户)",
+      "name": "腾讯",
       "protect": [
         ".avatar"
       ],
@@ -225,9 +199,7 @@
       "protect": [
         ".s-avatar"
       ],
-      "forceInvert": [
-        ".s-prose img"
-      ],
+      "forceInvert": [],
       "bgImageSelectors": [],
       "disableVideoAuto": false,
       "bgReplace": false
@@ -238,9 +210,7 @@
       "protect": [
         ".avatar"
       ],
-      "forceInvert": [
-        ".markdown-body img"
-      ],
+      "forceInvert": [],
       "bgImageSelectors": [],
       "disableVideoAuto": false,
       "bgReplace": false
@@ -252,10 +222,7 @@
         ".avatar",
         ".profile-img"
       ],
-      "forceInvert": [
-        "#content_views img",
-        ".markdown_views img"
-      ],
+      "forceInvert": [],
       "bgImageSelectors": [],
       "disableVideoAuto": false,
       "bgReplace": false

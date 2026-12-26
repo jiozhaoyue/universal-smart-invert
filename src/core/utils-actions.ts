@@ -261,13 +261,20 @@ import { StatsManager } from './stats-manager.ts';
     return 255 * (1 - alpha) + lum * alpha;
   }
 
-  // 从 backgroundImage 计算值提取渐变色标, 返回"压暗最强"的色标; 无色标返回 null。
-  // 兼容 rgba(0,0,0,.62) 与 rgb(0 0 0 / .62) 两种序列化; 计算样式不会输出百分比 alpha。
+  // 从 backgroundImage 计算值评估渐变蒙层:
+  // 仅当渐变整体具备实质压暗 (无透明/极低透明色标透出原图主体, 且平均合成亮度足够暗) 时才判为暗色蒙层。
+  // 修复: B站/视频站点封面底部的 linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.8) 100%)
+  // 含透明色标, 上半部分白底完全透亮, 绝不能把整张封面误判为 masked-dark。
   function maskStrongestGradientStop(bgImage) {
     if (!bgImage || typeof bgImage !== 'string' || bgImage.indexOf('gradient') === -1) return null;
-    let best = null;
     try {
+      const hasTransparentKw = /(?:^|[,(\s])transparent(?:[,)\s]|$)/i.test(bgImage);
       const stops = bgImage.match(/rgba?\(([^)]+)\)/gi) || [];
+      let count = 0;
+      let minAlpha = hasTransparentKw ? 0 : 1;
+      let compSum = 0;
+      let lumSum = 0;
+      let best = null;
       for (const raw of stops) {
         const nums = raw.match(/\d+\.?\d*/g);
         if (!nums || nums.length < 3) continue;
@@ -278,10 +285,19 @@ import { StatsManager } from './stats-manager.ts';
         const a = nums.length >= 4 ? Math.min(1, Math.max(0, Number(nums[3]))) : 1;
         const lum = relLuminance(r, g, b);
         const comp = maskCompositeWhite(a, lum);
+        count++;
+        if (a < minAlpha) minAlpha = a;
+        compSum += comp;
+        lumSum += lum;
         if (!best || comp < best.comp) best = { comp, alpha: a, lum };
       }
+      if (!count || !best) return null;
+      // 含透明/极低透明色标 (alpha <= 0.15) 说明只是局部渐变护底条, 主体区域未压暗
+      if (minAlpha <= 0.15) return null;
+      const avgComp = compSum / count;
+      if (avgComp >= MASK_COMPOSITE_MAX) return null;
+      return { comp: avgComp, alpha: minAlpha, lum: lumSum / count };
     } catch (e) { return null; }
-    return best;
   }
 
   // 单个蒙层节点的填充判定: 计算样式存在足够压暗的填充来源 (暗色纯色/暗渐变色标/

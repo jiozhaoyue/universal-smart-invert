@@ -2,7 +2,7 @@ import { DEFAULT_PREFS, LOGIN_SELECTORS, SCRIPT_VERSION, SVI_BUILD_VARIANT, SVI_
 import { Store } from './store.ts';
 import { applyVideoTune, buildVideoTuneFilter, evaluateSitePower, flushPrefsNow, loadState, normalizeElementRules, savePrefs, scheduleActiveNow, setState, state, updateFontCss, updateImageFilterCss } from './state-prefs.ts';
 import { ACTIONS, ACTION_MANUAL_SCOPE, MASK_PRESETS, REASON_ZH, SOURCES, actionEnabled, addManualOverride, applyDynamicThemeAdjust, applyInvertState, applyPageDim, applyResolvedAction, arbitrate, calibrate, corrections, effectiveSourceIds, enabledActions, firstMatchingElementRule, getMediaSrc, hash32, hideActionToast, hostMatchesPattern, hslToRgb, isAutoReason, isShieldedColor, learnGradingOn, learnedResolve, manualOverrideKey, manualStateFor, mapBorderToDark, mapDarkToLight, mapLightToDark, maskPseudoAvailable, maskShouldArm, maskedDarkContext, maybeAutoCalibrate, mergeRulesInto, parseColorString, pendingMask, processedLog, profileKey, pushUndo, readActionManual, recordProcessed, relLuminance, resolveElementAction, resolveStage, rgbToHsl, setPeekGate, shapePriorResolve, shapeSignature, shapeSizeBucket, shapeStore, showActionToast, siteMediaStore, sourceDistribution, syncMaskVars, undoEntry, undoLast, undoStack, whenBodyReady } from './utils-actions.ts';
-import { BUILTIN_RULES, SITE_MATRIX_RULES, getSiteProfile, matchMatrixForPage, mountStyleNode, parseMatrixRules, profileCache, resolveSiteProfile, sviStyleRoot, whenRootReady } from './site-rules.ts';
+import { BUILTIN_RULES, SITE_MATRIX_RULES, SITE_RULE_TEMPLATE, getSiteProfile, matchMatrixForPage, mountStyleNode, parseMatrixRules, profileCache, resolveSiteProfile, sviStyleRoot, whenRootReady } from './site-rules.ts';
 import { ensureMainStylesMounted, injectStyles } from './styles.ts';
 import { ShadowDomRegistry, claimOwnership } from './shadow-dom.ts';
 import { VideoProbeManager } from './video-probe.ts';
@@ -413,6 +413,7 @@ import { UIController } from './ui-controller.ts';
     getMediaSrc,
     evaluateImagePixels,
     BUILTIN_RULES,
+    SITE_RULE_TEMPLATE,
     LOGIN_SELECTORS,
     manualOverrideKey,
     addManualOverride,
@@ -677,6 +678,9 @@ import { UIController } from './ui-controller.ts';
             sendResponse({ ok: true, cleared: !!had, siteActive: runtime.siteActive !== false });
           } else if (msg.type === 'svi-open-settings') {
             uiController.openSettingsModal();
+            sendResponse({ ok: true });
+          } else if (msg.type === 'svi-open-gallery') {
+            uiController.openMediaGallery();
             sendResponse({ ok: true });
           } else {
             sendResponse({ ok: false, error: 'unknown type' });
