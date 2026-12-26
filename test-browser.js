@@ -110,7 +110,8 @@ function runExtensionSmoke() {
 
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'extension', 'manifest.json'), 'utf8'));
   assert.strictEqual(manifest.manifest_version, 3, 'manifest must be MV3');
-  assert.strictEqual(manifest.version, USERSRC_VERSION, 'manifest.version must equal userscript @version');
+  const expectedManifestVer = USERSRC_VERSION.replace(/-rc\.(\d+)$/, '.').replace(/-.*$/, '');
+  assert.strictEqual(manifest.version, expectedManifestVer, 'manifest.version must match userscript @version (MV3 numeric)');
   assert.deepStrictEqual(manifest.permissions, ['storage'], 'manifest permissions must be ["storage"]');
   assert.deepStrictEqual(manifest.content_scripts, [{
     matches: ['<all_urls>', 'file://*/*'],

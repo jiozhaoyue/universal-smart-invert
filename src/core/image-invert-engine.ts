@@ -189,6 +189,16 @@ import { StatsManager } from './stats-manager.ts';
       this._eagerTimers.push(setTimeout(() => this.runEagerPass(), 2500));
       this._eagerTimers.push(setTimeout(() => this.runEagerPass(), 6000));
       this._eagerTimers.push(setTimeout(() => this.runEagerPass(), 12000));
+      if (!this._visBound && typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        this._visBound = true;
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && runtime.siteActive !== false) {
+            this.scanAll();
+            this.runEagerPass();
+            if (this.pendingMutNodes && this.pendingMutNodes.size) this.flushMutations();
+          }
+        });
+      }
       // v4.6: 上述三轮仅作兜底补扫 (覆盖引擎启动后才出现的媒体); 本地优先判定已由
       // 首轮 runEagerPass + IO/Mutation 事件完成, 不再以补扫作为主路径 (R3)。
 
@@ -263,7 +273,8 @@ import { StatsManager } from './stats-manager.ts';
         const src = getMediaSrc(el);
         if (!src) return;
         try {
-          if (el.getAttribute && el.getAttribute('data-svi-checked-src') === src) return; // 已决: 不占预算
+          const curDec = self.decisionBySrc.get(src);
+          if (el.getAttribute && el.getAttribute('data-svi-checked-src') === src && !isProvisionalDecision(curDec)) return; // 已决: 不占预算
         } catch (e) { return; }
         let loaded = true;
         const tag = el.tagName ? String(el.tagName).toLowerCase() : '';
@@ -311,7 +322,8 @@ import { StatsManager } from './stats-manager.ts';
         if (!src) { self.observe(el); return; }
         self.clearStaleMediaState(el, src);
         try {
-          if (el.getAttribute && el.getAttribute('data-svi-checked-src') === src) return; // 本元素已决
+          const curDec = self.decisionBySrc.get(src);
+          if (el.getAttribute && el.getAttribute('data-svi-checked-src') === src && !isProvisionalDecision(curDec)) return; // 本元素已决
         } catch (e) { /* ignore */ }
         const known = self.decisionBySrc.get(src);
         if (known && fastApplied < 200 && !isProvisionalDecision(known)) {
@@ -432,7 +444,8 @@ import { StatsManager } from './stats-manager.ts';
       const tag = el.tagName ? String(el.tagName).toLowerCase() : '';
       if (tag === 'img' || tag === 'image' || tag === 'input') {
         const src = getMediaSrc(el);
-        if (src && el.getAttribute('data-svi-checked-src') === src) return;
+        const curDec = src ? this.decisionBySrc.get(src) : null;
+        if (src && el.getAttribute('data-svi-checked-src') === src && !isProvisionalDecision(curDec)) return;
       }
       this.observer.observe(el);
     }
@@ -1547,6 +1560,21 @@ import { StatsManager } from './stats-manager.ts';
         this.wakePending(img);
         this.markFailure(img, src);
       }, { once: true });
+      // 若在挂载 load 监听瞬间图片已同步完成解码，立即排微任务升级档 A，避免永久卡死在档 B provisional
+      try {
+        if (img.complete && img.naturalWidth > 0) {
+          Promise.resolve().then(() => {
+            if (!img.isConnected) return;
+            const curSrc = getMediaSrc(img);
+            if (curSrc !== src) return;
+            const d = this.decisionBySrc.get(src);
+            if (d && !isProvisionalDecision(d)) return;
+            this.wakePending(img);
+            try { if (img.getAttribute('data-svi-checked-src') === src) img.removeAttribute('data-svi-checked-src'); } catch (e) { /* ignore */ }
+            this.processImage(img);
+          });
+        }
+      } catch (e) { /* ignore */ }
     }
   }
 

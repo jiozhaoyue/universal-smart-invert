@@ -29,6 +29,9 @@ import { StatsManager } from './stats-manager.ts';
       this.pageHideBound = false;
       this._gpuChecked = false;
       this._gpuSupported = false;
+      this._blobCspBlocked = false;
+      this._gpuFallbackMap = new Map();
+      this.bindCspGuard();
       this._gpuCanvas = null;
       this._gpuGl = null;
       this._gpuProg = null;
@@ -138,7 +141,29 @@ import { StatsManager } from './stats-manager.ts';
     // 复用单张离屏 WebGL 画布 (零上下文泄漏)，直传图片纹理免 2D 中转，
     // 3×3 预羽化引导图 + 多尺度 8 邻域交叉双边吸附 + 边缘去白边抗犬牙，
     // 同步加速 luma/key/grayscale/sepia/brightness/custom 全套特效。
+    bindCspGuard() {
+      if (this._cspBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+      this._cspBound = true;
+      try {
+        document.addEventListener('securitypolicyviolation', (e: any) => {
+          const blocked = String((e && e.blockedURI) || '').toLowerCase();
+          const dir = String((e && (e.effectiveDirective || e.violatedDirective)) || '').toLowerCase();
+          if ((blocked === 'blob' || blocked.indexOf('blob:') === 0) && (!dir || dir.indexOf('img-src') === 0 || dir.indexOf('default-src') === 0)) {
+            this._blobCspBlocked = true;
+            if (this._gpuFallbackMap && this._gpuFallbackMap.size) {
+              for (const [el, cb] of Array.from(this._gpuFallbackMap.entries()) as any[]) {
+                try { this.clearFor(el); } catch (err) { /* ignore */ }
+                try { if (typeof cb === 'function' && el && el.isConnected) cb(); } catch (err) { /* ignore */ }
+              }
+              this._gpuFallbackMap.clear();
+            }
+          }
+        });
+      } catch (e) { /* ignore */ }
+    }
+
     gpuMatteAvailable() {
+      if (this._blobCspBlocked) return false;
       if (this._gpuChecked) return this._gpuSupported;
       this._gpuChecked = true;
       try {
@@ -648,6 +673,7 @@ import { StatsManager } from './stats-manager.ts';
       }
       const key = this.gpuMatteCacheKey(src, mask);
       const cached = this.lru.get(key);
+      if (typeof onFallback === 'function' && this._gpuFallbackMap) this._gpuFallbackMap.set(el, onFallback);
       if (cached && cached.blobUrl) {
         cached.usedAt = Date.now();
         try { regionRenderUnmount(el, 'gpu-matte'); } catch (e) { /* ignore */ }

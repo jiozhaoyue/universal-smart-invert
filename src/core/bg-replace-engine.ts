@@ -36,7 +36,7 @@ import { StatsManager } from './stats-manager.ts';
         });
         if (document.documentElement) {
           this.attrMo = new MutationObserver(() => {
-            if (this.active && externalDarkThemeKind()) this.deactivate();
+            if (this.active && (externalDarkThemeKind() || hasDarkReaderPresence())) this.deactivate();
           });
           this.attrMo.observe(document.documentElement, {
             attributes: true,
@@ -55,7 +55,7 @@ import { StatsManager } from './stats-manager.ts';
 
     onMutations(records) {
       if (!this.active) return;
-      if (externalDarkThemeKind()) { this.deactivate(); return; }
+      if (externalDarkThemeKind() || hasDarkReaderPresence()) { this.deactivate(); return; }
       let added = 0;
       for (const m of records) {
         if (m.type === 'childList') {
@@ -165,6 +165,7 @@ import { StatsManager } from './stats-manager.ts';
     }
 
     activate(profile) {
+      if (externalDarkThemeKind() || hasDarkReaderPresence()) { this.deactivate(); return; }
       this.profile = profile || getSiteProfile();
       this.exclusionSelector = this.buildExclusionSelector(this.profile);
       this.shieldRgb = parseShieldColors(this.profile.shieldColors);
@@ -432,7 +433,7 @@ import { StatsManager } from './stats-manager.ts';
   export function applyPageDarkForSite(want) {
     let active = !!want;
     try {
-      if (active && externalDarkThemeKind()) {
+      if (active && (externalDarkThemeKind() || hasDarkReaderPresence())) {
         active = false;
         try { StatsManager.count('pageDarkExternalYield'); } catch (e) { /* ignore */ }
       }

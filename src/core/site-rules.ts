@@ -134,7 +134,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.ts';
       forceInvert: ['.mail-body img', 'img[src*="coremail"]'],
       bgImageSelectors: ['[class*="bg-img"]', '.mail-bg'],
       disableVideoAuto: false,
-      bgReplace: true,
+      bgReplace: false,
     },
     {
       pattern: 'zhihu.com',

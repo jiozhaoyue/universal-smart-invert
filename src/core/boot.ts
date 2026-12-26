@@ -3,7 +3,7 @@ import { Store } from './store.ts';
 import { applyVideoTune, buildVideoTuneFilter, evaluateSitePower, flushPrefsNow, loadState, normalizeElementRules, savePrefs, scheduleActiveNow, setState, state, updateFontCss, updateImageFilterCss } from './state-prefs.ts';
 import { ACTIONS, ACTION_MANUAL_SCOPE, MASK_PRESETS, REASON_ZH, SOURCES, actionEnabled, addManualOverride, applyDynamicThemeAdjust, applyInvertState, applyPageDim, applyResolvedAction, arbitrate, calibrate, corrections, effectiveSourceIds, enabledActions, firstMatchingElementRule, getMediaSrc, hash32, hideActionToast, hostMatchesPattern, hslToRgb, isAutoReason, isShieldedColor, learnGradingOn, learnedResolve, manualOverrideKey, manualStateFor, mapBorderToDark, mapDarkToLight, mapLightToDark, maskPseudoAvailable, maskShouldArm, maskedDarkContext, maybeAutoCalibrate, mergeRulesInto, parseColorString, pendingMask, processedLog, profileKey, pushUndo, readActionManual, recordProcessed, relLuminance, resolveElementAction, resolveStage, rgbToHsl, setPeekGate, shapePriorResolve, shapeSignature, shapeSizeBucket, shapeStore, showActionToast, siteMediaStore, sourceDistribution, syncMaskVars, undoEntry, undoLast, undoStack, whenBodyReady } from './utils-actions.ts';
 import { BUILTIN_RULES, SITE_MATRIX_RULES, getSiteProfile, matchMatrixForPage, mountStyleNode, parseMatrixRules, profileCache, resolveSiteProfile, sviStyleRoot, whenRootReady } from './site-rules.ts';
-import { injectStyles } from './styles.ts';
+import { ensureMainStylesMounted, injectStyles } from './styles.ts';
 import { ShadowDomRegistry, claimOwnership } from './shadow-dom.ts';
 import { VideoProbeManager } from './video-probe.ts';
 import { LuminanceDetector } from './luminance-detector.ts';
@@ -527,6 +527,11 @@ import { UIController } from './ui-controller.ts';
         //   重复调用不会重建 observer。这与 whenRootReady 之于根节点是**同一约定**:
         //   启动动作必须在它依赖的状态就绪后重放。
         setupPendingMask();
+        try { evaluateSitePower(); } catch (e2) { /* ignore */ }
+        try {
+          const bgr = window.__svi && window.__svi.engines ? window.__svi.engines.bgReplace : null;
+          if (bgr) applyPageDarkForSite(getSiteProfile().bgReplace === true);
+        } catch (e2) { /* ignore */ }
       } catch (e) { /* ignore */ }
     };
 
@@ -576,10 +581,20 @@ import { UIController } from './ui-controller.ts';
   const uiController = new UIController();
   window.__svi.ui = uiController; // 调试句柄: UI 控制器实例
   // 侧边按钮始终出现: 根节点一出现即构建胶囊 (不等引擎启动), 引擎就绪后 bindStateMachine 复用同一实例
+  whenBodyReady(() => {
+    try { ensureMainStylesMounted(); } catch (e) { /* ignore */ }
+  });
   if (IS_TOP_FRAME) {
-    whenRootReady(() => {
-      try { if (!uiController.root) uiController.buildUI(); } catch (e) { /* ignore */ }
-    });
+    const mountCapsule = () => {
+      whenBodyReady(() => {
+        try { if (!uiController.root) uiController.buildUI(); } catch (e) { /* ignore */ }
+      });
+    };
+    if (typeof document !== 'undefined' && document.readyState === 'loading' && typeof document.addEventListener === 'function') {
+      document.addEventListener('DOMContentLoaded', mountCapsule, { once: true });
+    } else {
+      mountCapsule();
+    }
   }
 
   // ===== v4.5: 工具栏弹出面板消息通道 (仅插件形态; 用户脚本环境无 chrome.runtime.onMessage) =====
@@ -780,19 +795,11 @@ import { UIController } from './ui-controller.ts';
       }
     }
 
-    // 按站点档案激活背景替换 (若页面已出现 Dark Reader 初始化占位，先让出检测窗口再二次确认，避免抢先涂黑骗过 detectDarkTheme)
+    // 按站点档案激活背景替换 (只要页面存在 Dark Reader 或其他外部暗色主题占位，一律让出页级暗化，绝不抢先涂黑骗过 detectDarkTheme)
     try {
       if (getSiteProfile().bgReplace && bgrEngine) {
-        if (externalDarkThemeKind()) {
+        if (externalDarkThemeKind() || hasDarkReaderPresence()) {
           applyPageDarkForSite(false);
-        } else if (hasDarkReaderPresence()) {
-          setTimeout(() => {
-            try {
-              if (getSiteProfile().bgReplace && !externalDarkThemeKind()) {
-                applyPageDarkForSite(true);
-              }
-            } catch (e2) { /* ignore */ }
-          }, 400);
         } else {
           applyPageDarkForSite(true);
         }

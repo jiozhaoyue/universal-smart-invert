@@ -18,7 +18,7 @@ import { bootEngines } from './boot.ts';
   };
 
   export let state = JSON.parse(JSON.stringify(DEFAULT_PREFS));
-  export function setState(next) { state = next; return state; }
+  export function setState(next) { state = next; prefsRevision++; return state; }
   export function initStatePrefs() {
     state = loadState();
     try { Store.migrateLegacy(); } catch (e) { /* ignore */ }
@@ -212,8 +212,8 @@ import { bootEngines } from './boot.ts';
     } else {
       merged.prefsSchemaVersion = Math.max(722, prevSchemaVer);
     }
-    // 0.7.2-rc.6 一次性迁移: 将 rc.2~rc.5 继承的旧默认 bgReplace:true 复位为 false, 防止抢先涂黑页面骗过 Dark Reader
-    if (stored && prevSchemaVer >= 722 && prevSchemaVer < 726) {
+    // 0.7.2-rc.6+ 一次性迁移: 将所有旧版本 (<726) 继承的 bgReplace:true 复位为 false, 防止抢先涂黑页面骗过 Dark Reader
+    if (stored && prevSchemaVer < 726) {
       if (safeStored.bgReplace === true) merged.bgReplace = false;
       merged.prefsSchemaVersion = 726;
       if (Store.get('prefs', null)) {

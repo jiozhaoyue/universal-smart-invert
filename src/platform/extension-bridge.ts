@@ -105,12 +105,16 @@ export function extensionGmXhr(opts: GmXhrOptions): void {
   });
 }
 
-export function extensionAddStyle(css: string): void {
+export function extensionAddStyle(css: string): HTMLStyleElement {
+  const existing = document.getElementById('svi-main-style') as HTMLStyleElement | null;
+  if (existing && existing.isConnected) return existing;
   const root = document.head || document.documentElement;
   if (!root) throw new Error('document root not ready');
   const el = document.createElement('style');
+  el.id = 'svi-main-style';
   el.textContent = String(css);
   root.appendChild(el);
+  return el;
 }
 
 export function installExtensionBridge(): void {

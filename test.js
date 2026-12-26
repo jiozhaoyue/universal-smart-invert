@@ -515,12 +515,12 @@ assert.strictEqual(hm('bilibili.com', 'bilibili.com'), true);
 // —— 7c. 站点档案解析 + 内置规则 + 用户覆盖合并 (R2/R4) ——
 const p163 = svi.resolveSiteProfile('mail.163.com');
 assert.ok(p163.builtin && p163.ruleName, '163 builtin rule must match mail.163.com');
-assert.strictEqual(p163.bgReplace, true, '163 builtin rule defaults bgReplace on');
+assert.strictEqual(p163.bgReplace, false, '163 builtin rule defaults bgReplace off to avoid Dark Reader conflict');
 assert.strictEqual(p163.videoInvert, true);
 
-svi.prefs.siteOverrides['mail.163.com'] = { bgReplace: false, imageInvert: false };
+svi.prefs.siteOverrides['mail.163.com'] = { bgReplace: true, imageInvert: false };
 const pOverride = svi.resolveSiteProfile('mail.163.com');
-assert.strictEqual(pOverride.bgReplace, false, 'user override must win over builtin');
+assert.strictEqual(pOverride.bgReplace, true, 'user override must win over builtin');
 assert.strictEqual(pOverride.imageInvert, false, 'user override must win over global');
 assert.strictEqual(pOverride.videoInvert, true, 'unset override keys fall back to defaults');
 assert.strictEqual(pOverride.overridePattern, 'mail.163.com');
@@ -6173,4 +6173,30 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
   assert.ok(regSrc.includes('_sviMaskSig') && regSrc.includes("why === 'heartbeat' && this.isVideo(el) && el && el.paused === true"),
     '0.7.2-rc.5: RegionRenderEngine 必须对 mask-image 写操作指纹去重且暂停时跳过心跳重算');
   console.log('✓ 0.7.2-rc.5 单测 passed: 192x192双通道像素贴边 + 暂停/同掩码零爆闪 + 普通视频零误触发');
+})();
+
+// ---- 0.7.2-rc.6+ 回归门禁: 后台标签页重扫 / 档B防锁死 / 样式挂载自愈 / CSP blob回退 / Dark Reader零冲突 ----
+(() => {
+  const imgSrc = fs.readFileSync(path.join(__dirname, 'src/core/image-invert-engine.ts'), 'utf8');
+  const fxSrc = fs.readFileSync(path.join(__dirname, 'src/core/image-fx-engine.ts'), 'utf8');
+  const styleSrc = fs.readFileSync(path.join(__dirname, 'src/core/styles.ts'), 'utf8');
+  const bootSrc = fs.readFileSync(path.join(__dirname, 'src/core/boot.ts'), 'utf8');
+  const bgrSrc = fs.readFileSync(path.join(__dirname, 'src/core/bg-replace-engine.ts'), 'utf8');
+  const prefsSrc = fs.readFileSync(path.join(__dirname, 'src/core/state-prefs.ts'), 'utf8');
+
+  assert.ok(imgSrc.includes("document.addEventListener('visibilitychange'") && imgSrc.includes('!document.hidden'),
+    'ImageInvertEngine 必须监听 visibilitychange 并在切回前台时重扫');
+  assert.ok(imgSrc.includes('!isProvisionalDecision(curDec)'),
+    'runEagerPass/flushMutations/observe 不得被 provisional 临时结论永久锁死');
+  assert.ok(fxSrc.includes("securitypolicyviolation") && fxSrc.includes('this._blobCspBlocked'),
+    'ImageFxEngine 必须在 CSP 拦截 blob: 时立即回退');
+  assert.ok(styleSrc.includes('ensureMainStylesMounted') && styleSrc.includes('svi-main-style'),
+    'styles.ts 必须校验主样式挂载并支持自愈补挂');
+  assert.ok(prefsSrc.includes('prefsRevision++;') && prefsSrc.includes('if (stored && prevSchemaVer < 726)'),
+    'state-prefs.ts 必须在 setState 递增 prefsRevision 并将所有 <726 的旧 bgReplace:true 复位');
+  assert.ok(bgrSrc.includes('externalDarkThemeKind() || hasDarkReaderPresence()'),
+    'bg-replace-engine.ts 必须在检测到 Dark Reader 占位时立即让出页级暗化');
+  assert.ok(!bootSrc.includes('}, 400);') && bootSrc.includes('ensureMainStylesMounted'),
+    'boot.ts 必须移除 400ms Dark Reader 竞态定时器并在 body 就绪时校验主样式');
+  console.log('✓ 0.7.2-rc.6+ 回归单测 passed: 后台标签页重扫 + 档B防锁死 + 样式自愈 + CSP回退 + Dark Reader零冲突');
 })();
