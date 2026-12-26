@@ -144,7 +144,8 @@ class CdpClient {
   async eval(expression) {
     const res = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     if (res.exceptionDetails) {
-      throw new Error(res.exceptionDetails.text || 'Runtime.evaluate exception');
+      const desc = res.exceptionDetails.exception && res.exceptionDetails.exception.description;
+      throw new Error(desc || res.exceptionDetails.text || 'Runtime.evaluate exception');
     }
     return res.result ? res.result.value : undefined;
   }
@@ -159,6 +160,13 @@ function slugify(s) {
 
 function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function sanitizeCssRule(cssText) {
+  return String(cssText || '')
+    .replace(/url\((?!\s*['"]?data:image\/svg)[^)]*\)/gi, 'none')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function buildCaptureExpression(selector, caseId, mediaPath, maxAncestors) {
@@ -201,10 +209,7 @@ function buildCaptureExpression(selector, caseId, mediaPath, maxAncestors) {
           return false;
         });
         if (!hit) continue;
-        const sanitizedCss = rule.cssText
-          .replace(/url\((['"]?)(?!data:image\/svg)[^)]+\)/gi, 'none')
-          .replace(/\s+/g, ' ')
-          .trim();
+        const sanitizedCss = rule.cssText;
         if (sanitizedCss && !seenCss.has(sanitizedCss)) {
           seenCss.add(sanitizedCss);
           matchedRules.push(sanitizedCss);
@@ -245,7 +250,7 @@ function buildCaptureExpression(selector, caseId, mediaPath, maxAncestors) {
     return {
       title: document.title || '',
       html: clone.outerHTML,
-      css: matchedRules.join('\n'),
+      cssRules: matchedRules,
       targetSelector: '#' + capturedTargetId,
       origTag: targetTag.toLowerCase(),
       origId: origId || '',
@@ -339,8 +344,15 @@ async function main() {
     await cdp.send('Page.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await cdp.send('Page.navigate', { url });
-    await sleep(1800);
+    const loadDeadline = Date.now() + 20000;
+    while (Date.now() < loadDeadline) {
+      const readyState = await cdp.eval('document.readyState').catch(() => '');
+      if (readyState === 'complete') break;
+      await sleep(300);
+    }
+    await sleep(800);
     const captured = await cdp.eval(buildCaptureExpression(selector, caseId, opts.media, opts.ancestors));
+    captured.css = (captured.cssRules || []).map(sanitizeCssRule).filter(Boolean).join('\n');
     const html = buildSnapshotHtml(captured, { regId, caseId, url, sensitive: opts.sensitive });
     const byteLen = Buffer.byteLength(html, 'utf8');
     assert.ok(byteLen <= maxFileBytes, `Captured snapshot exceeds budget: ${byteLen} > ${maxFileBytes} bytes`);
