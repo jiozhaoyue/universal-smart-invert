@@ -6336,6 +6336,62 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
     });
     mkNode(coverRect, {}, [fullGradImg, fullGradMask]);
     assert.strictEqual(mdc(fullGradImg).masked, true, 'Full opaque dark gradient veil must still be detected as masked-dark');
+
+    // Hover-only invisible dark ::after badge (VS Code docs .expandable-image-wrapper::after)
+    const badgeImg = mkNode(coverRect, {});
+    const badgeHost = mkNode(coverRect, {}, [badgeImg]);
+    const prevGcs = global.window.getComputedStyle;
+    global.window.getComputedStyle = (el, pseudo) => {
+      if (el === badgeHost && pseudo === '::after') {
+        return Object.assign({}, STYLE_BASE, {
+          content: '"\\eb81"', position: 'absolute',
+          bottom: '8px', right: '8px', width: '28px', height: '28px',
+          backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: '0',
+        });
+      }
+      return prevGcs(el, pseudo);
+    };
+    assert.strictEqual(mdc(badgeImg).masked, false, 'Invisible hover ::after badge must not trigger masked-dark');
+
+    // Visible small 28x28 corner ::after badge (hover active) must still not trigger masked-dark
+    global.window.getComputedStyle = (el, pseudo) => {
+      if (el === badgeHost && pseudo === '::after') {
+        return Object.assign({}, STYLE_BASE, {
+          content: '"\\eb81"', position: 'absolute',
+          bottom: '8px', right: '8px', width: '28px', height: '28px',
+          backgroundColor: 'rgba(0, 0, 0, 0.6)', opacity: '1',
+        });
+      }
+      return prevGcs(el, pseudo);
+    };
+    assert.strictEqual(mdc(badgeImg).masked, false, 'Small 28x28 corner ::after badge must not trigger masked-dark even when visible');
+
+    // display:none full-cover ::after must not trigger masked-dark
+    global.window.getComputedStyle = (el, pseudo) => {
+      if (el === badgeHost && pseudo === '::after') {
+        return Object.assign({}, STYLE_BASE, {
+          content: '" "', position: 'absolute', display: 'none',
+          width: '240px', height: '135px',
+          backgroundColor: 'rgba(0, 0, 0, 0.7)', opacity: '1',
+        });
+      }
+      return prevGcs(el, pseudo);
+    };
+    assert.strictEqual(mdc(badgeImg).masked, false, 'display:none ::after veil must not trigger masked-dark');
+
+    // Full-cover visible dark ::after with explicit px size must still trigger masked-dark
+    global.window.getComputedStyle = (el, pseudo) => {
+      if (el === badgeHost && pseudo === '::after') {
+        return Object.assign({}, STYLE_BASE, {
+          content: '" "', position: 'absolute',
+          top: '0px', left: '0px', width: '240px', height: '135px',
+          backgroundColor: 'rgba(0, 0, 0, 0.7)', opacity: '1',
+        });
+      }
+      return prevGcs(el, pseudo);
+    };
+    assert.strictEqual(mdc(badgeImg).masked, true, 'Full-cover visible dark ::after must still trigger masked-dark');
+    global.window.getComputedStyle = prevGcs;
   } finally {
     global.window.getComputedStyle = origGcs;
   }

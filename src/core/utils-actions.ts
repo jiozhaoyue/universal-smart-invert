@@ -300,21 +300,59 @@ import { StatsManager } from './stats-manager.ts';
     } catch (e) { return null; }
   }
 
+  // 解析蒙层有效不透明度; 隐藏 (display:none / visibility:hidden|collapse / opacity<=0.05) 返回 0。
+  function maskVeilOpacity(cs) {
+    if (!cs) return 0;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return 0;
+    const raw = cs.opacity;
+    if (raw === '' || raw === undefined || raw === null) return 1;
+    const op = parseFloat(raw);
+    if (!isFinite(op)) return 1;
+    return op <= 0.05 ? 0 : Math.min(1, op);
+  }
+
+  // 解析伪元素真实几何矩形: 若计算样式给出明确的 px 宽高则按其定位构造 (防 28x28 角标
+  // 被宿主矩形放大为 100% 覆盖误判); 无法解析为 px 时保守回退到 hostRect。
+  function maskPseudoRect(cs, hostRect) {
+    if (!cs || !hostRect) return hostRect;
+    const parsePx = (v) => {
+      if (typeof v !== 'string') return NaN;
+      const m = /^(-?\d+(?:\.\d+)?)px$/i.exec(v.trim());
+      return m ? parseFloat(m[1]) : NaN;
+    };
+    const w = parsePx(cs.width);
+    const h = parsePx(cs.height);
+    if (!isFinite(w) || !isFinite(h) || w < 0 || h < 0) return hostRect;
+    const l = parsePx(cs.left);
+    const r = parsePx(cs.right);
+    const t = parsePx(cs.top);
+    const b = parsePx(cs.bottom);
+    const left = isFinite(l) ? hostRect.left + l : (isFinite(r) ? hostRect.right - r - w : hostRect.left);
+    const top = isFinite(t) ? hostRect.top + t : (isFinite(b) ? hostRect.bottom - b - h : hostRect.top);
+    return { left, top, right: left + w, bottom: top + h, width: w, height: h };
+  }
+
   // 单个蒙层节点的填充判定: 计算样式存在足够压暗的填充来源 (暗色纯色/暗渐变色标/
   // backdrop-filter 变暗)。返回 { comp, lum } 或 null。
   function maskVeilFill(cs) {
     try {
+      const op = maskVeilOpacity(cs);
+      if (op <= 0) return null;
       const bgC = parseColorString(cs.backgroundColor);
       if (bgC && bgC[3] > 0) {
+        const effAlpha = Math.min(1, bgC[3] * op);
         const lum = relLuminance(bgC[0], bgC[1], bgC[2]);
-        const comp = maskCompositeWhite(bgC[3], lum);
+        const comp = maskCompositeWhite(effAlpha, lum);
         if (comp < MASK_COMPOSITE_MAX) return { comp, lum };
       }
       const stop = maskStrongestGradientStop(cs.backgroundImage);
-      if (stop && stop.comp < MASK_COMPOSITE_MAX) return stop;
+      if (stop) {
+        const effComp = 255 * (1 - op) + stop.comp * op;
+        if (effComp < MASK_COMPOSITE_MAX) return { comp: effComp, lum: stop.lum };
+      }
       const bf = cs.backdropFilter || cs.webkitBackdropFilter || '';
       const mb = /brightness\(([\d.]+)\)/i.exec(String(bf));
-      if (mb) {
+      if (mb && op >= 0.5) {
         const factor = parseFloat(mb[1]);
         if (factor > 0 && factor < 0.6) return { comp: 255 * factor, lum: 255 * factor };
       }
@@ -387,7 +425,7 @@ import { StatsManager } from './stats-manager.ts';
           if (!cs || cs.content === 'none' || cs.position === 'static') continue;
           const fill = maskVeilFill(cs);
           if (!fill) continue;
-          const cover = maskCoverage(hostRect, targetRect);
+          const cover = maskCoverage(maskPseudoRect(cs, hostRect), targetRect);
           if (cover < MASK_VEIL_COVER_MIN) continue;
           if (!maskPaintsAbove(targetCs, cs, pi === 0)) continue;
           res.masked = true;
