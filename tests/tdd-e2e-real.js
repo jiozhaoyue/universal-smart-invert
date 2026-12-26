@@ -5,6 +5,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 const { startFixtureServers } = require('./lib/fixture-server');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -91,6 +92,57 @@ function isInverted(item) {
     || (attrs['data-svi-bg-inverted'] === '1' || attrs['data-svi-bg-inverted'] === 'true')
     || attrs['data-svi-video'] === 'inverted'
     || attrs['data-svi-video'] === 'region';
+}
+
+// Zero-dependency pure Node PNG mean luminance reader (8-bit RGB/RGBA non-interlaced screenshots)
+function pngMeanLuminance(buf) {
+  assert.deepStrictEqual(Array.from(buf.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10], 'Invalid PNG signature');
+  let off = 8;
+  let width = 0; let height = 0; let colorType = 6;
+  const idats = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.subarray(off + 4, off + 8).toString('ascii');
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      colorType = data[9];
+    } else if (type === 'IDAT') {
+      idats.push(data);
+    } else if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  const bpp = colorType === 2 ? 3 : 4;
+  const raw = zlib.inflateSync(Buffer.concat(idats));
+  const stride = width * bpp;
+  const prev = Buffer.alloc(stride);
+  const cur = Buffer.alloc(stride);
+  let pos = 0;
+  let sumLum = 0;
+  let count = 0;
+  const paeth = (a, b, c) => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a); const pb = Math.abs(p - b); const pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : (pb <= pc ? b : c);
+  };
+  for (let y = 0; y < height; y++) {
+    const f = raw[pos++];
+    for (let x = 0; x < stride; x++) {
+      const v = raw[pos++];
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      cur[x] = (f === 0 ? v : f === 1 ? (v + a) : f === 2 ? (v + b) : f === 3 ? (v + ((a + b) >> 1)) : (v + paeth(a, b, c))) & 255;
+    }
+    for (let x = 0; x < width; x++) {
+      const i = x * bpp;
+      sumLum += 0.2126 * cur[i] + 0.7152 * cur[i + 1] + 0.0722 * cur[i + 2];
+      count++;
+    }
+    cur.copy(prev);
+  }
+  return count ? sumLum / count : 255;
 }
 
 async function waitForPageMedia(cdp, timeoutMs = 10000) {
@@ -311,8 +363,57 @@ async function main() {
     assert.strictEqual(isInverted(byId7['ov-full-dark-sibling']), false, 'Control: visible full-cover sibling dark veil must NOT invert');
     console.log('✓ Suite 7 passed: Overlays & veils regression (REG-001/REG-002 + full-cover dark controls)');
 
+    // Suite 8: Data-driven frozen DOM/CSS snapshots with optional hover & pixel luminance check
+    const snapManifestPath = path.join(ROOT, 'tests/fixtures/snapshots/manifest.json');
+    const snapManifest = JSON.parse(fs.readFileSync(snapManifestPath, 'utf8'));
+    const pagesSeen = new Set();
+    for (const sc of snapManifest.cases) {
+      if (!pagesSeen.has(sc.page)) {
+        pagesSeen.add(sc.page);
+        await openAndSettle('/snapshots/' + sc.page, 1600);
+      } else {
+        await cdp.send('Page.navigate', { url: srv.origins.sameOrigin + '/snapshots/' + sc.page });
+        await sleep(1600);
+      }
+      const rectInfo = await cdp.eval(`(() => {
+        const el = document.querySelector(${JSON.stringify(sc.selector)});
+        if (!el) return null;
+        el.scrollIntoView({ block: 'center' });
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      })()`);
+      assert.ok(rectInfo && rectInfo.width > 0 && rectInfo.height > 0, `Snapshot selector missing or zero-size: ${sc.id} (${sc.selector})`);
+      if (sc.hover) {
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rectInfo.x + rectInfo.width / 2, y: rectInfo.y + rectInfo.height / 2 });
+        await sleep(400);
+      }
+      const st = await cdp.eval(`(() => {
+        const el = document.querySelector(${JSON.stringify(sc.selector)});
+        const cs = getComputedStyle(el);
+        const attrs = {};
+        for (const a of Array.from(el.attributes)) {
+          if (a.name.startsWith('data-svi')) attrs[a.name] = a.value;
+        }
+        const hasRegionOverlay = !!(attrs['data-svi-region'] || (el.parentElement && el.parentElement.querySelector('[data-svi-region-overlay],[class*="svi-region"]')));
+        return { filter: cs.filter, attrs, hasRegionOverlay };
+      })()`);
+      const wantInv = sc.expect === 'invert';
+      if (sc.expect !== 'skip') {
+        assert.strictEqual(isInverted(st), wantInv, `Snapshot ${sc.id} (${sc.regId}) expected ${sc.expect}, got inverted=${isInverted(st)} filter=${st.filter}`);
+      }
+      if (sc.verifyMode === 'pixel' && wantInv) {
+        const shot = await cdp.send('Page.captureScreenshot', {
+          format: 'png',
+          clip: { x: Math.max(0, rectInfo.x), y: Math.max(0, rectInfo.y), width: Math.max(1, rectInfo.width), height: Math.max(1, rectInfo.height), scale: 1 },
+        });
+        const meanLum = pngMeanLuminance(Buffer.from(shot.data, 'base64'));
+        assert.ok(meanLum < 120, `Snapshot ${sc.id} (${sc.regId}) pixel check failed: rendered meanLum=${meanLum.toFixed(1)} (expected < 120 after inversion)`);
+      }
+    }
+    console.log(`✓ Suite 8 passed: ${snapManifest.cases.length} data-driven frozen snapshot cases (hover + pixel luminance verified)`);
+
     assert.strictEqual(pageExceptions.length, 0, 'Uncaught page exceptions detected: ' + JSON.stringify(pageExceptions));
-    console.log('✓ ALL 7 REAL-MEDIA TDD E2E SUITES PASSED (0 uncaught exceptions)');
+    console.log('✓ ALL 8 REAL-MEDIA TDD E2E SUITES PASSED (0 uncaught exceptions)');
   } finally {
     if (cdp) cdp.close();
     try { chrome.kill('SIGKILL'); } catch (_) {}

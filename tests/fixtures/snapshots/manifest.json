@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "maxFileBytes": 102400,
+  "cases": [
+    {
+      "id": "reg-001-hover-badge-idle",
+      "regId": "REG-001",
+      "page": "reg-001-vscode-hover-badge.html",
+      "selector": "#snap-reg001-idle",
+      "expect": "invert",
+      "verifyMode": "pixel",
+      "hover": false,
+      "source": "https://code.visualstudio.com/api/working-with-extensions/publishing-extension#verify-a-publisher"
+    },
+    {
+      "id": "reg-001-hover-badge-active",
+      "regId": "REG-001",
+      "page": "reg-001-vscode-hover-badge.html",
+      "selector": "#snap-reg001-hover",
+      "expect": "invert",
+      "verifyMode": "pixel",
+      "hover": true,
+      "source": "https://code.visualstudio.com/api/working-with-extensions/publishing-extension#verify-a-publisher"
+    },
+    {
+      "id": "reg-002-grad-bottom-card",
+      "regId": "REG-002",
+      "page": "reg-001-vscode-hover-badge.html",
+      "selector": "#snap-reg002-grad",
+      "expect": "invert",
+      "verifyMode": "pixel",
+      "hover": false,
+      "source": "video-card-bottom-gradient"
+    },
+    {
+      "id": "ctrl-full-dark-pseudo",
+      "regId": "REG-001",
+      "page": "reg-001-vscode-hover-badge.html",
+      "selector": "#snap-ctrl-dark-veil",
+      "expect": "keep",
+      "verifyMode": "attr",
+      "hover": false,
+      "source": "control-full-dark-pseudo-veil"
+    }
+  ]
+}

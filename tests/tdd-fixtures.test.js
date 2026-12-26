@@ -124,6 +124,35 @@ async function main() {
     await srv.close();
   }
 
+  // Snapshot manifest contract verification (REG-xxx ledger + size/purity budget)
+  const snapDir = path.join(FIXTURES_ROOT, 'snapshots');
+  const snapManifestPath = path.join(snapDir, 'manifest.json');
+  const ledgerPath = path.join(ROOT, 'tests/REGRESSION-ISSUES.md');
+  assert.ok(fs.existsSync(snapManifestPath), 'Missing tests/fixtures/snapshots/manifest.json');
+  assert.ok(fs.existsSync(ledgerPath), 'Missing tests/REGRESSION-ISSUES.md');
+  const snapManifest = JSON.parse(fs.readFileSync(snapManifestPath, 'utf8'));
+  const ledgerText = fs.readFileSync(ledgerPath, 'utf8');
+  const maxSnapBytes = Number(snapManifest.maxFileBytes || 102400);
+  const seenSnapIds = new Set();
+  for (const c of snapManifest.cases || []) {
+    assert.ok(c.id && !seenSnapIds.has(c.id), `Duplicate or missing snapshot id: ${c.id}`);
+    seenSnapIds.add(c.id);
+    assert.ok(/^REG-\d{3,}$/.test(c.regId), `Invalid regId format: ${c.regId}`);
+    assert.ok(ledgerText.includes(`| ${c.regId} |`), `Snapshot regId ${c.regId} not documented in tests/REGRESSION-ISSUES.md`);
+    assert.ok(['invert', 'keep', 'skip'].includes(c.expect), `Invalid expect value for ${c.id}: ${c.expect}`);
+    assert.ok(c.selector && typeof c.selector === 'string', `Missing selector for ${c.id}`);
+    const pagePath = path.join(snapDir, c.page);
+    assert.ok(pagePath.startsWith(snapDir) && fs.existsSync(pagePath), `Missing snapshot file: ${c.page}`);
+    const htmlBuf = fs.readFileSync(pagePath);
+    assert.ok(htmlBuf.length <= maxSnapBytes, `Snapshot ${c.page} exceeds budget: ${htmlBuf.length} > ${maxSnapBytes}`);
+    const htmlText = htmlBuf.toString('utf8');
+    assert.ok(!/<script\b[^>]*\bsrc=/i.test(htmlText), `Snapshot ${c.page} must not contain external <script src=...>`);
+    const dataUris = htmlText.match(/data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]{5500,}/gi) || [];
+    assert.strictEqual(dataUris.length, 0, `Snapshot ${c.page} contains oversized inline base64 image (>4KB)`);
+  }
+  assert.ok((snapManifest.cases || []).length >= 1, 'snapshots/manifest.json must contain at least 1 case');
+  console.log(`✓ Snapshot regression manifest contract passed (${snapManifest.cases.length} cases, max ${maxSnapBytes} bytes)`);
+
   console.log(`✓ TDD real-fixture binary & multi-origin contract passed (${manifest.files.length} files, ${(sumBytes / 1024).toFixed(1)} KiB)`);
 }
 
