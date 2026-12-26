@@ -85,11 +85,14 @@ import { StatsManager } from './stats-manager.ts';
     getPerfStats() {
       const prof = this.resolveGpuProfile();
       const st = this.state;
-      const pf = (st && st.perf) ? st.perf : { renderedFrames: 0, guideUpdates: 0, guideSkips: 0, lastFrameMs: 0, avgFrameMs: 0, autoDowngraded: false };
+      const pf = (st && st.perf) ? st.perf : { renderedFrames: 0, guideUpdates: 0, guideSkips: 0, guideBurstUpdates: 0, lastFrameMs: 0, avgFrameMs: 0, autoDowngraded: false };
+      const now = Date.now();
       return {
         tier: prof.tier,
         resolvedTier: prof.resolvedTier,
         renderer: prof.renderer,
+        colorSpace: (st && st.colorSpace) ? st.colorSpace : 'srgb',
+        hdrActive: !!(st && st.hdrPipeline),
         backingWidth: st && st.canvas ? st.canvas.width : 0,
         backingHeight: st && st.canvas ? st.canvas.height : 0,
         guideRes: st && st.program ? (st.program.guideRes || prof.guideRes) : prof.guideRes,
@@ -98,6 +101,8 @@ import { StatsManager } from './stats-manager.ts';
         renderedFrames: pf.renderedFrames,
         guideUpdates: pf.guideUpdates,
         guideSkips: pf.guideSkips,
+        guideBurstUpdates: pf.guideBurstUpdates || 0,
+        motionBurstActive: !!(st && st.motionBurstUntil && now < st.motionBurstUntil),
         lastFrameMs: Number(pf.lastFrameMs.toFixed(3)),
         avgFrameMs: Number(pf.avgFrameMs.toFixed(3)),
         autoDowngraded: !!pf.autoDowngraded,
@@ -119,6 +124,15 @@ import { StatsManager } from './stats-manager.ts';
       if (!video || this.state.video !== video) return false;
       if (this.isVideoSelfFullscreen(video)) return false;
       return (state.videoFxMode !== 'off' || !!this.state.smartMatte) && this.available;
+    }
+
+    // 动态渐变/场景运动突增通知: 在 durationMs 窗口内将 FBO 引导刷新临时提速至 60Hz (16ms)，消除渐变/平移滞后
+    notifyMotionBurst(durationMs?: number) {
+      const st = this.state;
+      if (!st || !st.active) return;
+      const dur = Math.max(80, Math.min(1200, Number(durationMs) || 350));
+      st.motionBurstUntil = Math.max(st.motionBurstUntil || 0, Date.now() + dur);
+      st.guideDirty = true;
     }
 
     // 0.7.2-rc.3 硬件 GPU 实时像素级抠图同步 (供 HIL 状态机混合帧调用，零 CPU 读回、60fps 原生帧率)
@@ -157,6 +171,7 @@ import { StatsManager } from './stats-manager.ts';
         if (changed) {
           st.maskDirty = true;
           st.guideDirty = true;
+          this.notifyMotionBurst(350);
         }
       } else if (!mask16) {
         st.hasCoarseMask = false;
@@ -231,12 +246,39 @@ import { StatsManager } from './stats-manager.ts';
         canvas.style.userSelect = 'none';
         canvas.style.touchAction = 'none';
         const glOpts = { preserveDrawingBuffer: false, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' };
-        const gl = canvas.getContext('webgl2', glOpts) || canvas.getContext('webgl', glOpts);
+        const gl: any = canvas.getContext('webgl2', glOpts) || canvas.getContext('webgl', glOpts);
         if (!gl) {
           this.available = false;
           this.unavailableReason = 'webgl-unavailable';
           return false;
         }
+        const isWebGL2 = typeof WebGL2RenderingContext !== 'undefined' && (gl instanceof WebGL2RenderingContext);
+        let colorSpace = 'srgb';
+        let hdrPipeline = false;
+        try {
+          const hasP3 = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(color-gamut: p3)').matches;
+          const hasHdr = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(dynamic-range: high)').matches;
+          if (hasP3 && 'drawingBufferColorSpace' in gl) {
+            gl.drawingBufferColorSpace = 'display-p3';
+            if ('unpackColorSpace' in gl) gl.unpackColorSpace = 'display-p3';
+            colorSpace = 'display-p3';
+          }
+          if (isWebGL2 && hasHdr && gl.RGBA16F && gl.HALF_FLOAT) {
+            const extHalf = gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('EXT_color_buffer_float');
+            if (typeof (canvas as any).configureHighDynamicRange === 'function') {
+              try { (canvas as any).configureHighDynamicRange({ mode: 'extended' }); } catch (eHdrCfg) { /* ignore */ }
+            }
+            const glAny: any = gl;
+            if (extHalf && typeof glAny.drawingBufferStorage === 'function') {
+              try {
+                glAny.drawingBufferStorage(gl.RGBA16F, Math.max(2, canvas.width || 300), Math.max(2, canvas.height || 150));
+                hdrPipeline = true;
+              } catch (eHdrBuf) {
+                hdrPipeline = false;
+              }
+            }
+          }
+        } catch (eCs) { /* fallback srgb */ }
         // WebGL 上下文丢失 (GPU 重置/驱动恢复等): 立即回退 CSS 滤镜路径。
         // available=false 保证 applyFilterToCurrent 不再重建覆盖层 (杜绝重建循环)。
         canvas.addEventListener('webglcontextlost', (e) => {
@@ -274,6 +316,9 @@ import { StatsManager } from './stats-manager.ts';
           desired: false,
           mode: 0,
           fixed: !!loc.fixed,
+          isWebGL2,
+          colorSpace,
+          hdrPipeline,
           texW: 0,
           texH: 0,
           frameCb: null,
@@ -282,12 +327,13 @@ import { StatsManager } from './stats-manager.ts';
           hasGuide: false,
           guideDirty: true,
           lastGuideAt: 0,
+          motionBurstUntil: 0,
           hasCoarseMask: false,
           maskDirty: false,
           mask16Buf: null,
           lastSameFrameAt: 0,
           lastSameFrameScene: 'white_slide',
-          perf: { renderedFrames: 0, guideUpdates: 0, guideSkips: 0, lastFrameMs: 0, avgFrameMs: 0, slowStreak: 0, autoDowngraded: false },
+          perf: { renderedFrames: 0, guideUpdates: 0, guideSkips: 0, guideBurstUpdates: 0, lastFrameMs: 0, avgFrameMs: 0, slowStreak: 0, autoDowngraded: false },
         };
         this.state = st;
         this.positionOverlay();
@@ -394,6 +440,9 @@ import { StatsManager } from './stats-manager.ts';
         if (st.canvas.width !== iw || st.canvas.height !== ih) {
           st.canvas.width = iw;
           st.canvas.height = ih;
+          if (st.hdrPipeline && st.gl && typeof st.gl.drawingBufferStorage === 'function' && st.gl.RGBA16F) {
+            try { st.gl.drawingBufferStorage(st.gl.RGBA16F, iw, ih); } catch (eHdrResize) { st.hdrPipeline = false; }
+          }
         }
       } catch (e) { /* ignore */ }
     }
@@ -504,6 +553,7 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_saturate;
         uniform float u_sepia;
         uniform float u_gray;
+        uniform float u_hdrMode;
 
         float pixelLightProb(vec3 c, float lumCut, float satCut) {
           float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -563,7 +613,8 @@ import { StatsManager } from './stats-manager.ts';
                            step(u_rect.y, v_uv.y) * step(v_uv.y, u_rect.w);
             mask *= inside;
           }
-          vec3 inv = vec3(1.0) - c;
+          vec3 cSdr = clamp(c, 0.0, 1.0);
+          vec3 inv = vec3(1.0) - cSdr;
           mat3 hr = mat3(-0.574, 0.426, 0.426, 1.430, 0.430, 1.430, 0.144, 0.144, -0.856);
           vec3 invCol = clamp(hr * inv, 0.0, 1.0);
           vec3 outc = mix(c, invCol, mask);
@@ -585,7 +636,8 @@ import { StatsManager } from './stats-manager.ts';
             outc = mix(outc, sep, u_sepia);
           }
           if (u_gray > 0.0) outc = mix(outc, vec3(dot(outc, vec3(0.299, 0.587, 0.114))), u_gray);
-          gl_FragColor = vec4(clamp(outc, 0.0, 1.0), 1.0);
+          float maxOut = u_hdrMode > 0.5 ? mix(4.0, 1.0, mask) : 1.0;
+          gl_FragColor = vec4(clamp(outc, 0.0, maxOut), 1.0);
         }`;
       const compile = (type, src) => {
         const sh = gl.createShader(type);
@@ -637,7 +689,7 @@ import { StatsManager } from './stats-manager.ts';
         const tex = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_tex', 'u_guide', 'u_coarse', 'u_hasCoarse', 'u_textProtect', 'u_texel', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_rect', 'u_brightness', 'u_contrast', 'u_saturate', 'u_sepia', 'u_gray']) {
+        for (const name of ['u_tex', 'u_guide', 'u_coarse', 'u_hasCoarse', 'u_textProtect', 'u_texel', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_rect', 'u_brightness', 'u_contrast', 'u_saturate', 'u_sepia', 'u_gray', 'u_hdrMode']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         // 可分离 96×96 引导 FBO (Pass 1 → Pass 2H → Pass 2V)
@@ -744,7 +796,22 @@ import { StatsManager } from './stats-manager.ts';
       try {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, pr.tex);
-        if (st.texW === vw && st.texH === vh && vw > 0 && vh > 0) {
+        if (st.hdrPipeline && st.isWebGL2 && gl.RGBA16F && gl.HALF_FLOAT) {
+          try {
+            if (st.texW === vw && st.texH === vh && vw > 0 && vh > 0) {
+              gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.HALF_FLOAT, st.video);
+            } else {
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, st.video);
+              st.texW = vw;
+              st.texH = vh;
+            }
+          } catch (eHdrTex) {
+            st.hdrPipeline = false;
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, st.video);
+            st.texW = vw;
+            st.texH = vh;
+          }
+        } else if (st.texW === vw && st.texH === vh && vw > 0 && vh > 0) {
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, st.video);
         } else {
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, st.video);
@@ -793,10 +860,17 @@ import { StatsManager } from './stats-manager.ts';
         st.maskDirty = false;
       }
 
-      // Pass 1 & 2 (分级 FBO 密度聚合 + 双通道形态学，按 guideIntervalMs 节流，上屏仍保持 60fps)
+      // 播放跳变/拖动检测: 时间轴不连续 (>120ms) 立即触发 350ms 60Hz 引导突增刷新，消除跨场景滞后
+      const curVidTime = typeof st.video.currentTime === 'number' ? st.video.currentTime : -1;
+      if (curVidTime >= 0 && typeof st.lastDrawnTime === 'number' && st.lastDrawnTime >= 0 && Math.abs(curVidTime - st.lastDrawnTime) > 0.12) {
+        this.notifyMotionBurst(350);
+      }
+      // Pass 1 & 2 (分级 FBO 密度聚合 + 双通道形态学；静态按 guideIntervalMs 节流，渐变/运动突增期切至 60Hz 零滞后)
       let guideTex = pr.texBlurH || pr.texGuide;
       if (effectiveMode === 5 && pr.probProg && pr.blurProg && pr.morphProg && pr.fboProb && pr.fboBlurH && pr.fboGuide) {
-        const needGuide = !st.hasGuide || st.guideDirty || (now - (st.lastGuideAt || 0) >= prof.guideIntervalMs);
+        const inBurst = !!(st.motionBurstUntil && now < st.motionBurstUntil);
+        const effGuideInterval = inBurst ? Math.min(16, prof.guideIntervalMs) : prof.guideIntervalMs;
+        const needGuide = !st.hasGuide || st.guideDirty || (now - (st.lastGuideAt || 0) >= effGuideInterval);
         if (needGuide) {
           const gRes = pr.guideRes || 96;
           const step = 1 / gRes;
@@ -853,7 +927,10 @@ import { StatsManager } from './stats-manager.ts';
           st.hasGuide = true;
           st.guideDirty = false;
           st.lastGuideAt = now;
-          if (st.perf) st.perf.guideUpdates++;
+          if (st.perf) {
+            st.perf.guideUpdates++;
+            if (inBurst) st.perf.guideBurstUpdates = (st.perf.guideBurstUpdates || 0) + 1;
+          }
         } else if (st.perf) {
           st.perf.guideSkips++;
         }
@@ -913,6 +990,7 @@ import { StatsManager } from './stats-manager.ts';
       gl.uniform1f(uni.u_saturate, s * (tune ? clampN(tune.saturate, 0, 2, 1) : 1));
       if (uni.u_sepia) gl.uniform1f(uni.u_sepia, tune ? clampN(tune.warmth, 0, 1, 0) : 0);
       if (uni.u_gray) gl.uniform1f(uni.u_gray, tune ? clampN(tune.grayscale, 0, 1, 0) : 0);
+      if (uni.u_hdrMode) gl.uniform1f(uni.u_hdrMode, st.hdrPipeline ? 1.0 : 0.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       st.hasDrawn = true;
       st.lastDrawnTime = typeof st.video.currentTime === 'number' ? st.video.currentTime : -1;

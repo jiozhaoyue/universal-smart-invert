@@ -1197,9 +1197,8 @@ import { StatsManager } from './stats-manager.ts';
   // 区域分割主入口 —— **纯函数** (无副作用、同输入同输出; v6-2 的帧间沿用依赖这一点)。
   //   grid: { gw, gh, cellLight: Uint8Array(逐格 lightLike 0/1), ratio: 整图 lightLike 占比 }
   //         传 null 表示读不到像素 (跨域 / 解码失败)。
-  //   已落地: 读不到像素的降级 + 门 1 + 分区判定(形态学/连通域/面积门/默认方向) + 门 2。
-  //   TODO(v6-1 阶段 4): 表达选择 —— 把「≤K 个矩形精确表达」的判定补进 deriveRegionExpr,
-  //   目前非退化掩码一律落位图 (正确但少一次省解码的机会)。
+  //   已落地: 读不到像素的降级 + 门 1 + 分区判定(形态学/连通域/面积门/默认方向) + 门 2
+  //   + 表达选择 (deriveRegionExpr: ≤K 个矩形精确分解优先走 holes/islands 矢量快路径, 超限回退 bitmap)。
   export function buildRegionMask(grid, opts) {
     const o = Object.assign({}, REGION_DEFAULTS, opts || {});
     const key = String((opts && opts.key) || '');

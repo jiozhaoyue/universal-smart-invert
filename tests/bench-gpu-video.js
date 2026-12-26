@@ -284,6 +284,29 @@ async function main() {
       vfx.positionOverlay();
       const manual2160Stats = vfx.getPerfStats();
 
+      // Verify B1 (colorSpace/hdrActive telemetry) & B2 (motion-burst 60Hz guide cadence under eco 120ms tier)
+      st.gpuPerfTier = "eco";
+      st.gpuMaxHeight = 0;
+      st.gpuGuideIntervalMs = 0;
+      vfx.teardown();
+      vfx.syncSmartMatte(c, true, splitDet.paperMask16);
+      vfx.renderFrame(vfx.state);
+      const beforeBurst = vfx.getPerfStats().guideUpdates;
+      vfx.notifyMotionBurst(350);
+      await new Promise((r) => setTimeout(r, 22));
+      vfx.renderFrame(vfx.state);
+      await new Promise((r) => setTimeout(r, 22));
+      vfx.renderFrame(vfx.state);
+      const afterBurstStats = vfx.getPerfStats();
+      const burstCheck = {
+        beforeBurst,
+        afterBurst: afterBurstStats.guideUpdates,
+        burstUpdates: afterBurstStats.guideBurstUpdates,
+        motionBurstActive: afterBurstStats.motionBurstActive,
+        colorSpace: afterBurstStats.colorSpace,
+        hdrActive: afterBurstStats.hdrActive,
+      };
+
       // Verify object-fit:contain letterbox alignment (16:9 content inside 1280x960 box -> 1280x720 centered at top:120px)
       const cLb = document.getElementById("sim-vid-lb");
       st.gpuPerfTier = "balanced";
@@ -309,6 +332,7 @@ async function main() {
           manual2160Height: manual2160Stats.backingHeight,
           avgMs: Number(ultra4kAvg.toFixed(3)),
         },
+        burstCheck,
         letterbox: lbBox,
         splitDet: {
           paperWhiteRatio: Number(splitDet.paperWhiteRatio.toFixed(3)),
@@ -344,6 +368,10 @@ async function main() {
     assert.strictEqual(report.ultra4k.manual2160Height, 2160, "Manual gpuMaxHeight=2160 must unlock 2160p backing height");
     assert.ok(report.letterbox && Math.abs(report.letterbox.height - 720) <= 1 && Math.abs(report.letterbox.top - 120) <= 1,
       "object-fit:contain 16:9 inside 1280x960 must align canvas to 1280x720 at top:120px, got " + JSON.stringify(report.letterbox));
+    assert.ok(report.burstCheck && report.burstCheck.afterBurst >= report.burstCheck.beforeBurst + 2 && report.burstCheck.burstUpdates >= 2,
+      "Motion burst must override eco 120ms throttle to 60Hz (16ms) guide refresh, got " + JSON.stringify(report.burstCheck));
+    assert.ok(report.burstCheck.colorSpace === "srgb" || report.burstCheck.colorSpace === "display-p3",
+      "colorSpace telemetry must be srgb or display-p3, got " + JSON.stringify(report.burstCheck));
 
     console.log("=== Universal Smart Invert GPU & Video Benchmark ===");
     console.log("GPU Renderer: " + report.renderer + " | Auto-Detected Tier: " + report.detectedTier);
@@ -358,6 +386,7 @@ async function main() {
     }
     console.log("4K (2160p) Ultra Backing: " + report.ultra4k.backing + " (avg=" + report.ultra4k.avgMs + "ms) | Manual 2160p: " + report.ultra4k.manual2160Backing);
     console.log("object-fit:contain Letterbox Align: " + JSON.stringify(report.letterbox));
+    console.log("Motion-Burst & HDR Telemetry: " + JSON.stringify(report.burstCheck));
     console.log("✓ GPU tier benchmark (incl. 2160p 4K & letterbox align) & video logic assertions PASSED");
   } finally {
     if (cdp) cdp.close();

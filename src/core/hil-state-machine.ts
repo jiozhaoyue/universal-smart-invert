@@ -368,9 +368,15 @@ import { StatsManager } from './stats-manager.ts';
             this._partialHitCount = 0;
           }
 
+          const prevPwr = typeof this._lastPaperWhiteRatio === 'number' ? this._lastPaperWhiteRatio : pwr;
+          const pwrDelta = Math.abs(pwr - prevPwr);
+          this._lastPaperWhiteRatio = pwr;
           if (wantPartial) {
             this._partialActive = true;
             if (isGpuEligible && vfx && vfx.available && state.videoFxMode === 'off' && typeof vfx.syncSmartMatte === 'function') {
+              if (pwrDelta >= 0.025 && typeof vfx.notifyMotionBurst === 'function') {
+                vfx.notifyMotionBurst(350);
+              }
               if (vfx.syncSmartMatte(vid, true, result.paperMask16 || null)) {
                 if (vid.hasAttribute && vid.hasAttribute('data-svi-region')) regionRenderUnmount(vid, 'gpu-matte');
                 vid.style.removeProperty('filter');

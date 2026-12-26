@@ -3947,7 +3947,7 @@ setTimeout(() => {
 // ============================================================
 (function () {
   const {
-    REGION_DEFAULTS, regionRectsExact, deriveRegionExpr,
+    REGION_DEFAULTS, regionRectsExact, deriveRegionExpr, buildRegionMask,
     makeRegionMask, validateRegionMask,
   } = svi;
 
@@ -4085,6 +4085,15 @@ setTimeout(() => {
     // K=0: 只有退化情形能走矢量
     assert.strictEqual(deriveRegionExpr(holesData, 4, 4, { kRects: 0 }).kind, 'bitmap', 'K=0 → 非退化一律位图');
     assert.strictEqual(deriveRegionExpr(cov1, 4, 4, { kRects: 0 }).kind, 'holes', 'K=0 仍保留退化的零矩形表达');
+    // B3 闭环回归: buildRegionMask 经由 deriveRegionExpr 对 ≤K 矩形区域必须落 holes/islands 矢量表达, kRects=0 退回 bitmap
+    const b3Cells = new Uint8Array(16 * 16).fill(1);
+    for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) b3Cells[y * 16 + x] = 0;
+    const b3Vec = buildRegionMask({ gw: 16, gh: 16, cellLight: b3Cells, ratio: 0.75 }, { gridN: 16, kRects: 4 });
+    assert.strictEqual(b3Vec.source, 'region', 'B3: 分割后应为 region');
+    assert.strictEqual(b3Vec.expr.kind, 'holes', 'B3: ≤K 单洞区域必须命中 holes 矢量快路径');
+    assert.strictEqual(b3Vec.expr.holes.length, 1, 'B3: 单洞应精确分解为 1 个矩形');
+    const b3Bmp = buildRegionMask({ gw: 16, gh: 16, cellLight: b3Cells, ratio: 0.75 }, { gridN: 16, kRects: 0 });
+    assert.strictEqual(b3Bmp.expr.kind, 'bitmap', 'B3: kRects=0 时非退化区域应回退 bitmap');
   }
 
   // ---- 3. 集合等价: 同一 data 下三种表达描述同一区域 (像素级等价的前提) ----
