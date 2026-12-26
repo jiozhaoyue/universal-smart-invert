@@ -179,6 +179,15 @@ async function main() {
         await sleep(100);
       }
       await waitForPageMedia(cdp, 9000);
+      // Scroll through the full page so IntersectionObserver triggers on every card regardless of OS font metrics
+      await cdp.eval(`(async () => {
+        const h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+        for (let y = 0; y <= h; y += 500) {
+          window.scrollTo(0, y);
+          await new Promise(r => setTimeout(r, 120));
+        }
+        window.scrollTo(0, 0);
+      })()`);
       await sleep(settleMs);
       const newExc = cdp.events.slice(prevEvtLen).filter((e) => e.method === 'Runtime.exceptionThrown');
       for (const ex of newExc) pageExceptions.push({ url: relUrl, detail: ex.params });
