@@ -6198,5 +6198,10 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
     'bg-replace-engine.ts 必须在检测到 Dark Reader 占位时立即让出页级暗化');
   assert.ok(!bootSrc.includes('}, 400);') && bootSrc.includes('ensureMainStylesMounted'),
     'boot.ts 必须移除 400ms Dark Reader 竞态定时器并在 body 就绪时校验主样式');
+    const srcPix = fs.readFileSync(path.join(__dirname, 'src/core/image-pixels.ts'), 'utf8');
+  // 0.7.2-rc.8: decodeToCanvas 跨域污染主动探测 + GPU Matte 上传异常必触发回退
+  assert.ok(srcPix.includes('ctx.getImageData(0, 0, 1, 1)'), 'decodeToCanvas must probe getImageData to detect tainted cross-origin canvas');
+  assert.ok(fxSrc.includes('let fallbackDone = false;'), 'processGpuMatte must guard idempotent runFallbacks');
+  assert.ok(fxSrc.includes('uploaded = await this._uploadSourceToGpu(gl, drawable, src, 2560);'), 'processGpuMatte must catch _uploadSourceToGpu rejections');
   console.log('✓ 0.7.2-rc.6+ 回归单测 passed: 后台标签页重扫 + 档B防锁死 + 样式自愈 + CSP回退 + Dark Reader零冲突');
 })();

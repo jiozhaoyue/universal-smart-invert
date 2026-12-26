@@ -626,13 +626,17 @@ import { StatsManager } from './stats-manager.ts';
           // tainted / SecurityError → 走 blob 解码链
         }
       }
-      const decoded = await decodeToCanvas(drawable, src, cap);
-      if (!decoded || !decoded.canvas) return null;
-      const srcCanvas = decoded.canvas;
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this._gpuTexImg);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
-      return { w: srcCanvas.width, h: srcCanvas.height };
+      try {
+        const decoded = await decodeToCanvas(drawable, src, cap);
+        if (!decoded || !decoded.canvas) return null;
+        const srcCanvas = decoded.canvas;
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this._gpuTexImg);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+        return { w: srcCanvas.width, h: srcCanvas.height };
+      } catch (e) {
+        return null;
+      }
     }
 
     _evictLruIfNeeded() {
@@ -705,7 +709,10 @@ import { StatsManager } from './stats-manager.ts';
 
     async processGpuMatte(job) {
       const { key, src, mask } = job;
+      let fallbackDone = false;
       const runFallbacks = () => {
+        if (fallbackDone) return;
+        fallbackDone = true;
         for (let i = 0; i < (job.fallbacks || []).length; i++) {
           try { job.fallbacks[i](); } catch (e) { /* ignore */ }
         }
@@ -720,7 +727,12 @@ import { StatsManager } from './stats-manager.ts';
         runFallbacks();
         return;
       }
-      const uploaded = await this._uploadSourceToGpu(gl, drawable, src, 2560);
+      let uploaded = null;
+      try {
+        uploaded = await this._uploadSourceToGpu(gl, drawable, src, 2560);
+      } catch (e) {
+        uploaded = null;
+      }
       if (!uploaded || !job.targets.some((el) => el && el.isConnected)) {
         runFallbacks();
         return;
@@ -867,7 +879,8 @@ import { StatsManager } from './stats-manager.ts';
       if (modeCode > 0 && this.gpuMatteAvailable() && this._gpuFxProg && this._gpuGl && this._gpuCanvas) {
         const gl = this._gpuGl;
         if (!gl.isContextLost || !gl.isContextLost()) {
-          const uploaded = await this._uploadSourceToGpu(gl, drawable, src, 4096);
+          let uploaded = null;
+          try { uploaded = await this._uploadSourceToGpu(gl, drawable, src, 4096); } catch (e) { uploaded = null; }
           if (uploaded && job.targets.some((el) => el && el.isConnected)) {
             try {
               const { w, h } = uploaded;

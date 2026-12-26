@@ -340,6 +340,9 @@ import { StatsManager } from './stats-manager.ts';
       canvas.height = Math.max(1, Math.round(nh * scale));
       try {
         ctx.drawImage(drawable, 0, 0, canvas.width, canvas.height);
+        // drawImage 不会对跨域图抛 SecurityError，必须显式探测 getImageData 校验画布未被污染，
+        // 否则会返回 tainted canvas 导致 WebGL texImage2D / toBlob 抛错并阻断 gmFetchBlob 回退
+        ctx.getImageData(0, 0, 1, 1);
         return { canvas, ctx };
       } catch (e) {
         // tainted: 走 blob 解码链

@@ -45,7 +45,7 @@ npm run test:media       # 无头 Chromium 实测免登录公开媒体站并截�
 
 ## 常见问题（FAQ）
 
-- **当前版本是多少？** 脚本与扩展版本号均与 `@version` 一致（当前 **0.7.2-rc.7**）。
+- **当前版本是多少？** 脚本与扩展版本号均与 `@version` 一致（当前 **0.7.2-rc.8**）。
 - **设置项有多少？** 内嵌控制面板与扩展选项页共享同一份双语 Schema，包含全部 97 项设置（支持中英文实时切换，默认面板仅展示高频核心项）。
 - **如何自定义某网站或某张图？** 悬停图片/视频按 `Alt + 点击` 可立即切换单元素反色并记住规则；或在 [`rules/site-matrix.txt`](rules/site-matrix.txt) 中按 `allow|block:all|image|video|nonweb` 增删行。
 
