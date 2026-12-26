@@ -22,14 +22,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Assemble Pages site (Docs + TDD Lab + Userscript mirrors)
+      - name: Assemble Pages site (Docs + TDD Lab + Userscript mirrors & .meta.js)
         run: |
+          set -euo pipefail
+          BASE_VER="$(node -p "require('./package.json').version.split('-')[0]")"
+          REV_COUNT="$(git rev-list --count HEAD)"
+          PRE_VER="${BASE_VER}.${REV_COUNT}"
+          echo "Stamping Pages userscript & .meta.js with pure numeric version: ${PRE_VER}"
           mkdir -p _site
           cp -r docs/* _site/
           mkdir -p _site/tdd-lab
@@ -37,6 +44,20 @@ jobs:
           cp universal-smart-invert.user.js _site/universal-smart-invert.user.js
           cp dist/variants/universal-smart-invert.image.user.js _site/universal-smart-invert.image.user.js
           cp dist/variants/universal-smart-invert.video.user.js _site/universal-smart-invert.video.user.js
+          for uf in _site/universal-smart-invert.user.js _site/universal-smart-invert.image.user.js _site/universal-smart-invert.video.user.js; do
+            node -e '
+              const fs = require("fs");
+              const [f, ver] = process.argv.slice(1);
+              const metaPath = f.replace(/\.user\.js$/, ".meta.js");
+              let s = fs.readFileSync(f, "utf8");
+              s = s.replace(/^(\/\/ @version\s+).+$/m, "$1" + ver);
+              fs.writeFileSync(f, s, "utf8");
+              const m = s.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/);
+              if (!m) throw new Error("Missing UserScript header in " + f);
+              fs.writeFileSync(metaPath, m[0] + "\n", "utf8");
+            ' "$uf" "$PRE_VER"
+          done
+          ls -lh _site/*.user.js _site/*.meta.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -116,19 +116,24 @@ jobs:
           fi
 
           if [ "$ROLLING_PRE" = "1" ]; then
-            # Stamp monotonic build number into pre-release userscript @version so Tampermonkey/Violentmonkey auto-updates from the single stable /releases/download/pre/ URL
-            PRE_VER="${PKG_VER}.${GITHUB_RUN_NUMBER}"
+            # Stamp pure numeric monotonic version (aligned with GitHub Pages mirror) & emit lightweight .meta.js files
+            BASE_VER="${PKG_VER%%-*}"
+            REV_COUNT="$(git rev-list --count HEAD)"
+            PRE_VER="${BASE_VER}.${REV_COUNT}"
             for uf in release-assets/*.user.js; do
               [ -f "$uf" ] || continue
               node -e '
                 const fs = require("fs");
                 const [f, ver] = process.argv.slice(1);
+                const metaPath = f.replace(/\.user\.js$/, ".meta.js");
                 let s = fs.readFileSync(f, "utf8");
                 s = s.replace(/^(\/\/ @version\s+).+$/m, "$1" + ver);
                 fs.writeFileSync(f, s, "utf8");
+                const m = s.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/);
+                if (m) fs.writeFileSync(metaPath, m[0] + "\n", "utf8");
               ' "$uf" "$PRE_VER"
             done
-            (cd release-assets && sha256sum universal-smart-invert*.user.js universal-smart-invert*.zip universal-smart-invert*.xpi | sort -k2 > SHA256SUMS.txt)
+            (cd release-assets && sha256sum universal-smart-invert*.user.js universal-smart-invert*.meta.js universal-smart-invert*.zip universal-smart-invert*.xpi | sort -k2 > SHA256SUMS.txt)
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -f "$TAG" "$SHA"
