@@ -3,7 +3,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
   // ==========================================
   // 1. 配置与常量定义
   // ==========================================
-  export const SCRIPT_VERSION = '0.7.2-rc.6';
+  export const SCRIPT_VERSION = '0.7.2-rc.7';
 
   // 静默日志门控: 正常浏览零控制台输出，仅当 window.__svi_debug === true 时打印诊断日志
   export function debugInfo(...args) {
