@@ -792,14 +792,17 @@ import { StatsManager } from './stats-manager.ts';
     //   所以滞后的只是"哪块该反", 反色本身仍是实时的。
     isVideo(el) { return !!(el && (el.tagName === 'VIDEO' || (el.tagName === 'CANVAS' && el.closest && el.closest('bwp-video, .bpx-player-video-wrap')))); },
 
-    // 动图判定: 优先用 v5-4 已经落库的判定原因 (animated-*), 否则退化为扩展名启发式
+    // 动图判定: 优先用已落库的动图决策记录 (animDecisions / animated-*), 否则退化为多格式扩展名/dataURI 启发式
     isAnimated(el, src) {
       try {
         const eng = (window.__svi && window.__svi.engines) ? window.__svi.engines.image : null;
+        if (eng && eng.animDecisions && src && eng.animDecisions.has(src)) return true;
         const d = (eng && eng.decisionBySrc && src) ? eng.decisionBySrc.get(src) : null;
         if (d && d.reason && String(d.reason).indexOf('animated-') === 0) return true;
       } catch (e) { /* ignore */ }
-      return /\.gif(\?|#|$)/i.test(String(src || ''));
+      const url = String(src || '');
+      if (/^data:image\/(gif|webp|apng|avif|jxl)/i.test(url)) return true;
+      return /\.(gif|apng|webp|avif|jxl)(\?|#|$)/i.test(url);
     },
 
     scheduleFor(el, src) {

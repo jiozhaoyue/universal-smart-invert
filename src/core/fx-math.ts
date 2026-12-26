@@ -207,7 +207,38 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
 
   // 动图闸门 (廉价付费判断)。**保持纯函数**: 多时刻采样的结果由调用方传入,
   // 本函数不碰 DOM、不采样。
-  const ANIM_EXT_RE = /\.(gif|apng|webp|avif)(\?|#|$)/i;
+  const ANIM_EXT_RE = /\.(gif|apng|webp|avif|jxl)(\?|#|$)/i;
+  const ANIM_DATA_RE = /^data:image\/(gif|webp|apng|avif|jxl)/i;
+
+  // 多格式 MIME 魔数探测 (纯函数): 解决服务端返回空/octet-stream 导致 WebP/APNG/AVIF/JXL 被误当 GIF 解码
+  export function sniffImageMime(bytes, fallback) {
+    try {
+      if (bytes && bytes.length >= 12) {
+        if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return 'image/gif';
+        if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+          && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return 'image/webp';
+        if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return 'image/png';
+        if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return 'image/jpeg';
+        if ((bytes[0] === 0xFF && bytes[1] === 0x0A)
+          || (bytes[4] === 0x4A && bytes[5] === 0x58 && bytes[6] === 0x4C && bytes[7] === 0x20)) return 'image/jxl';
+        if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+          const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]).toLowerCase();
+          if (brand === 'avif' || brand === 'avis' || brand === 'mif1' || brand === 'msf1') return 'image/avif';
+        }
+        if (bytes[0] === 0x42 && bytes[1] === 0x4D) return 'image/bmp';
+      }
+    } catch (e) { /* ignore */ }
+    const fb = String(fallback || '').toLowerCase();
+    if (/^image\/(gif|webp|png|apng|avif|jxl|jpeg|bmp|svg\+xml)$/.test(fb)) return fb === 'image/apng' ? 'image/png' : fb;
+    if (/\.webp(\?|#|$)/.test(fb)) return 'image/webp';
+    if (/\.apng(\?|#|$)/.test(fb)) return 'image/png';
+    if (/\.avif(\?|#|$)/.test(fb)) return 'image/avif';
+    if (/\.jxl(\?|#|$)/.test(fb)) return 'image/jxl';
+    if (/\.png(\?|#|$)/.test(fb)) return 'image/png';
+    if (/\.gif(\?|#|$)/.test(fb)) return 'image/gif';
+    if (/\.jpe?g(\?|#|$)/.test(fb)) return 'image/jpeg';
+    return 'image/gif';
+  }
 
   export function animatedProbe(el, opts) {
     const o = opts || {};
@@ -215,7 +246,7 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
       if (!el) return { animated: false, reason: 'no-el' };
       const src = o.src || (typeof getMediaSrc === 'function' ? getMediaSrc(el) : '');
       if (!src) return { animated: false, reason: 'no-src' };
-      if (/^data:image\/(gif|webp|apng|avif)/i.test(src)) return { animated: true, reason: 'data-uri' };
+      if (ANIM_DATA_RE.test(src)) return { animated: true, reason: 'data-uri' };
       if (ANIM_EXT_RE.test(src)) return { animated: true, reason: 'extension' };
       const a = o.sampleA;
       const b = o.sampleB;

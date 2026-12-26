@@ -3,8 +3,8 @@ import { savePrefs, state, updateImageFilterCss } from './state-prefs.ts';
 import { ACTIONS, actionEnabled, addManualOverride, applyInvertState, applyResolvedAction, corrections, getMediaSrc, manualOverrideKey, manualStateFor, maskPseudoAvailable, maskedDarkContext, maybeAutoCalibrate, pendingMask, processedLog, profileKey, pushUndo, recordProcessed, requestIdle, resolveStage, shapeSignature, shapeStore, showToast, siteMediaStore } from './utils-actions.ts';
 import { getSiteProfile } from './site-rules.ts';
 import { ShadowDomRegistry } from './shadow-dom.ts';
-import { analyzeSrc, buildClassifyInfo, classifySmallElement, evaluateImagePixelStats, genericMediaPrior, getEvalPrefs, gmFetchBlob, passesImagePolicy, regionByElement, regionBySrc, regionCacheClear, regionMaskKeyFor, regionMaskTake, regionReasonFor } from './image-pixels.ts';
-import { animatedProbe, animatedSpectrum, animatedStride, selectorStem } from './fx-math.ts';
+import { analyzeSrc, buildClassifyInfo, classifySmallElement, evaluateImagePixelStats, genericMediaPrior, getEvalPrefs, gmFetchBlob, passesImagePolicy, regionByElement, regionBySrc, regionCacheClear, regionCellGrid, regionGridRatio, regionMaskKeyFor, regionMaskTake, regionReasonFor } from './image-pixels.ts';
+import { animatedProbe, animatedSpectrum, animatedStride, selectorStem, sniffImageMime } from './fx-math.ts';
 import { isProvisionalDecision, localEvidence, ruleLearner } from './rule-learner.ts';
 import { RegionRenderEngine, regionRenderTryMount, regionRenderUnmount } from './media-coverage-region.ts';
 import { StatsManager } from './stats-manager.ts';
@@ -1014,48 +1014,73 @@ import { StatsManager } from './stats-manager.ts';
         if (!probe.animated) return null;
         const blob = await gmFetchBlob(src);
         if (!blob) return null;
-        const ratios = await this.decodeAnimatedSpectrum(blob);
+        const decoded = await this.decodeAnimatedSpectrum(blob, src);
+        const ratios = Array.isArray(decoded) ? decoded : (decoded && decoded.ratios);
+        const firstGrid = (decoded && decoded.firstGrid) || null;
         if (!ratios || !ratios.length) return null;
         const spec = animatedSpectrum(ratios, {
           threshold: (state.whiteThreshold || 60) / 100,
           allLightRatio: state.animAllLightRatio,
           policy: state.animMixedPolicy,
         });
-        this.animDecisions.set(src, { verdict: spec.verdict === 'invert', reason: spec.reason, at: Date.now() });
+        let verdict = spec.verdict === 'invert';
+        let reason = spec.reason;
+        // 精细抠图反色透传 (接轨 v0.7.2-rc.9 carve-light 薄亮框与 GPU matte):
+        // 多帧动图即使整帧白占比未达整图阈值 (如白框卡片动图), 只要首帧能抠出局部亮区掩码,
+        // 仍交给 RegionRenderEngine / GPU matte 局部反色。
+        if ((state.regionSegment === true || state.regionRender === true) && firstGrid) {
+          const rReason = regionReasonFor(img, firstGrid, src);
+          if (rReason === 'region') {
+            verdict = true;
+            reason = 'region';
+          }
+        }
+        this.animDecisions.set(src, { verdict: verdict, reason: reason, isRegion: reason === 'region', at: Date.now() });
         StatsManager.count('animDecoded');
-        return { decision: spec.verdict === 'invert', reason: spec.reason, spec: spec, probe: probe.reason };
+        return { decision: verdict, reason: reason, spec: spec, probe: probe.reason, animated: true };
       } catch (e) {
         return null;
       }
     }
 
     // 解全帧谱。双预算: 帧数上限 (stride 抽帧, 不是只解前 N 帧) + 毫秒上限。
-    async decodeAnimatedSpectrum(blob) {
+    async decodeAnimatedSpectrum(blob, src) {
       const cap = Math.max(4, Math.min(200, Number(state.frameSampleCap) || 60));
-      const budget = Math.max(10, Math.min(300, Number(state.animDecodeBudgetMs) || 40));
+      const budget = Math.max(40, Math.min(300, Number(state.animDecodeBudgetMs) || 120));
       const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       const now = () => ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
       let decoder = null;
       const ratios = [];
+      let firstGrid = null;
       try {
-        const type = blob.type || 'image/gif';
         const buf = await blob.arrayBuffer();
+        const type = sniffImageMime(new Uint8Array(buf.slice(0, 64)), (blob && blob.type) || src || '');
         decoder = new ImageDecoder({ data: buf, type: type });
         if (decoder.tracks && decoder.tracks.ready) {
           try { await decoder.tracks.ready; } catch (e) { /* ignore */ }
         }
         const track = decoder.tracks && decoder.tracks[0];
         const count = (track && track.frameCount) || 0;
-        // 0.7.2-rc.2 静态 .webp/.avif 只有 1 帧，严禁走动图分支提前返回，必须落回静态像素+两层局部遮罩管线
+        // 0.7.2-rc.2 静态 .webp/.avif/.jxl 只有 1 帧，严禁走动图分支提前返回，必须落回静态像素+两层局部遮罩管线
         if (count <= 1) return null;
         const stride = animatedStride(count, cap);
         const canvas = document.createElement('canvas');
         canvas.width = 16;
         canvas.height = 16;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const wantGrid = state.regionSegment === true || state.regionRender === true;
+        const gridN = wantGrid ? Math.max(8, Math.min(32, Math.round(state.regionGridN || 16))) : 0;
+        const gridCanvas = (wantGrid && gridN !== 16) ? document.createElement('canvas') : canvas;
+        if (gridCanvas !== canvas) {
+          gridCanvas.width = gridN;
+          gridCanvas.height = gridN;
+        }
+        const gridCtx = (gridCanvas !== canvas)
+          ? gridCanvas.getContext('2d', { willReadFrequently: true })
+          : ctx;
         const prefs = getEvalPrefs();
         for (let i = 0; i < count; i += stride) {
-          if (now() - t0 > budget) break; // 超预算: 用已解帧出结论 (结果仍可用, 只是采样更少)
+          if (i > 0 && now() - t0 > budget) break; // 超预算: 至少保留首帧, 用已解帧出结论
           let frame = null;
           try {
             const res = await decoder.decode({ frameIndex: i });
@@ -1065,6 +1090,14 @@ import { StatsManager } from './stats-manager.ts';
             const data = ctx.getImageData(0, 0, 16, 16).data;
             const st = evaluateImagePixelStats(data, prefs);
             if (st && typeof st.lightRatio === 'number') ratios.push(st.lightRatio);
+            if (wantGrid && !firstGrid && gridCtx) {
+              if (gridCanvas !== canvas) gridCtx.drawImage(frame, 0, 0, gridN, gridN);
+              const gData = (gridCanvas !== canvas)
+                ? gridCtx.getImageData(0, 0, gridN, gridN).data
+                : data;
+              const g = regionCellGrid(gData, gridN, prefs);
+              firstGrid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque) };
+            }
           } catch (e) {
             /* 单帧解码失败跳过, 不影响其余帧 */
           } finally {
@@ -1076,7 +1109,7 @@ import { StatsManager } from './stats-manager.ts';
       } finally {
         try { if (decoder && typeof decoder.close === 'function') decoder.close(); } catch (e) { /* ignore */ }
       }
-      return ratios;
+      return { ratios, firstGrid };
     }
 
     // v3.1 统一决策管线 (R1/R2/R4) —— 唯一决策函数, 全部处理入口共用。
