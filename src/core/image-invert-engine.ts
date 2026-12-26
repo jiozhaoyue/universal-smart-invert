@@ -246,6 +246,16 @@ import { StatsManager } from './stats-manager.ts';
         }
       });
 
+      if (typeof ShadowDomRegistry.onRoot === 'function') {
+        ShadowDomRegistry.onRoot((sr: any) => {
+          setTimeout(() => {
+            try {
+              ShadowDomRegistry.ensureShadowStyle(sr);
+              sr.querySelectorAll('img, image, input[type="image" i]').forEach((el: any) => this.processImage(el));
+            } catch (e) { /* ignore */ }
+          }, 0);
+        });
+      }
       mo.observe(document.documentElement || document.body, {
         childList: true,
         subtree: true,

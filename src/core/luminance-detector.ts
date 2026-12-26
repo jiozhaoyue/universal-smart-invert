@@ -169,6 +169,14 @@ import { getSiteProfile } from './site-rules.ts';
       } catch (err) {
         if (err.name === 'SecurityError' || (err.message && err.message.includes('tainted'))) {
           try { this._corsMap.set(video, this._videoSrcKey(video)); } catch (e2) { /* ignore */ }
+          // Recreate an untainted 16x16 sampling canvas so one tainted cross-origin video never poisons clean/CORS videos on the same page
+          try {
+            const fresh = document.createElement('canvas');
+            fresh.width = 16;
+            fresh.height = 16;
+            this.canvas = fresh;
+            this.ctx = fresh.getContext('2d', { willReadFrequently: true });
+          } catch (e3) { /* ignore */ }
           this.isCorsRestricted = true;
           debugInfo('[SmartInvert] Video is cross-origin restricted. Falling back to manual mode.');
         }

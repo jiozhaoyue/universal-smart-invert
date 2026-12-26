@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Image Formats Matrix — Universal Smart Invert TDD</title>
+  <link rel="stylesheet" href="shared/layout.css" />
+  <script src="/env-origins.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <h1>Image Formats Matrix</h1>
+      <nav class="nav"><a href="index.html" class="">Hub</a><a href="images-formats.html" class="active">Image Formats</a><a href="images-contrast-irregular.html" class="">Contrast & Irregular</a><a href="video-matrix.html" class="">Video Matrix</a><a href="svg-embed-modes.html" class="">SVG Modes</a><a href="css-shadow-canvas.html" class="">CSS / Shadow / Canvas</a><a href="cross-origin.html" class="">Cross-Origin</a></nav>
+    </header>
+    
+<div class="grid">
+  <div class="card"><h3>JPEG Real Photo (CC0)</h3><div class="stage"><img id="img-jpg-butterfly" data-tdd-case="jpg-butterfly" data-expect="keep" src="/media/real/photo-butterfly-real.jpg" alt="butterfly" /></div></div>
+  <div class="card"><h3>JPEG Dark Space (NASA PD)</h3><div class="stage"><img id="img-jpg-apollo" data-tdd-case="jpg-apollo" data-expect="keep" src="/media/real/photo-apollo17-dark-real.jpg" alt="apollo17" /></div></div>
+  <div class="card"><h3>PNG Real White Diagram (CC0)</h3><div class="stage"><img id="img-png-flac" data-tdd-case="png-flac" data-expect="invert" src="/media/real/png-flac-diagram-real.png" alt="flac" /></div></div>
+  <div class="card"><h3>PNG Multi-IDAT Layered Chunks</h3><div class="stage"><img id="img-png-multilayer" data-tdd-case="png-multilayer" data-expect="invert" src="/media/derived/png-multilayer-chunks.png" alt="multilayer" /></div></div>
+  <div class="card"><h3>PNG8 Indexed + tRNS</h3><div class="stage"><img id="img-png-indexed" data-tdd-case="png-indexed" data-expect="any" src="/media/derived/png-indexed-trns.png" alt="indexed" /></div></div>
+  <div class="card"><h3>APNG Real Public Domain (.png ext)</h3><div class="stage"><img id="img-apng-real" data-tdd-case="apng-real" data-expect="any" src="/media/real/apng-beach-ball-real.png" alt="apng-ball" /></div></div>
+  <div class="card"><h3>APNG High-Contrast (.apng ext)</h3><div class="stage"><img id="img-apng-white" data-tdd-case="apng-white" data-expect="invert-or-anim" src="/media/derived/apng-highcontrast.apng" alt="apng-white" /></div></div>
+  <div class="card"><h3>APNG Mixed Disguised (.png ext)</h3><div class="stage"><img id="img-apng-mixed" data-tdd-case="apng-mixed" data-expect="keep-or-anim" src="/media/derived/apng-mixed-disguised.png" alt="apng-mixed" /></div></div>
+  <div class="card"><h3>GIF Static White Chart</h3><div class="stage"><img id="img-gif-static" data-tdd-case="gif-static" data-expect="invert" src="/media/derived/gif-static-white-chart.gif" alt="gif-static" /></div></div>
+  <div class="card"><h3>GIF Animated White Slides</h3><div class="stage"><img id="img-gif-anim-white" data-tdd-case="gif-anim-white" data-expect="invert-or-anim" src="/media/derived/gif-anim-white-slides.gif" alt="gif-anim-white" /></div></div>
+  <div class="card"><h3>GIF Animated Mixed Contrast</h3><div class="stage"><img id="img-gif-anim-mixed" data-tdd-case="gif-anim-mixed" data-expect="keep" src="/media/derived/gif-anim-mixed-contrast.gif" alt="gif-anim-mixed" /></div></div>
+  <div class="card"><h3>GIF Real Public Domain Loader</h3><div class="stage"><img id="img-gif-pd" data-tdd-case="gif-pd" data-expect="any" src="/media/real/gif-loading-pd-real.gif" alt="gif-pd" /></div></div>
+  <div class="card"><h3>WebP Static White Doc</h3><div class="stage"><img id="img-webp-static-white" data-tdd-case="webp-static-white" data-expect="invert" src="/media/derived/webp-static-white-doc.webp" alt="webp-static-white" /></div></div>
+  <div class="card"><h3>WebP Static Real Photo</h3><div class="stage"><img id="img-webp-static-photo" data-tdd-case="webp-static-photo" data-expect="keep" src="/media/derived/webp-static-photo.webp" alt="webp-static-photo" /></div></div>
+  <div class="card"><h3>WebP Animated High-Contrast</h3><div class="stage"><img id="img-webp-anim-white" data-tdd-case="webp-anim-white" data-expect="invert-or-anim" src="/media/derived/webp-anim-white-highcontrast.webp" alt="webp-anim-white" /></div></div>
+  <div class="card"><h3>WebP Animated Irregular Alpha</h3><div class="stage"><img id="img-webp-anim-alpha" data-tdd-case="webp-anim-alpha" data-expect="any" src="/media/derived/webp-anim-irregular-alpha.webp" alt="webp-anim-alpha" /></div></div>
+  <div class="card"><h3>AVIF Static White Doc</h3><div class="stage"><img id="img-avif-white" data-tdd-case="avif-white" data-expect="invert" src="/media/derived/avif-static-white-doc.avif" alt="avif-white" /></div></div>
+  <div class="card"><h3>AVIF Static Real Photo</h3><div class="stage"><img id="img-avif-photo" data-tdd-case="avif-photo" data-expect="keep" src="/media/derived/avif-static-photo.avif" alt="avif-photo" /></div></div>
+  <div class="card"><h3>&lt;picture&gt; + srcset (WebP/PNG)</h3><div class="stage"><picture><source srcset="/media/derived/webp-static-white-doc.webp" type="image/webp" /><img id="img-picture-srcset" data-tdd-case="picture-srcset" data-expect="invert" src="/media/derived/png-white-text-doc.png" alt="picture" /></picture></div></div>
+  <div class="card"><h3>Blob URL Dynamic Image</h3><div class="stage"><img id="img-blob-url" data-tdd-case="blob-url" data-expect="invert" alt="blob" /></div></div>
+</div>
+
+  </div>
+  <script src="shared/harness.js"></script>
+  <script>
+fetch('/media/derived/png-white-text-doc.png').then(r => r.blob()).then(b => {
+  document.getElementById('img-blob-url').src = URL.createObjectURL(b);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>SVG Embed Modes — Universal Smart Invert TDD</title>
+  <link rel="stylesheet" href="shared/layout.css" />
+  <script src="/env-origins.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <h1>SVG Embed Modes</h1>
+      <nav class="nav"><a href="index.html" class="">Hub</a><a href="images-formats.html" class="">Image Formats</a><a href="images-contrast-irregular.html" class="">Contrast & Irregular</a><a href="video-matrix.html" class="">Video Matrix</a><a href="svg-embed-modes.html" class="active">SVG Modes</a><a href="css-shadow-canvas.html" class="">CSS / Shadow / Canvas</a><a href="cross-origin.html" class="">Cross-Origin</a></nav>
+    </header>
+    
+<div class="grid">
+  <div class="card"><h3>&lt;img&gt; White Flowchart SVG</h3><div class="stage"><img id="svg-img-flow" data-tdd-case="svg-img-flow" data-expect="invert" src="/media/svg/svg-white-flowchart.svg" alt="svg-flow" /></div></div>
+  <div class="card"><h3>&lt;img&gt; Irregular Wave SVG</h3><div class="stage"><img id="svg-img-wave" data-tdd-case="svg-img-wave" data-expect="region-or-any" src="/media/svg/svg-irregular-wave.svg" alt="svg-wave" /></div></div>
+  <div class="card"><h3>&lt;img&gt; No-Size Camo SVG</h3><div class="stage"><img id="svg-img-nosize" data-tdd-case="svg-img-nosize" data-expect="invert" src="/media/svg/svg-nosize-camo.svg" style="width:260px;height:140px" alt="svg-nosize" /></div></div>
+  <div class="card"><h3>&lt;img&gt; Dark Vector Logo SVG (Keep)</h3><div class="stage"><img id="svg-img-dark" data-tdd-case="svg-img-dark" data-expect="keep" src="/media/svg/svg-dark-logo.svg" alt="svg-dark" /></div></div>
+  <div class="card"><h3>&lt;img&gt; Real CC0 Euler Diagram SVG</h3><div class="stage"><img id="svg-img-euler" data-tdd-case="svg-img-euler" data-expect="any" src="/media/real/svg-diagram-real.svg" style="width:220px;height:220px" alt="svg-euler" /></div></div>
+  <div class="card"><h3>Inline &lt;svg&gt; White Diagram</h3><div class="stage">
+    <svg id="svg-inline-white" data-tdd-case="svg-inline-white" data-expect="any" xmlns="http://www.w3.org/2000/svg" width="280" height="160" viewBox="0 0 280 160">
+      <rect width="280" height="160" fill="#ffffff"/>
+      <rect x="20" y="30" width="240" height="100" rx="8" fill="#f1f5f9" stroke="#0f172a" stroke-width="2"/>
+      <text x="140" y="86" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#0f172a">Inline White SVG</text>
+    </svg>
+  </div></div>
+  <div class="card"><h3>&lt;object&gt; Embedded SVG</h3><div class="stage"><object id="svg-object" data-tdd-case="svg-object" data-expect="any" type="image/svg+xml" data="/media/svg/svg-white-flowchart.svg" width="280" height="150"></object></div></div>
+  <div class="card"><h3>CSS background-image SVG</h3><div class="stage"><div id="svg-css-bg" data-tdd-case="svg-css-bg" data-expect="invert" class="bg-box" style="background-image:url('/media/svg/svg-white-flowchart.svg')"></div></div></div>
+  <div class="card"><h3>&lt;svg&gt; Wrapping Raster &lt;image&gt;</h3><div class="stage">
+    <svg id="svg-nested-image" data-tdd-case="svg-nested-image" data-expect="any" xmlns="http://www.w3.org/2000/svg" width="280" height="180" viewBox="0 0 280 180">
+      <image href="/media/derived/png-white-text-doc.png" width="280" height="180" />
+    </svg>
+  </div></div>
+</div>
+
+  </div>
+  <script src="shared/harness.js"></script>
+  
+</body>
+</html>

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>CSS / Shadow DOM / Canvas / SPA — Universal Smart Invert TDD</title>
+  <link rel="stylesheet" href="shared/layout.css" />
+  <script src="/env-origins.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <h1>CSS / Shadow DOM / Canvas / SPA</h1>
+      <nav class="nav"><a href="index.html" class="">Hub</a><a href="images-formats.html" class="">Image Formats</a><a href="images-contrast-irregular.html" class="">Contrast & Irregular</a><a href="video-matrix.html" class="">Video Matrix</a><a href="svg-embed-modes.html" class="">SVG Modes</a><a href="css-shadow-canvas.html" class="active">CSS / Shadow / Canvas</a><a href="cross-origin.html" class="">Cross-Origin</a></nav>
+    </header>
+    
+<div class="grid">
+  <div class="card"><h3>CSS background-image (White Doc PNG)</h3><div class="stage"><div id="css-bg-white" data-tdd-case="css-bg-white" data-expect="invert" class="bg-box" style="background-image:url('/media/derived/png-white-text-doc.png')"></div></div></div>
+  <div class="card"><h3>CSS background-image (Real Photo JPEG)</h3><div class="stage"><div id="css-bg-photo" data-tdd-case="css-bg-photo" data-expect="keep" class="bg-box" style="background-image:url('/media/real/photo-butterfly-real.jpg')"></div></div></div>
+  <div class="card"><h3>CSS ::before Pseudo-Element Media</h3><div class="stage"><div id="css-pseudo-bg" data-tdd-case="css-pseudo-bg" data-expect="any" class="pseudo-bg"></div></div></div>
+  <div class="card"><h3>Open Shadow DOM (Image + SVG)</h3><div class="stage"><div id="shadow-host"></div></div></div>
+  <div class="card"><h3>2D Canvas Painted White Document</h3><div class="stage"><canvas id="canvas-white-doc" data-tdd-case="canvas-white-doc" data-expect="any" width="280" height="180"></canvas></div></div>
+  <div class="card"><h3>Dynamic SPA Late-Injected Media</h3><div class="stage" id="spa-mount-point"><span class="meta">Mounting...</span></div></div>
+</div>
+
+  </div>
+  <script src="shared/harness.js"></script>
+  <script>
+(function () {
+  const host = document.getElementById('shadow-host');
+  const sr = host.attachShadow({ mode: 'open' });
+  sr.innerHTML = '<img id="shadow-white-img" data-tdd-case="shadow-white-img" data-expect="invert" src="/media/derived/png-white-text-doc.png" style="max-width:260px;display:block;border-radius:6px" />';
+
+  const cv = document.getElementById('canvas-white-doc');
+  const ctx = cv.getContext('2d');
+  const img = new Image();
+  img.onload = () => ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  img.src = '/media/derived/png-white-text-doc.png';
+
+  setTimeout(() => {
+    const mp = document.getElementById('spa-mount-point');
+    mp.innerHTML = '';
+    const dyn = document.createElement('img');
+    dyn.id = 'spa-late-img';
+    dyn.setAttribute('data-tdd-case', 'spa-late-img');
+    dyn.setAttribute('data-expect', 'invert');
+    dyn.src = '/media/real/png-diagram-arch-real.png';
+    mp.appendChild(dyn);
+  }, 350);
+})();
+</script>
+</body>
+</html>

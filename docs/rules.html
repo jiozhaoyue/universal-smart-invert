@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>规则矩阵与 FAQ — Universal Smart Invert</title>
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <div class="brand">
+        <span>Universal Smart Invert</span>
+        <span class="badge">v0.7.2-rc.9</span>
+      </div>
+      <nav class="site-nav">
+        <a href="index.html" class="" data-zh="总览" data-en="Overview">总览</a><a href="architecture.html" class="" data-zh="架构与算法" data-en="Architecture">架构与算法</a><a href="tdd.html" class="" data-zh="实物 TDD 与 CI" data-en="Real-Media TDD">实物 TDD 与 CI</a><a href="rules.html" class="active" data-zh="规则矩阵与 FAQ" data-en="Rules & FAQ">规则矩阵与 FAQ</a>
+        <a href="https://github.com/jiozhaoyue/universal-smart-invert" target="_blank" rel="noopener">GitHub</a>
+        <button id="lang-toggle" class="lang-btn" type="button">English</button>
+      </nav>
+    </header>
+    
+<section class="hero">
+  <h1 data-zh="二维规则矩阵、快捷键与常见问题" data-en="2D Site Rules Matrix, Shortcuts &amp; FAQ">二维规则矩阵、快捷键与常见问题</h1>
+  <p data-zh="统一在 <code>rules/site-matrix.txt</code> 维护站点级与维度级黑白名单，零硬编码分类。" data-en="All site-level and dimension-level allow/block rules live in <code>rules/site-matrix.txt</code> with zero hardcoded categories.">统一在 <code>rules/site-matrix.txt</code> 维护站点级与维度级黑白名单，零硬编码分类。</p>
+</section>
+
+<h2 data-zh="规则语法" data-en="Rule Syntax">规则语法</h2>
+<pre><code># Format: &lt;allow|block&gt;:&lt;all|image|video|nonweb&gt; &lt;pattern&gt;
+block:all      *.example-nsfw.com
+block:image    unsplash.com
+allow:nonweb   *.svg
+allow:video    bilibili.com</code></pre>
+
+<div class="grid">
+  <div class="card">
+    <h3 data-zh="单元素快速覆盖" data-en="Per-Element Instant Override">单元素快速覆盖</h3>
+    <p data-zh="悬停任意图片或视频按 <code>Alt + 点击</code> 立即切换反色并写入本地学习规则，手动结论永久优先于自动检测。" data-en="Hover any image or video and press <code>Alt + Click</code> to toggle inversion and persist the override—manual decisions always take precedence.">悬停任意图片或视频按 <code>Alt + 点击</code> 立即切换反色并写入本地学习规则，手动结论永久优先于自动检测。</p>
+  </div>
+  <div class="card">
+    <h3 data-zh="97 项双语配置" data-en="97 Bilingual Settings">97 项双语配置</h3>
+    <p data-zh="油猴内嵌面板、MV3 Popup 与扩展 Options 页共享同一份中/英文双语 Schema，支持实时语言切换与 JSON 导入导出。" data-en="Userscript panel, MV3 popup, and options page share one unified bilingual schema with live language switching and JSON import/export.">油猴内嵌面板、MV3 Popup 与扩展 Options 页共享同一份中/英文双语 Schema，支持实时语言切换与 JSON 导入导出。</p>
+  </div>
+</div>
+
+    <footer class="site-footer">
+      <span data-zh="开源协议：AGPL-3.0-or-later · 纯源码同构 TypeScript 构建" data-en="License: AGPL-3.0-or-later · Pure-Source Isomorphic TypeScript">开源协议：AGPL-3.0-or-later · 纯源码同构 TypeScript 构建</span>
+      <span><a href="https://github.com/jiozhaoyue/universal-smart-invert/releases/latest">Releases</a> · <a href="tdd-lab/pages/index.html" data-zh="在线 TDD 实物沙盒" data-en="Online TDD Fixture Lab">在线 TDD 实物沙盒</a></span>
+    </footer>
+  </div>
+  <script src="assets/i18n.js"></script>
+</body>
+</html>

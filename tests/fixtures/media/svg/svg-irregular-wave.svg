@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="220" viewBox="0 0 400 220">
+  <rect width="400" height="220" fill="#0b1120"/>
+  <path d="M25,115 C45,25 160,15 215,75 C275,135 355,40 375,125 C390,195 250,210 170,185 C85,160 10,185 25,115 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="195" y="128" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f172a">Irregular White Wave</text>
+</svg>

@@ -27,6 +27,8 @@ jobs:
         run: npm test
       - name: Verify 3 runtime variants (tree-shaken)
         run: npm run test:variants
+      - name: Verify tracked real-media binary fixtures & multi-origin contract
+        run: npm run test:fixtures
       - name: Pack & verify deterministic Chromium ZIP + Firefox XPI archives
         run: npm run pack
       - name: Lint Firefox MV3 manifest (0 errors, 0 warnings)
@@ -61,11 +63,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Run real unpacked MV3 Extension E2E in Chromium
+      - name: Run real-media multi-origin TDD E2E in Chromium
         env:
           SVI_REQUIRE_CHROME: '1'
           SVI_CHROME_NO_SANDBOX: '1'
         run: |
           CHROME_BIN="$(which google-chrome || which chromium-browser || which chromium)"
           echo "Using Chrome: $CHROME_BIN ($($CHROME_BIN --version))"
+          SVI_CHROME_PATH="$CHROME_BIN" xvfb-run -a --server-args="-screen 0 1440x1200x24" npm run test:tdd:e2e
+      - name: Run real unpacked MV3 Extension E2E in Chromium
+        env:
+          SVI_REQUIRE_CHROME: '1'
+          SVI_CHROME_NO_SANDBOX: '1'
+        run: |
+          CHROME_BIN="$(which google-chrome || which chromium-browser || which chromium)"
           SVI_CHROME_PATH="$CHROME_BIN" xvfb-run -a --server-args="-screen 0 1280x900x24" node test-extension.js

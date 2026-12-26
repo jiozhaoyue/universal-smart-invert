@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Video Matrix (MP4 & WebM) — Universal Smart Invert TDD</title>
+  <link rel="stylesheet" href="shared/layout.css" />
+  <script src="/env-origins.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <h1>Video Matrix (MP4 & WebM)</h1>
+      <nav class="nav"><a href="index.html" class="">Hub</a><a href="images-formats.html" class="">Image Formats</a><a href="images-contrast-irregular.html" class="">Contrast & Irregular</a><a href="video-matrix.html" class="active">Video Matrix</a><a href="svg-embed-modes.html" class="">SVG Modes</a><a href="css-shadow-canvas.html" class="">CSS / Shadow / Canvas</a><a href="cross-origin.html" class="">Cross-Origin</a></nav>
+    </header>
+    
+<div class="grid">
+  <div class="card"><h3>White PPT Video (H.264 MP4)</h3><div class="stage"><video id="vid-white-mp4" data-tdd-case="vid-white-mp4" data-expect="invert" src="/media/video/video-white-ppt.mp4" muted loop playsinline autoplay width="360" height="240"></video></div></div>
+  <div class="card"><h3>White PPT Video (VP9 WebM)</h3><div class="stage"><video id="vid-white-webm" data-tdd-case="vid-white-webm" data-expect="invert" src="/media/video/video-white-ppt.webm" muted loop playsinline autoplay width="360" height="240"></video></div></div>
+  <div class="card"><h3>Dark-to-White Fade Transition (MP4)</h3><div class="stage"><video id="vid-fade-mp4" data-tdd-case="vid-fade-mp4" data-expect="invert-after-fade" src="/media/video/video-dark-to-white-fade.mp4" muted loop playsinline autoplay width="360" height="240"></video></div></div>
+  <div class="card"><h3>High-Contrast 50/50 Split Video (MP4)</h3><div class="stage"><video id="vid-split-mp4" data-tdd-case="vid-split-mp4" data-expect="region-or-invert" src="/media/video/video-highcontrast-split.mp4" muted loop playsinline autoplay width="360" height="225"></video></div></div>
+  <div class="card"><h3>Irregular 9:16 Vertical Video (MP4)</h3><div class="stage"><video id="vid-irregular-mp4" data-tdd-case="vid-irregular-mp4" data-expect="region-or-any" src="/media/video/video-irregular-vertical.mp4" muted loop playsinline autoplay width="180" height="320" style="object-fit:contain"></video></div></div>
+  <div class="card"><h3>Real CC0 Live-Action Video (MP4, No False Invert)</h3><div class="stage"><video id="vid-real-mp4" data-tdd-case="vid-real-mp4" data-expect="keep" src="/media/video/video-real-scene.mp4" muted loop playsinline autoplay width="360" height="270"></video></div></div>
+  <div class="card"><h3>Video with White Poster (Paused)</h3><div class="stage"><video id="vid-light-poster" data-tdd-case="vid-light-poster" data-expect="poster-light" src="/media/video/video-real-scene.mp4" poster="/media/derived/png-white-text-doc.png" muted preload="metadata" width="360" height="240"></video></div></div>
+</div>
+
+  </div>
+  <script src="shared/harness.js"></script>
+  
+<script>
+(function () {
+  const only = new URLSearchParams(location.search).get("only");
+  if (!only) return;
+  document.querySelectorAll(".card").forEach((c) => {
+    if (!c.querySelector("#" + only)) c.remove();
+  });
+})();
+</script>
+</body>
+</html>

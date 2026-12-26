@@ -55,7 +55,32 @@ import { isExtensionMode } from '../platform/runtime.ts';
   // Shadow DOM 注册表: attachShadow 幂等补丁 + 既有开放根收集 + 有界遍历
   export const ShadowDomRegistry = {
     roots: new Set(),
+    listeners: new Set(),
     patched: false,
+
+    ensureShadowStyle(root: any) {
+      try {
+        if (!root || typeof root.querySelector !== 'function') return;
+        if (root.querySelector('style[data-svi-shadow-style]')) return;
+        const st = document.createElement('style');
+        st.setAttribute('data-svi-shadow-style', '1');
+        st.textContent = '[data-svi-inverted="true"],[data-svi-bginv="true"]{filter:var(--svi-img-filter,invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.9)) !important;}';
+        root.appendChild(st);
+      } catch (e) { /* ignore */ }
+    },
+
+    onRoot(cb: any) {
+      if (typeof cb === 'function') this.listeners.add(cb);
+    },
+
+    _registerRoot(root: any, host: any) {
+      if (!root || isForeignExtensionHost(host)) return;
+      this.roots.add(root);
+      this.ensureShadowStyle(root);
+      for (const cb of this.listeners) {
+        try { cb(root); } catch (e) { /* ignore */ }
+      }
+    },
 
     install() {
       if (this.patched) return;
@@ -67,7 +92,7 @@ import { isExtensionMode } from '../platform/runtime.ts';
         Element.prototype.attachShadow = function (...args) {
           const root = original.apply(this, args);
           try {
-            if (root && !isForeignExtensionHost(this)) registry.roots.add(root);
+            registry._registerRoot(root, this);
           } catch (e) { /* ignore */ }
           return root;
         };
@@ -86,7 +111,7 @@ import { isExtensionMode } from '../platform/runtime.ts';
         const n = Math.min(all.length, cap);
         for (let i = 0; i < n; i++) {
           const sr = all[i].shadowRoot;
-          if (sr && !isForeignExtensionHost(all[i])) this.roots.add(sr);
+          if (sr) this._registerRoot(sr, all[i]);
         }
       } catch (e) { /* ignore */ }
     },

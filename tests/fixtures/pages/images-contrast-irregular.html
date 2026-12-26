@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>High-Contrast & Irregular Shapes — Universal Smart Invert TDD</title>
+  <link rel="stylesheet" href="shared/layout.css" />
+  <script src="/env-origins.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <h1>High-Contrast & Irregular Shapes</h1>
+      <nav class="nav"><a href="index.html" class="">Hub</a><a href="images-formats.html" class="">Image Formats</a><a href="images-contrast-irregular.html" class="active">Contrast & Irregular</a><a href="video-matrix.html" class="">Video Matrix</a><a href="svg-embed-modes.html" class="">SVG Modes</a><a href="css-shadow-canvas.html" class="">CSS / Shadow / Canvas</a><a href="cross-origin.html" class="">Cross-Origin</a></nav>
+    </header>
+    
+<div class="grid">
+  <div class="card"><h3>White Document with Typography &amp; Formula</h3><div class="stage"><img id="ci-white-doc" data-tdd-case="ci-white-doc" data-expect="invert" src="/media/derived/png-white-text-doc.png" alt="doc" /></div></div>
+  <div class="card"><h3>50/50 High-Contrast Split (White Slide + Real Photo)</h3><div class="stage"><img id="ci-split" data-tdd-case="ci-split" data-expect="region-or-invert" src="/media/derived/png-highcontrast-split.png" alt="split" /></div></div>
+  <div class="card"><h3>Irregular Star White Blob over NASA Dark Space</h3><div class="stage"><img id="ci-irregular-star" data-tdd-case="ci-irregular-star" data-expect="region-or-keep" src="/media/derived/png-irregular-star-blob.png" alt="irregular-star" /></div></div>
+  <div class="card"><h3>Transparent Irregular Silhouette PNG32</h3><div class="stage"><img id="ci-alpha-irregular" data-tdd-case="ci-alpha-irregular" data-expect="any" src="/media/derived/png-transparent-irregular.png" alt="alpha-irregular" /></div></div>
+  <div class="card"><h3>Real CC0 Climate Chart (Wikimedia)</h3><div class="stage"><img id="ci-climate-real" data-tdd-case="ci-climate-real" data-expect="invert" src="/media/real/png-diagram-climate-real.png" alt="climate" /></div></div>
+  <div class="card"><h3>Real CC0 Planet Nine White Diagram</h3><div class="stage"><img id="ci-planet-real" data-tdd-case="ci-planet-real" data-expect="invert" src="/media/real/png-planet-white-real.png" alt="planet" /></div></div>
+</div>
+
+  </div>
+  <script src="shared/harness.js"></script>
+  
+</body>
+</html>

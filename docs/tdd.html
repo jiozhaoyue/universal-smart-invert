@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>实物 TDD 与 CI — Universal Smart Invert</title>
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="site-header">
+      <div class="brand">
+        <span>Universal Smart Invert</span>
+        <span class="badge">v0.7.2-rc.9</span>
+      </div>
+      <nav class="site-nav">
+        <a href="index.html" class="" data-zh="总览" data-en="Overview">总览</a><a href="architecture.html" class="" data-zh="架构与算法" data-en="Architecture">架构与算法</a><a href="tdd.html" class="active" data-zh="实物 TDD 与 CI" data-en="Real-Media TDD">实物 TDD 与 CI</a><a href="rules.html" class="" data-zh="规则矩阵与 FAQ" data-en="Rules & FAQ">规则矩阵与 FAQ</a>
+        <a href="https://github.com/jiozhaoyue/universal-smart-invert" target="_blank" rel="noopener">GitHub</a>
+        <button id="lang-toggle" class="lang-btn" type="button">English</button>
+      </nav>
+    </header>
+    
+<section class="hero">
+  <h1 data-zh="一切以实物为准的 TDD 测试架构" data-en="Real-Fixture TDD Architecture &amp; Cloud CI">一切以实物为准的 TDD 测试架构</h1>
+  <p data-zh="告别手工伪造 SVG 色块：39 份跟踪入仓的 CC0 / Public Domain 真实二进制素材 + 三源跨域本地 HTTP 服务器 + 6 套无头 Chromium 真浏览器 E2E，全部在 GitHub Actions 云 CI 自动运行。" data-en="No synthetic toy mocks: 39 tracked CC0 / Public Domain real binary media files + a 3-origin cross-origin HTTP server + 6 real headless Chromium E2E suites running automatically in GitHub Actions CI.">告别手工伪造 SVG 色块：39 份跟踪入仓的 CC0 / Public Domain 真实二进制素材 + 三源跨域本地 HTTP 服务器 + 6 套无头 Chromium 真浏览器 E2E，全部在 GitHub Actions 云 CI 自动运行。</p>
+</section>
+
+<h2 data-zh="三源跨域模拟架构" data-en="3-Origin Cross-Origin Sandbox">三源跨域模拟架构</h2>
+<table>
+  <thead><tr><th data-zh="源角色" data-en="Origin Role">源角色</th><th data-zh="响应头策略" data-en="Header Policy">响应头策略</th><th data-zh="实测覆盖场景" data-en="Verified Scenarios">实测覆盖场景</th></tr></thead>
+  <tbody>
+    <tr><td><code>Origin A (sameOrigin)</code></td><td data-zh="同源 + HTTP 206 Range" data-en="Same-Origin + HTTP 206 Range">同源 + HTTP 206 Range</td><td data-zh="6 个多文件专题页、全格式图/动图/视频、Shadow DOM、Canvas、SPA、同源 iframe" data-en="6 modular pages, all formats, Shadow DOM, Canvas, SPA, same-origin iframe">6 个多文件专题页、全格式图/动图/视频、Shadow DOM、Canvas、SPA、同源 iframe</td></tr>
+    <tr><td><code>Origin B (crossNoCors)</code></td><td data-zh="无 Access-Control-Allow-Origin" data-en="No Access-Control-Allow-Origin">无 Access-Control-Allow-Origin</td><td data-zh="真实触发浏览器 SecurityError Tainted Canvas，验证图片与视频安全降级与画布隔离" data-en="Triggers authentic browser SecurityError tainted canvas for image &amp; video degradation">真实触发浏览器 SecurityError Tainted Canvas，验证图片与视频安全降级与画布隔离</td></tr>
+    <tr><td><code>Origin C (crossCors)</code></td><td data-zh="ACAO: * + Range 预检头" data-en="ACAO: * + Range Preflight Headers">ACAO: * + Range 预检头</td><td data-zh="crossorigin=anonymous 图片、无固有尺寸 GitHub Camo SVG、跨域视频解码" data-en="crossorigin=anonymous images, no-size camo SVG, cross-origin video decoding">crossorigin=anonymous 图片、无固有尺寸 GitHub Camo SVG、跨域视频解码</td></tr>
+  </tbody>
+</table>
+
+<h2 data-zh="入仓素材格式覆盖（39 份 · 2.0 MiB · CC0 / Public Domain）" data-en="Tracked Fixture Matrix (39 Files · 2.0 MiB · CC0 / Public Domain)">入仓素材格式覆盖（39 份 · 2.0 MiB · CC0 / Public Domain）</h2>
+<table>
+  <thead><tr><th data-zh="格式家族" data-en="Format Family">格式家族</th><th data-zh="覆盖明细" data-en="Coverage Details">覆盖明细</th></tr></thead>
+  <tbody>
+    <tr><td><strong>JPEG</strong></td><td data-zh="Wikimedia CC0 蝴蝶微距、秋花实拍、NASA 公共领域 Apollo 17 深空照片（防误反基准）" data-en="Wikimedia CC0 macro butterfly &amp; flowers, NASA Public Domain Apollo 17 deep space (anti-false-invert)">Wikimedia CC0 蝴蝶微距、秋花实拍、NASA 公共领域 Apollo 17 深空照片（防误反基准）</td></tr>
+    <tr><td><strong>PNG / APNG</strong></td><td data-zh="白底科学图表、透明灰度图、高对比文档、50/50 分屏、不规则星形白块、透明不规则 PNG32、7-IDAT 多层元数据 PNG、8-bit 索引 PNG8+tRNS、真实公共领域 APNG 与 .png 伪装 APNG" data-en="White diagrams, graya transparent, white text doc, 50/50 split, irregular star blob, PNG32 alpha, 7-IDAT layered PNG, PNG8+tRNS, real PD APNG &amp; .png-disguised APNG">白底科学图表、透明灰度图、高对比文档、50/50 分屏、不规则星形白块、透明不规则 PNG32、7-IDAT 多层元数据 PNG、8-bit 索引 PNG8+tRNS、真实公共领域 APNG 与 .png 伪装 APNG</td></tr>
+    <tr><td><strong>GIF</strong></td><td data-zh="静态白底图表、全白动图、暗/亮混合对比动图、不规则透明动图、公共领域加载动图" data-en="Static white chart, all-white animated slides, mixed-contrast animation, irregular alpha animation, PD loader">静态白底图表、全白动图、暗/亮混合对比动图、不规则透明动图、公共领域加载动图</td></tr>
+    <tr><td><strong>WebP / AVIF</strong></td><td data-zh="静态白底文档与实拍照片（验证不误走动图分支）、VP8X+ANIM+ANMF 高对比动图与不规则透明动图 WebP、静态 AVIF" data-en="Static white doc &amp; photo (static pipeline verification), VP8X+ANIM+ANMF animated WebP (high-contrast &amp; alpha), static AVIF">静态白底文档与实拍照片（验证不误走动图分支）、VP8X+ANIM+ANMF 高对比动图与不规则透明动图 WebP、静态 AVIF</td></tr>
+    <tr><td><strong>SVG</strong></td><td data-zh="内联 &lt;svg&gt;、&lt;img&gt;、&lt;object&gt;、CSS background-image、&lt;svg&gt;&lt;image&gt;、无尺寸 Camo SVG、不规则波浪、暗色徽章、CC0 欧拉图" data-en="Inline &lt;svg&gt;, &lt;img&gt;, &lt;object&gt;, CSS background-image, &lt;svg&gt;&lt;image&gt;, no-size camo, irregular wave, dark logo, CC0 Euler">内联 &lt;svg&gt;、&lt;img&gt;、&lt;object&gt;、CSS background-image、&lt;svg&gt;&lt;image&gt;、无尺寸 Camo SVG、不规则波浪、暗色徽章、CC0 欧拉图</td></tr>
+    <tr><td><strong>MP4 / WebM</strong></td><td data-zh="H.264 与 VP9 白底 PPT、暗转白平滑渐白转场、50/50 高对比分屏、9:16 不规则竖屏、CC0 真实赛事剪辑短视频" data-en="H.264 &amp; VP9 white PPT, dark-to-white smooth fade, 50/50 split, 9:16 irregular portrait, CC0 live-action clips">H.264 与 VP9 白底 PPT、暗转白平滑渐白转场、50/50 高对比分屏、9:16 不规则竖屏、CC0 真实赛事剪辑短视频</td></tr>
+  </tbody>
+</table>
+
+<h2 data-zh="本地运行命令" data-en="Run Locally">本地运行命令</h2>
+<pre><code>npm run test:fixtures   # 39 份二进制魔数/容器/SHA256/协议与三源服务器契约测试
+npm run test:tdd:e2e    # 无头 Chromium 6 套件多源跨域实物 E2E
+npm run fixtures:serve  # 启动本地 3 端口沙盒，打开 http://127.0.0.1:8780/pages/index.html</code></pre>
+
+    <footer class="site-footer">
+      <span data-zh="开源协议：AGPL-3.0-or-later · 纯源码同构 TypeScript 构建" data-en="License: AGPL-3.0-or-later · Pure-Source Isomorphic TypeScript">开源协议：AGPL-3.0-or-later · 纯源码同构 TypeScript 构建</span>
+      <span><a href="https://github.com/jiozhaoyue/universal-smart-invert/releases/latest">Releases</a> · <a href="tdd-lab/pages/index.html" data-zh="在线 TDD 实物沙盒" data-en="Online TDD Fixture Lab">在线 TDD 实物沙盒</a></span>
+    </footer>
+  </div>
+  <script src="assets/i18n.js"></script>
+</body>
+</html>

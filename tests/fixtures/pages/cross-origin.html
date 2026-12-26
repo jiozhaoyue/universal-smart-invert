@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Multi-Origin Cross-Origin Simulation — Universal Smart Invert TDD</title>
+  <link rel="stylesheet" href="shared/layout.css" />
+  <script src="/env-origins.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <h1>Multi-Origin Cross-Origin Simulation</h1>
+      <nav class="nav"><a href="index.html" class="">Hub</a><a href="images-formats.html" class="">Image Formats</a><a href="images-contrast-irregular.html" class="">Contrast & Irregular</a><a href="video-matrix.html" class="">Video Matrix</a><a href="svg-embed-modes.html" class="">SVG Modes</a><a href="css-shadow-canvas.html" class="">CSS / Shadow / Canvas</a><a href="cross-origin.html" class="active">Cross-Origin</a></nav>
+    </header>
+    
+<div class="grid">
+  <div class="card"><h3>Cross-Origin NO-CORS Image (Tainted Canvas)</h3><div class="stage"><img id="x-nocors-white" data-tdd-case="x-nocors-white" data-expect="degrade-or-invert" data-origin="nocors" data-origin-src="/media/derived/png-white-text-doc.png" alt="nocors-white" /></div></div>
+  <div class="card"><h3>Cross-Origin NO-CORS Photo (Keep)</h3><div class="stage"><img id="x-nocors-photo" data-tdd-case="x-nocors-photo" data-expect="keep" data-origin="nocors" data-origin-src="/media/real/photo-butterfly-real.jpg" alt="nocors-photo" /></div></div>
+  <div class="card"><h3>Cross-Origin CORS Image (anonymous)</h3><div class="stage"><img id="x-cors-white" data-tdd-case="x-cors-white" data-expect="invert" crossorigin="anonymous" data-origin="cors" data-origin-src="/media/derived/png-white-text-doc.png" alt="cors-white" /></div></div>
+  <div class="card"><h3>Cross-Origin CORS No-Size SVG (Camo)</h3><div class="stage"><img id="x-cors-nosize-svg" data-tdd-case="x-cors-nosize-svg" data-expect="invert" crossorigin="anonymous" data-origin="cors" data-origin-src="/media/svg/svg-nosize-camo.svg" style="width:260px;height:140px" alt="cors-nosize-svg" /></div></div>
+  <div class="card"><h3>Cross-Origin CORS 50/50 Split PNG</h3><div class="stage"><img id="x-cors-split" data-tdd-case="x-cors-split" data-expect="region-or-invert" crossorigin="anonymous" data-origin="cors" data-origin-src="/media/derived/png-highcontrast-split.png" alt="cors-split" /></div></div>
+  <div class="card"><h3>Cross-Origin NO-CORS Video (Tainted)</h3><div class="stage"><video id="x-nocors-video" data-tdd-case="x-nocors-video" data-expect="any" data-origin="nocors" data-origin-src="/media/video/video-white-ppt.mp4" muted loop playsinline autoplay width="320" height="213"></video></div></div>
+  <div class="card"><h3>Cross-Origin CORS Video (anonymous)</h3><div class="stage"><video id="x-cors-video" data-tdd-case="x-cors-video" data-expect="invert" crossorigin="anonymous" data-origin="cors" data-origin-src="/media/video/video-white-ppt.mp4" muted loop playsinline autoplay width="320" height="213"></video></div></div>
+  <div class="card"><h3>Cross-Origin NO-CORS CSS Background</h3><div class="stage"><div id="x-nocors-bg" data-tdd-case="x-nocors-bg" data-expect="any" class="bg-box" data-origin="nocors" data-origin-src="/media/derived/png-white-text-doc.png"></div></div></div>
+  <div class="card"><h3>Same-Origin &lt;iframe&gt;</h3><div class="stage"><iframe id="iframe-same" class="iframe-frame" data-origin="same" data-origin-src="/pages/iframe-child.html"></iframe></div></div>
+  <div class="card"><h3>Cross-Origin &lt;iframe&gt; (Origin B)</h3><div class="stage"><iframe id="iframe-cross" class="iframe-frame" data-origin="nocors" data-origin-src="/pages/iframe-child.html"></iframe></div></div>
+</div>
+
+  </div>
+  <script src="shared/harness.js"></script>
+  
+</body>
+</html>

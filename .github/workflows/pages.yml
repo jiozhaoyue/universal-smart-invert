@@ -24,14 +24,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Assemble Pages site
+      - name: Assemble Pages site (Docs + TDD Lab + Userscript mirrors)
         run: |
           mkdir -p _site
           cp -r docs/* _site/
+          mkdir -p _site/tdd-lab
+          cp -r tests/fixtures/* _site/tdd-lab/
           cp universal-smart-invert.user.js _site/universal-smart-invert.user.js
           cp dist/variants/universal-smart-invert.image.user.js _site/universal-smart-invert.image.user.js
           cp dist/variants/universal-smart-invert.video.user.js _site/universal-smart-invert.video.user.js
