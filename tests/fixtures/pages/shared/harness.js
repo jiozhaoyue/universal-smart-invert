@@ -19,6 +19,7 @@
       const kind = el.getAttribute('data-origin') || 'same';
       const rel = el.getAttribute('data-origin-src');
       const full = resolveOriginUrl(kind, rel);
+      if (!/^https?:\/\//i.test(full)) return;
       if (el.tagName === 'VIDEO') {
         el.src = full;
       } else if (el.tagName === 'OBJECT') {

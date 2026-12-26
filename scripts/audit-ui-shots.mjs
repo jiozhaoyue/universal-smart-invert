@@ -29,8 +29,10 @@ const server = http.createServer((req, res) => {
     res.end('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>audit</title></head><body style="background:#0f161b;color:#eee;padding:24px"><h1>UI Audit</h1></body></html>');
     return;
   }
-  const filePath = path.join(ROOT, 'extension', urlPath.replace(/^\/+/, ''));
-  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+  const extRoot = path.resolve(ROOT, 'extension');
+  const filePath = path.resolve(extRoot, urlPath.replace(/^\/+/, ''));
+  const rel = path.relative(extRoot, filePath);
+  if (!rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
     fs.createReadStream(filePath).pipe(res);
     return;

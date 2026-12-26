@@ -92,7 +92,6 @@ function fetchUrlBuffer(url, referer, redirects = 0) {
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
         },
         timeout: 8000,
-        rejectUnauthorized: false,
       }, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           const next = new URL(res.headers.location, url).href;
