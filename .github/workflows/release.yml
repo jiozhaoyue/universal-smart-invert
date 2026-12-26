@@ -2,22 +2,38 @@ name: Release All Artifacts
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.7.2-rc.6)'
-        required: true
+        description: 'Release tag (leave empty for auto pre-release on main; e.g. v0.8.0 for formal release)'
+        required: false
+        default: ''
+      release_type:
+        description: 'Release type (default prerelease; select formal ONLY when explicitly publishing a stable release)'
+        type: choice
+        default: prerelease
+        options:
+          - prerelease
+          - formal
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,17 +60,92 @@ jobs:
           cp dist/universal-smart-invert-firefox-video.xpi release-assets/
           cp dist/SHA256SUMS.txt release-assets/
           ls -lh release-assets
-      - name: Publish GitHub Release (idempotent + auto prerelease detection)
+      - name: Publish GitHub Release (every push to main -> Pre-release; formal ONLY when explicitly requested)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TYPE: ${{ inputs.release_type }}
+          SHA: ${{ github.sha }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-          else
+          set -euo pipefail
+          PKG_VER="$(node -p "require('./package.json').version")"
+          SHORT_SHA="${SHA:0:7}"
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+
+          IS_PRE=1
+          ROLLING_PRE=0
+          TAG=""
+          TITLE=""
+
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ]; then
+            IS_PRE=1
+            ROLLING_PRE=1
+            TAG="pre"
+            TITLE="Pre-release v${PKG_VER} (${SHORT_SHA})"
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            TITLE="$TAG"
             if echo "$TAG" | grep -Eqi '-(rc|alpha|beta|pre)'; then
-              gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes --prerelease
+              IS_PRE=1
             else
-              gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes --latest
+              IS_PRE=0
+            fi
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "${INPUT_TYPE:-prerelease}" = "formal" ]; then
+              if [ -z "${INPUT_TAG:-}" ]; then
+                echo "Formal release requires an explicit tag input (e.g. v0.8.0)" >&2
+                exit 1
+              fi
+              TAG="$INPUT_TAG"
+              TITLE="$TAG"
+              IS_PRE=0
+            else
+              IS_PRE=1
+              if [ -n "${INPUT_TAG:-}" ]; then
+                TAG="$INPUT_TAG"
+                TITLE="$TAG"
+              else
+                ROLLING_PRE=1
+                TAG="pre"
+                TITLE="Pre-release v${PKG_VER} (${SHORT_SHA})"
+              fi
+            fi
+          fi
+
+          if [ "$ROLLING_PRE" = "1" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f "$TAG" "$SHA"
+            git push -f origin "refs/tags/$TAG"
+            NOTES="$(printf 'Automated pre-release built from `main` @ `%s`.
+
+**Latest commit:** %s
+
+### Recent commits
+%s
+' "$SHORT_SHA" "$COMMIT_MSG" "$(git log -n 10 --pretty='- `%h` %s')")"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease --latest=false
+              gh release upload "$TAG" release-assets/* --clobber
+            else
+              gh release create "$TAG" release-assets/* --target "$SHA" --title "$TITLE" --notes "$NOTES" --prerelease --latest=false
+            fi
+          else
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              if [ "$IS_PRE" = "1" ]; then
+                gh release edit "$TAG" --title "$TITLE" --prerelease --latest=false
+              else
+                gh release edit "$TAG" --title "$TITLE" --prerelease=false --latest
+              fi
+              gh release upload "$TAG" release-assets/* --clobber
+            else
+              if [ "$IS_PRE" = "1" ]; then
+                gh release create "$TAG" release-assets/* --title "$TITLE" --generate-notes --prerelease --latest=false
+              else
+                gh release create "$TAG" release-assets/* --title "$TITLE" --generate-notes --latest
+              fi
             fi
           fi

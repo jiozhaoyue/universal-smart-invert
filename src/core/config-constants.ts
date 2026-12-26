@@ -93,8 +93,8 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
   export const GPU_PERF_TIERS = {
     eco:      { maxHeight: 720,  dprCap: 1.0,  guideRes: 64,  guideIntervalMs: 120, textProtect: 0 },
     balanced: { maxHeight: 1080, dprCap: 1.25, guideRes: 96,  guideIntervalMs: 66,  textProtect: 1 },
-    quality:  { maxHeight: 1080, dprCap: 1.5,  guideRes: 128, guideIntervalMs: 40,  textProtect: 1 },
-    ultra:    { maxHeight: 1440, dprCap: 2.0,  guideRes: 192, guideIntervalMs: 16,  textProtect: 1 },
+    quality:  { maxHeight: 1440, dprCap: 1.5,  guideRes: 128, guideIntervalMs: 40,  textProtect: 1 },
+    ultra:    { maxHeight: 2160, dprCap: 2.5,  guideRes: 192, guideIntervalMs: 16,  textProtect: 1 },
   };
 
   export const DEFAULT_PREFS = {
@@ -278,7 +278,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     // ===== 0.7.0 视频同帧零延迟判定、快切冷却与实验预检 =====
     videoSameFrameSync: true,    // WebGL 可读视频在绘制上屏前同帧判定并切换 u_mode（零帧延迟）
     gpuPerfTier: 'auto',          // GPU 性能分级: auto | eco | balanced | quality | ultra
-    gpuMaxHeight: 0,             // WebGL 覆盖层垂直分辨率上限 (0=跟随性能分级 | 720 | 1080 | 1440)
+    gpuMaxHeight: 0,             // WebGL 覆盖层垂直分辨率上限 (0=跟随性能分级 | 720 | 1080 | 1440 | 2160)
     gpuGuideIntervalMs: 0,       // FBO 引导图刷新间隔 ms (0=跟随性能分级 | 16..250)
     gpuAutoDowngrade: true,      // 连续帧渲染超时 (>12ms) 自动降档防掉帧
     videoSwitchCooldownMs: 180,  // 连续快速切换最短冷却时长 (ms, 0~1000)，抑制快切灰闪/白闪

@@ -7,7 +7,7 @@ import { StatsManager } from './stats-manager.ts';
   // ==========================================
   // 17. 视频特效引擎 (VideoFxEngine - R2 GPU 覆盖层 + PiP)
   //     仅当视频已有 positioned/transformed 祖先时创建覆盖层 (绝不改动站点布局);
-  //     rVFC 逐帧渲染, 内部尺寸 ≤1080p, 暂停/隐藏时挂起; WebGL 不可用 → 静默回退 CSS 路径
+  //     rVFC 逐帧渲染, 内部尺寸 ≤2160p (按 GPU 分级自适应), 暂停/隐藏时挂起; WebGL 不可用 → 静默回退 CSS 路径
   // ==========================================
   export class VideoFxEngine {
     [key: string]: any;
@@ -66,11 +66,15 @@ import { StatsManager } from './stats-manager.ts';
       const base = GPU_PERF_TIERS[tierName] || GPU_PERF_TIERS.balanced;
       const overrideH = Number(state.gpuMaxHeight) || 0;
       const overrideGuideMs = Number(state.gpuGuideIntervalMs) || 0;
+      const effMaxHeight = overrideH > 0 ? Math.max(360, Math.min(2160, overrideH)) : base.maxHeight;
+      let effDprCap = base.dprCap;
+      if (overrideH >= 2160) effDprCap = Math.max(effDprCap, 2.5);
+      else if (overrideH >= 1440) effDprCap = Math.max(effDprCap, 1.5);
       return {
         tier: req,
         resolvedTier: tierName,
-        maxHeight: overrideH > 0 ? Math.max(360, Math.min(2160, overrideH)) : base.maxHeight,
-        dprCap: base.dprCap,
+        maxHeight: effMaxHeight,
+        dprCap: effDprCap,
         guideRes: base.guideRes,
         guideIntervalMs: overrideGuideMs > 0 ? Math.max(16, Math.min(250, overrideGuideMs)) : base.guideIntervalMs,
         textProtect: base.textProtect,
@@ -100,10 +104,20 @@ import { StatsManager } from './stats-manager.ts';
       };
     }
 
+    isVideoSelfFullscreen(video) {
+      try {
+        const fsEl = document.fullscreenElement || (document as any).webkitFullscreenElement || null;
+        return !!(fsEl && video && fsEl === video);
+      } catch (e) {
+        return false;
+      }
+    }
+
     // 模式映射: videoFxMode / GPU 智能抠图 + 反色状态 → u_mode; overlay 接管时返回 true
     handles(video) {
       if (!this.state || !this.state.active) return false;
       if (!video || this.state.video !== video) return false;
+      if (this.isVideoSelfFullscreen(video)) return false;
       return (state.videoFxMode !== 'off' || !!this.state.smartMatte) && this.available;
     }
 
@@ -310,40 +324,66 @@ import { StatsManager } from './stats-manager.ts';
       }
     }
 
-    // 计算视频相对宿主的偏移, 绝对定位覆盖 (不动站点布局)
+    // 计算视频相对宿主的偏移, 绝对定位覆盖 (不动站点布局; 精确扣除 object-fit:contain 黑边)
     positionOverlay() {
       const st = this.state;
       if (!st || !st.video || !st.canvas) return;
       try {
+        if (this.isVideoSelfFullscreen(st.video)) {
+          st.canvas.style.display = 'none';
+          try { if (this.probe && this.probe.currentVideo === st.video) this.probe.applyFilterToCurrent(); } catch (e1) { /* ignore */ }
+          return;
+        }
         const vRect = st.video.getBoundingClientRect();
         const cs = window.getComputedStyle(st.video);
+        const prof = this.resolveGpuProfile();
+        const vw = st.video.videoWidth || st.video.width || Math.round(vRect.width) || 640;
+        const vh = st.video.videoHeight || st.video.height || Math.round(vRect.height) || 360;
+        let contentW = vRect.width;
+        let contentH = vRect.height;
+        let offsetX = 0;
+        let offsetY = 0;
+        const objFit = String(cs.objectFit || '').toLowerCase();
+        const isContain = objFit === 'contain' || (!objFit && String(st.video.tagName || '').toUpperCase() === 'VIDEO');
+        if (isContain && vw > 0 && vh > 0 && vRect.width > 0 && vRect.height > 0) {
+          const vidRatio = vw / vh;
+          const boxRatio = vRect.width / vRect.height;
+          if (Math.abs(vidRatio - boxRatio) > 0.01) {
+            if (vidRatio > boxRatio) {
+              contentW = vRect.width;
+              contentH = vRect.width / vidRatio;
+              offsetY = (vRect.height - contentH) * 0.5;
+            } else {
+              contentH = vRect.height;
+              contentW = vRect.height * vidRatio;
+              offsetX = (vRect.width - contentW) * 0.5;
+            }
+          }
+        }
         const radius = cs.borderRadius && cs.borderRadius !== '0px' ? cs.borderRadius : '';
         if (st.fixed) {
           st.canvas.style.position = 'fixed';
-          st.canvas.style.left = vRect.left + 'px';
-          st.canvas.style.top = vRect.top + 'px';
+          st.canvas.style.left = (vRect.left + offsetX) + 'px';
+          st.canvas.style.top = (vRect.top + offsetY) + 'px';
         } else {
           const hostRect = st.canvas.parentElement.getBoundingClientRect();
           const hcs = window.getComputedStyle(st.canvas.parentElement);
           const bl = parseFloat(hcs.borderLeftWidth) || 0;
           const bt = parseFloat(hcs.borderTopWidth) || 0;
           st.canvas.style.position = 'absolute';
-          st.canvas.style.left = (vRect.left - hostRect.left - bl) + 'px';
-          st.canvas.style.top = (vRect.top - hostRect.top - bt) + 'px';
+          st.canvas.style.left = (vRect.left + offsetX - hostRect.left - bl) + 'px';
+          st.canvas.style.top = (vRect.top + offsetY - hostRect.top - bt) + 'px';
         }
-        st.canvas.style.width = vRect.width + 'px';
-        st.canvas.style.height = vRect.height + 'px';
+        st.canvas.style.width = contentW + 'px';
+        st.canvas.style.height = contentH + 'px';
         if (radius) st.canvas.style.borderRadius = radius;
         // 视频 z 序之上
         const vz = parseInt(cs.zIndex, 10);
         st.canvas.style.zIndex = String(isFinite(vz) ? vz + 1 : 1);
-        // 按 GPU 性能分级与播放器实际显示尺寸自适应内部分辨率 (小窗省 2~4× 像素填充，全屏保锐利)
-        const prof = this.resolveGpuProfile();
-        const vw = st.video.videoWidth || st.video.width || Math.round(vRect.width) || 640;
-        const vh = st.video.videoHeight || st.video.height || Math.round(vRect.height) || 360;
+        // 按 GPU 性能分级与播放器实际显示尺寸自适应内部分辨率 (支持 720p / 1080p / 1440p / 2160p 4K)
         const dpr = Math.min(prof.dprCap || 1.25, (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1);
-        const dispW = vRect.width > 0 ? Math.ceil(vRect.width * dpr) : vw;
-        const dispH = vRect.height > 0 ? Math.ceil(vRect.height * dpr) : vh;
+        const dispW = contentW > 0 ? Math.ceil(contentW * dpr) : vw;
+        const dispH = contentH > 0 ? Math.ceil(contentH * dpr) : vh;
         const maxH = prof.maxHeight || 1080;
         const maxW = Math.round(maxH * 16 / 9);
         const targetW = Math.min(vw, Math.max(320, dispW));

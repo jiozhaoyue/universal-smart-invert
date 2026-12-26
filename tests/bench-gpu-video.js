@@ -89,6 +89,12 @@ async function main() {
       <div id="host" style="position:relative;width:1280px;height:720px;">
         <canvas id="sim-vid" width="1920" height="1080" style="width:1280px;height:720px;display:block;"></canvas>
       </div>
+      <div id="host-4k" style="position:relative;width:3840px;height:2160px;">
+        <canvas id="sim-vid-4k" width="3840" height="2160" style="width:3840px;height:2160px;display:block;"></canvas>
+      </div>
+      <div id="host-lb" style="position:relative;width:1280px;height:960px;">
+        <canvas id="sim-vid-lb" width="1920" height="1080" style="width:1280px;height:960px;object-fit:contain;display:block;"></canvas>
+      </div>
     </body></html>`);
   });
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
@@ -250,9 +256,60 @@ async function main() {
         });
       }
 
+      // Verify 4K (2160p) backing resolution under ultra tier & explicit gpuMaxHeight=2160
+      const c4k = document.getElementById("sim-vid-4k");
+      const ctx4k = c4k.getContext("2d");
+      ctx4k.fillStyle = "#1b2838";
+      ctx4k.fillRect(0, 0, 3840, 2160);
+      ctx4k.fillStyle = "#c4c6ca";
+      ctx4k.fillRect(40, 40, 1820, 2080);
+      st.gpuPerfTier = "ultra";
+      st.gpuMaxHeight = 0;
+      st.gpuGuideIntervalMs = 0;
+      vfx.teardown();
+      vfx.syncSmartMatte(c4k, true, splitDet.paperMask16);
+      const t4kTimes = [];
+      for (let f = 0; f < 15; f++) {
+        const t0 = performance.now();
+        vfx.renderFrame(vfx.state);
+        t4kTimes.push(performance.now() - t0);
+      }
+      t4kTimes.sort((a, b) => a - b);
+      const ultra4kStats = vfx.getPerfStats();
+      const ultra4kAvg = t4kTimes.reduce((a, b) => a + b, 0) / t4kTimes.length;
+
+      // Verify explicit gpuMaxHeight=2160 under balanced tier also unlocks 2160p
+      st.gpuPerfTier = "balanced";
+      st.gpuMaxHeight = 2160;
+      vfx.positionOverlay();
+      const manual2160Stats = vfx.getPerfStats();
+
+      // Verify object-fit:contain letterbox alignment (16:9 content inside 1280x960 box -> 1280x720 centered at top:120px)
+      const cLb = document.getElementById("sim-vid-lb");
+      st.gpuPerfTier = "balanced";
+      st.gpuMaxHeight = 0;
+      vfx.teardown();
+      vfx.syncSmartMatte(cLb, true, splitDet.paperMask16);
+      const lbCanvas = vfx.state && vfx.state.canvas;
+      const lbBox = lbCanvas ? {
+        top: parseFloat(lbCanvas.style.top) || 0,
+        left: parseFloat(lbCanvas.style.left) || 0,
+        width: parseFloat(lbCanvas.style.width) || 0,
+        height: parseFloat(lbCanvas.style.height) || 0,
+      } : null;
+
       return {
         renderer: vfx.gpuRenderer,
         detectedTier: vfx.detectedTier,
+        ultra4k: {
+          backing: ultra4kStats.backingWidth + "x" + ultra4kStats.backingHeight,
+          backingWidth: ultra4kStats.backingWidth,
+          backingHeight: ultra4kStats.backingHeight,
+          manual2160Backing: manual2160Stats.backingWidth + "x" + manual2160Stats.backingHeight,
+          manual2160Height: manual2160Stats.backingHeight,
+          avgMs: Number(ultra4kAvg.toFixed(3)),
+        },
+        letterbox: lbBox,
         splitDet: {
           paperWhiteRatio: Number(splitDet.paperWhiteRatio.toFixed(3)),
           darkColorRatio: Number(splitDet.darkColorRatio.toFixed(3)),
@@ -283,6 +340,10 @@ async function main() {
     assert.strictEqual(report.splitDet.rightSkyMask, 0, "Isolated upper-right white sky cloud must be excluded (0) from mask");
     assert.strictEqual(report.splitDet.splitPartialActive, true, "Frosted split-screen must activate GPU smartMatte");
     assert.strictEqual(report.pptDet.pptPromotedToFullCss, true, "Full white PPT must promote to full-screen CSS (not partial WebGL)");
+    assert.strictEqual(report.ultra4k.backingHeight, 2160, "Ultra tier on 4K source must render at 2160p backing height");
+    assert.strictEqual(report.ultra4k.manual2160Height, 2160, "Manual gpuMaxHeight=2160 must unlock 2160p backing height");
+    assert.ok(report.letterbox && Math.abs(report.letterbox.height - 720) <= 1 && Math.abs(report.letterbox.top - 120) <= 1,
+      "object-fit:contain 16:9 inside 1280x960 must align canvas to 1280x720 at top:120px, got " + JSON.stringify(report.letterbox));
 
     console.log("=== Universal Smart Invert GPU & Video Benchmark ===");
     console.log("GPU Renderer: " + report.renderer + " | Auto-Detected Tier: " + report.detectedTier);
@@ -295,7 +356,9 @@ async function main() {
         [t.tier.padEnd(10), t.backing.padEnd(10), String(t.guideRes).padEnd(5), String(t.guideIntervalMs + "ms").padEnd(8), String(t.guideUpdates + "/" + t.guideSkips).padEnd(13), String(t.avgMs).padEnd(7), String(t.p95Ms).padEnd(7), String(t.estMaxFps)].join(" | ")
       );
     }
-    console.log("✓ GPU tier benchmark & video logic assertions PASSED");
+    console.log("4K (2160p) Ultra Backing: " + report.ultra4k.backing + " (avg=" + report.ultra4k.avgMs + "ms) | Manual 2160p: " + report.ultra4k.manual2160Backing);
+    console.log("object-fit:contain Letterbox Align: " + JSON.stringify(report.letterbox));
+    console.log("✓ GPU tier benchmark (incl. 2160p 4K & letterbox align) & video logic assertions PASSED");
   } finally {
     if (cdp) cdp.close();
     try { chrome.kill("SIGTERM"); } catch (_) {}

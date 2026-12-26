@@ -1232,8 +1232,22 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
           if (vfx) {
             vfx.runtimeDowngradeTier = null;
             if (vfx.state) {
-              vfx.state.guideDirty = true;
-              vfx.positionOverlay();
+              const nextProf = vfx.resolveGpuProfile();
+              const curGuideRes = vfx.state.program ? vfx.state.program.guideRes : 0;
+              if (curGuideRes && curGuideRes !== nextProf.guideRes) {
+                const vid = vfx.state.video;
+                const wasSmart = !!vfx.state.smartMatte;
+                const wasDesired = !!vfx.state.desired;
+                const prevMask = vfx.state.mask16Buf ? new Uint8Array(vfx.state.mask16Buf) : null;
+                vfx.teardown();
+                if (vid) {
+                  if (wasSmart) vfx.syncSmartMatte(vid, true, prevMask);
+                  else vfx.sync(vid, wasDesired);
+                }
+              } else {
+                vfx.state.guideDirty = true;
+                vfx.positionOverlay();
+              }
             }
           }
         } catch (e) { /* ignore */ }
@@ -1245,8 +1259,8 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
           ['auto', '自动分级', '按显卡型号与核心数自动定档，掉帧时平滑降档。'],
           ['eco', '省电 / 核显', '720p 上限 + 64×64 引导图 + 8Hz 刷新，最低 GPU 占用。'],
           ['balanced', '均衡', '1080p 自适应 + 96×96 引导图 + 15Hz 刷新 + 4-tap 文字保护。'],
-          ['quality', '高画质', '1080p 高清 + 128×128 引导图 + 25Hz 刷新。'],
-          ['ultra', '极致 / 独显', '1440p 上限 + 192×192 引导图 + 60Hz 逐帧刷新。'],
+          ['quality', '高画质', '1440p (2K) 高清 + 128×128 引导图 + 25Hz 刷新。'],
+          ['ultra', '极致 / 独显', '2160p (4K) 上限 + 192×192 引导图 + 60Hz 逐帧刷新。'],
         ],
         () => state.gpuPerfTier || 'auto',
         (v) => { state.gpuPerfTier = String(v || 'auto'); savePrefs(); syncVfxLive(); });
@@ -1260,6 +1274,7 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
           ['720', '720p', '适合核显或低功耗本，像素填充量减半以上。'],
           ['1080', '1080p', '标准全高清，兼顾文字清晰度与 60fps 流畅度。'],
           ['1440', '1440p', '2K 高分屏独显档位。'],
+          ['2160', '2160p (4K)', '4K 超高清独显档位，全屏无损锐利。'],
         ],
         () => String(state.gpuMaxHeight || 0),
         (v) => { state.gpuMaxHeight = Number(v) || 0; savePrefs(); syncVfxLive(); });
