@@ -300,8 +300,19 @@ async function main() {
     assert.strictEqual(isInverted(byId6['x-nocors-photo']), false, 'Origin B NO-CORS real photo must NOT invert');
     console.log('✓ Suite 6 passed: Multi-origin Cross-Origin (authentic tainted canvas + CORS anonymous + iframes)');
 
+    // Suite 7: Real-world DOM/CSS overlays & veils regression (REG-001 / REG-002)
+    const rOv = await openAndSettle('/pages/overlays-and-veils.html', 1600);
+    const byId7 = Object.fromEntries(rOv.map((x) => [x.caseId, x]));
+    assert.strictEqual(isInverted(byId7['ov-hover-hidden']), true, 'REG-001: hover-only hidden ::after badge MUST invert');
+    assert.strictEqual(isInverted(byId7['ov-corner-visible']), true, 'REG-001: visible 28x28 corner ::after badge MUST invert');
+    assert.strictEqual(isInverted(byId7['ov-display-none']), true, 'display:none ::after veil MUST invert');
+    assert.strictEqual(isInverted(byId7['ov-grad-bottom']), true, 'REG-002: transparent-to-dark bottom gradient MUST invert');
+    assert.strictEqual(isInverted(byId7['ov-full-dark-pseudo']), false, 'Control: visible full-cover ::after dark veil must NOT invert');
+    assert.strictEqual(isInverted(byId7['ov-full-dark-sibling']), false, 'Control: visible full-cover sibling dark veil must NOT invert');
+    console.log('✓ Suite 7 passed: Overlays & veils regression (REG-001/REG-002 + full-cover dark controls)');
+
     assert.strictEqual(pageExceptions.length, 0, 'Uncaught page exceptions detected: ' + JSON.stringify(pageExceptions));
-    console.log('✓ ALL 6 REAL-MEDIA TDD E2E SUITES PASSED (0 uncaught exceptions)');
+    console.log('✓ ALL 7 REAL-MEDIA TDD E2E SUITES PASSED (0 uncaught exceptions)');
   } finally {
     if (cdp) cdp.close();
     try { chrome.kill('SIGKILL'); } catch (_) {}

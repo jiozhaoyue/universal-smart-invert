@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Overlays &amp; Veils Regression — Universal Smart Invert TDD</title>
+  <link rel="stylesheet" href="shared/layout.css" />
+  <script src="/env-origins.js"></script>
+  <style>
+    .wrap {
+      position: relative;
+      display: inline-block;
+      border-radius: 4px;
+      max-width: 100%;
+    }
+    .wrap img {
+      display: block;
+      max-width: 260px;
+      border-radius: 4px;
+    }
+    /* REG-001: VS Code docs .expandable-image-wrapper::after (hover-only hidden 28x28 corner badge) */
+    .wrap-hover-badge::after {
+      content: "\2922";
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      color: #fff;
+      background-color: rgba(0, 0, 0, 0.6);
+      border-radius: 4px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    /* REG-001: Same 28x28 corner badge while hovered (opacity: 1) */
+    .wrap-visible-badge::after {
+      content: "\2922";
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      color: #fff;
+      background-color: rgba(0, 0, 0, 0.6);
+      border-radius: 4px;
+      opacity: 1;
+      pointer-events: none;
+    }
+    /* Full-cover dark ::after that is hidden via display:none */
+    .wrap-display-none-veil::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      display: none;
+      background-color: rgba(0, 0, 0, 0.72);
+      opacity: 1;
+      pointer-events: none;
+    }
+    /* True full-cover dark ::after veil (MUST keep original image) */
+    .wrap-full-dark-pseudo::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-color: rgba(0, 0, 0, 0.72);
+      opacity: 1;
+      pointer-events: none;
+    }
+    /* REG-002: Transparent-to-dark bottom gradient sibling (MUST invert) */
+    .sib-grad-bottom {
+      position: absolute;
+      inset: 0;
+      background-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.8) 100%);
+      pointer-events: none;
+    }
+    /* True full-cover dark sibling veil (MUST keep original image) */
+    .sib-full-dark {
+      position: absolute;
+      inset: 0;
+      background-color: rgba(0, 0, 0, 0.72);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <h1>Overlays &amp; Veils Regression</h1>
+      <nav class="nav">
+        <a href="index.html">Hub</a>
+        <a href="images-formats.html">Image Formats</a>
+        <a href="images-contrast-irregular.html">Contrast &amp; Irregular</a>
+        <a href="video-matrix.html">Video Matrix</a>
+        <a href="svg-embed-modes.html">SVG Modes</a>
+        <a href="css-shadow-canvas.html">CSS / Shadow / Canvas</a>
+        <a href="overlays-and-veils.html" class="active">Overlays &amp; Veils</a>
+        <a href="cross-origin.html">Cross-Origin</a>
+      </nav>
+    </header>
+    <div class="grid">
+      <div class="card"><h3>REG-001: Hover-Only Hidden ::after Badge (opacity:0)</h3><div class="stage"><span class="wrap wrap-hover-badge"><img id="ov-hover-hidden" data-tdd-case="ov-hover-hidden" data-expect="invert" src="/media/derived/png-white-text-doc.png?case=ov-hover-hidden" loading="lazy" alt="hover badge hidden" /></span></div></div>
+      <div class="card"><h3>REG-001: Visible 28×28 Corner ::after Badge (opacity:1)</h3><div class="stage"><span class="wrap wrap-visible-badge"><img id="ov-corner-visible" data-tdd-case="ov-corner-visible" data-expect="invert" src="/media/derived/png-white-text-doc.png?case=ov-corner-visible" loading="lazy" alt="corner badge visible" /></span></div></div>
+      <div class="card"><h3>display:none Full-Cover ::after Veil</h3><div class="stage"><span class="wrap wrap-display-none-veil"><img id="ov-display-none" data-tdd-case="ov-display-none" data-expect="invert" src="/media/derived/png-white-text-doc.png?case=ov-display-none" loading="lazy" alt="display none veil" /></span></div></div>
+      <div class="card"><h3>REG-002: Transparent-to-Dark Bottom Gradient</h3><div class="stage"><div class="wrap"><img id="ov-grad-bottom" data-tdd-case="ov-grad-bottom" data-expect="invert" src="/media/derived/png-white-text-doc.png?case=ov-grad-bottom" loading="lazy" alt="bottom gradient" /><div class="sib-grad-bottom"></div></div></div></div>
+      <div class="card"><h3>Control: Visible Full-Cover ::after Dark Veil</h3><div class="stage"><span class="wrap wrap-full-dark-pseudo"><img id="ov-full-dark-pseudo" data-tdd-case="ov-full-dark-pseudo" data-expect="keep" src="/media/derived/png-white-text-doc.png?case=ov-full-dark-pseudo" loading="lazy" alt="full dark pseudo veil" /></span></div></div>
+      <div class="card"><h3>Control: Visible Full-Cover Sibling Dark Veil</h3><div class="stage"><div class="wrap"><img id="ov-full-dark-sibling" data-tdd-case="ov-full-dark-sibling" data-expect="keep" src="/media/derived/png-white-text-doc.png?case=ov-full-dark-sibling" loading="lazy" alt="full dark sibling veil" /><div class="sib-full-dark"></div></div></div></div>
+    </div>
+  </div>
+  <script src="shared/harness.js"></script>
+</body>
+</html>
