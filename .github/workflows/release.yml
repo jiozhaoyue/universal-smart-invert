@@ -120,18 +120,19 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -f "$TAG" "$SHA"
             git push -f origin "refs/tags/$TAG"
-            NOTES="$(printf 'Automated pre-release built from `main` @ `%s`.
-
-**Latest commit:** %s
-
-### Recent commits
-%s
-' "$SHORT_SHA" "$COMMIT_MSG" "$(git log -n 10 --pretty='- `%h` %s')")"
+            {
+              echo "Automated pre-release built from \`main\` @ \`${SHORT_SHA}\`."
+              echo ""
+              echo "**Latest commit:** ${COMMIT_MSG}"
+              echo ""
+              echo "### Recent commits"
+              git log -n 10 --pretty='- `%h` %s'
+            } > release-notes.md
             if gh release view "$TAG" >/dev/null 2>&1; then
-              gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease --latest=false
+              gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md --prerelease --latest=false
               gh release upload "$TAG" release-assets/* --clobber
             else
-              gh release create "$TAG" release-assets/* --target "$SHA" --title "$TITLE" --notes "$NOTES" --prerelease --latest=false
+              gh release create "$TAG" release-assets/* --target "$SHA" --title "$TITLE" --notes-file release-notes.md --prerelease --latest=false
             fi
           else
             if gh release view "$TAG" >/dev/null 2>&1; then
