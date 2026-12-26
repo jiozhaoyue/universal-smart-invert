@@ -908,6 +908,40 @@ import { StatsManager } from './stats-manager.ts';
       for (let k = 0; k < idx.length; k++) big[idx[k]] = 1;
     }
 
+    // 贴边浅色外框保活 (carve-light): 深色主体四周 1 格厚的浅色留白在粗网格下会被 3×3 regionOpen 腐蚀清零;
+    // 若原始浅色集存在接触 ≥3 条图边且外缘覆盖 ≥45% 的连续外框, 保留其进入 GPU 逐像素抠图。
+    if (polarity === 'carve-light' && gw >= 4 && gh >= 4) {
+      const perimTotal = 2 * gw + 2 * gh - 4;
+      const rawComps = regionComponents(F, 1, gw, gh);
+      for (let c = 0; c < rawComps.length; c++) {
+        const comp = rawComps[c];
+        if (comp.area < minArea) continue;
+        let perimHits = 0;
+        let topCnt = 0;
+        let bottomCnt = 0;
+        let leftCnt = 0;
+        let rightCnt = 0;
+        for (let k = 0; k < comp.idx.length; k++) {
+          const i = comp.idx[k];
+          const x = i % gw;
+          const y = (i / gw) | 0;
+          const onT = y === 0;
+          const onB = y === gh - 1;
+          const onL = x === 0;
+          const onR = x === gw - 1;
+          if (onT || onB || onL || onR) perimHits++;
+          if (onT) topCnt++;
+          if (onB) bottomCnt++;
+          if (onL) leftCnt++;
+          if (onR) rightCnt++;
+        }
+        const edgesTouched = (topCnt >= 2 ? 1 : 0) + (bottomCnt >= 2 ? 1 : 0) + (leftCnt >= 2 ? 1 : 0) + (rightCnt >= 2 ? 1 : 0);
+        if (edgesTouched >= 3 && perimHits / perimTotal >= 0.45) {
+          for (let k = 0; k < comp.idx.length; k++) big[comp.idx[k]] = 1;
+        }
+      }
+    }
+
     const data = new Uint8Array(cells.length);
     if (polarity === 'carve-color') {
       for (let i = 0; i < data.length; i++) data[i] = big[i] ? 0 : 1; // 反色 = 全图 ∖ 大块

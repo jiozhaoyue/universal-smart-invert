@@ -6203,5 +6203,25 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
   assert.ok(srcPix.includes('ctx.getImageData(0, 0, 1, 1)'), 'decodeToCanvas must probe getImageData to detect tainted cross-origin canvas');
   assert.ok(fxSrc.includes('let fallbackDone = false;'), 'processGpuMatte must guard idempotent runFallbacks');
   assert.ok(fxSrc.includes('uploaded = await this._uploadSourceToGpu(gl, drawable, src, 2560);'), 'processGpuMatte must catch _uploadSourceToGpu rejections');
+  // 0.7.2-rc.9: carve-light 1 格厚贴边白框保活 (不被 3×3 regionOpen 腐蚀清零) + 单边细条仍拦截
+  assert.ok(srcPix.includes('edgesTouched >= 3 && perimHits / perimTotal >= 0.45'), 'regionCarve must preserve thin outer light frames in carve-light');
+  {
+    const { buildRegionMask } = window.__svi;
+    const frameCells = new Uint8Array(256);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        if (y === 0 || y === 15 || x === 0 || x === 15) frameCells[y * 16 + x] = 1;
+      }
+    }
+    const mFrame = buildRegionMask({ gw: 16, gh: 16, cellLight: frameCells, ratio: 60 / 256 });
+    assert.strictEqual(mFrame.source, 'region', '1 格厚贴边白框必须产出 region 掩码而非退化为 none');
+    assert.strictEqual(mFrame.polarity, 'carve-light', '贴边白框极性应为 carve-light');
+    assert.ok(mFrame.coverage >= 0.16, '贴边白框 coverage 必须达标 (>=0.16) 以进入 GPU 抠图');
+
+    const topBarOnly = new Uint8Array(256);
+    for (let x = 0; x < 16; x++) topBarOnly[x] = 1;
+    const mTop = buildRegionMask({ gw: 16, gh: 16, cellLight: topBarOnly, ratio: 16 / 256 });
+    assert.strictEqual(mTop.source, 'none', '仅单边 1 格细条不应误触发贴边白框保活');
+  }
   console.log('✓ 0.7.2-rc.6+ 回归单测 passed: 后台标签页重扫 + 档B防锁死 + 样式自愈 + CSP回退 + Dark Reader零冲突');
 })();
