@@ -30,15 +30,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Assemble Pages site (Docs + TDD Lab + Userscript mirrors & .meta.js)
+      - name: Build VitePress Docs
+        working-directory: docs
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Assemble Pages site (VitePress Docs + TDD Lab + Userscript mirrors & .meta.js)
         run: |
           set -euo pipefail
           BASE_VER="$(node -p "require('./package.json').version.split('-')[0]")"
           REV_COUNT="$(git rev-list --count HEAD)"
           PRE_VER="${BASE_VER}.${REV_COUNT}"
           echo "Stamping Pages userscript & .meta.js with pure numeric version: ${PRE_VER}"
+          rm -rf _site
           mkdir -p _site
-          cp -r docs/* _site/
+          cp -r docs/.vitepress/dist/. _site/
           mkdir -p _site/tdd-lab
           cp -r tests/fixtures/* _site/tdd-lab/
           cp universal-smart-invert.user.js _site/universal-smart-invert.user.js
