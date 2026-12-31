@@ -39,6 +39,74 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
     ];
   }
 
+  // 半透明暗色遮罩白底 + 弹窗像素真深色变换 (纯函数，与 WebGL FSH 着色器逐项同构)
+  // isModal=true: 抬升深色卡片面 (#222630); isModal=false: 先 ÷scrimScale 去遮罩还原白底，再转深画布并重加暗罩
+  export function transformScrimPixel(r, g, b, scrimScale, isModal, hasModal, opts) {
+    const o = opts || {};
+    const scale = Math.max(0.30, Math.min(0.85, Number(scrimScale) || 0.60));
+    const br = typeof o.brightness === 'number' ? o.brightness : 0.92;
+    const co = typeof o.contrast === 'number' ? o.contrast : 0.90;
+    const sa = typeof o.saturate === 'number' ? o.saturate : 1.0;
+
+    let cr = r / 255;
+    let cg = g / 255;
+    let cb = b / 255;
+    if (!isModal) {
+      cr = Math.min(1, cr / scale);
+      cg = Math.min(1, cg / scale);
+      cb = Math.min(1, cb / scale);
+    }
+
+    // 消除低色度灰阶细线的 JPEG 色偏
+    const mx = Math.max(cr, cg, cb);
+    const mn = Math.min(cr, cg, cb);
+    const chroma = mx - mn;
+    const lum = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb;
+    const ct = Math.max(0, Math.min(1, (chroma - 0.035) / (0.10 - 0.035)));
+    const cSmooth = ct * ct * (3 - 2 * ct);
+    cr = lum + (cr - lum) * cSmooth;
+    cg = lum + (cg - lum) * cSmooth;
+    cb = lum + (cb - lum) * cSmooth;
+
+    // 色相保留反转 (与 GLSL mat3 hr 同构)
+    const ir = 1 - cr;
+    const ig = 1 - cg;
+    const ib = 1 - cb;
+    let rr = Math.max(0, Math.min(1, -0.574 * ir + 1.430 * ig + 0.144 * ib));
+    let gg = Math.max(0, Math.min(1,  0.426 * ir + 0.430 * ig + 0.144 * ib));
+    let bb = Math.max(0, Math.min(1,  0.426 * ir + 1.430 * ig - 0.856 * ib));
+
+    if (isModal) {
+      rr = rr * 0.80 + 0.125;
+      gg = gg * 0.80 + 0.135;
+      bb = bb * 0.80 + 0.158;
+    } else {
+      rr = rr * 0.80 + 0.075;
+      gg = gg * 0.80 + 0.082;
+      bb = bb * 0.80 + 0.098;
+    }
+
+    rr = Math.max(0, Math.min(1, (rr * br - 0.5) * co + 0.5));
+    gg = Math.max(0, Math.min(1, (gg * br - 0.5) * co + 0.5));
+    bb = Math.max(0, Math.min(1, (bb * br - 0.5) * co + 0.5));
+    const il = 0.299 * rr + 0.587 * gg + 0.114 * bb;
+    rr = Math.max(0, Math.min(1, il + (rr - il) * sa));
+    gg = Math.max(0, Math.min(1, il + (gg - il) * sa));
+    bb = Math.max(0, Math.min(1, il + (bb - il) * sa));
+
+    if (!isModal) {
+      const darkFactor = hasModal ? 0.54 : 0.96;
+      rr *= darkFactor;
+      gg *= darkFactor;
+      bb *= darkFactor;
+    }
+    return [
+      Math.max(0, Math.min(255, Math.round(rr * 255))),
+      Math.max(0, Math.min(255, Math.round(gg * 255))),
+      Math.max(0, Math.min(255, Math.round(bb * 255))),
+    ];
+  }
+
   // 双域人像/角色肤色像素检测 (覆盖现实全肤色 + 二次元浅粉/蜜桃/腮红肤色，严格排除纯白/灰纸/奶油黄/浅蓝背景)
   export function isPortraitSkinPixel(r, g, b) {
     if (r <= g || r <= b) return false;

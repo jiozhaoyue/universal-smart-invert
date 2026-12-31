@@ -164,6 +164,108 @@ import { StatsManager } from './stats-manager.ts';
     return 0;
   }
 
+  // 半透明暗色遮罩白底 / 亮白弹窗双峰检测 (纯函数，覆盖 8x8 / 16x16 / 全尺寸采样)
+  // 识别两类真实深色需求:
+  //   A) 暗色半透明遮罩白底 (lum 92..195 平坦低饱和主峰 >=34%) + 未遮罩亮白弹窗 (>=6%), 合计 >=50%
+  //   B) 整图暗色遮罩白底 (lum 105..178 平坦低饱和主峰 >=55% + 深色文字笔画 >=2% + 整体低饱和)
+  // 严格排除: 纯深色 UI (lum < 92)、纯灰无字块、半白半黑混图、高饱和彩色照片
+  export function detectScrimModalStats(data, ctxOrState) {
+    const empty = { isScrim: false, hasModal: false, scrimScale: 0, scrimRatio: 0, modalRatio: 0, scrimLum: 0 };
+    if (!data || data.length < 64) return empty;
+    const ctx = (ctxOrState && typeof ctxOrState.lumCutoff === 'number' && Array.isArray(ctxOrState.shieldRgb))
+      ? ctxOrState
+      : buildLightTestCtx(ctxOrState || state);
+    if (!ctx.generalLight) return empty;
+
+    const midMax = Math.max(174, Math.min(198, (ctx.lumCutoff || 180) + 6));
+    const bins = new Int32Array(32);
+    let opaqueCount = 0;
+    let totalSat = 0;
+    let midNeutralCount = 0;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3];
+      if (a < 64) continue;
+      opaqueCount++;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const sat = mx === 0 ? 0 : (mx - mn) / mx;
+      totalSat += sat;
+      if (ctx.portraitProtect && isPortraitSkinPixel(r, g, b)) continue;
+      const lum = (r * 77 + g * 150 + b * 29) >> 8;
+      if (sat <= 0.22 && lum >= 92 && lum <= midMax) {
+        midNeutralCount++;
+        const bi = lum >> 3;
+        if (bi >= 0 && bi < 32) bins[bi]++;
+      }
+    }
+
+    if (opaqueCount < 16 || midNeutralCount / opaqueCount < 0.28) return empty;
+    const meanSat = totalSat / opaqueCount;
+    if (meanSat > 0.24) return empty;
+
+    // 寻找 8 阶直方图主峰 (相邻 2 格平滑避免桶边界劈裂)
+    let bestBin = -1;
+    let bestSum = 0;
+    for (let bi = 11; bi <= 24; bi++) {
+      const s2 = bins[bi] + (bi > 0 ? bins[bi - 1] : 0) + (bi < 31 ? bins[bi + 1] : 0);
+      if (s2 > bestSum) {
+        bestSum = s2;
+        bestBin = bi;
+      }
+    }
+    if (bestBin < 0 || bestSum <= 0) return empty;
+    const roughPeak = bestBin * 8 + 4;
+
+    // 第二遍精确统计: 平坦遮罩带占比、高光白弹窗占比、深色文字笔画占比、精确遮罩亮度
+    let bandCount = 0;
+    let bandLumSum = 0;
+    let bandUpperMax = roughPeak;
+    let modalCount = 0;
+    let darkInkCount = 0;
+    const modalFloor = Math.max(216, roughPeak + 42);
+    const inkCeil = roughPeak - 32;
+
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 64) continue;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const sat = mx === 0 ? 0 : (mx - mn) / mx;
+      const lum = (r * 77 + g * 150 + b * 29) >> 8;
+      if (sat <= 0.24 && Math.abs(lum - roughPeak) <= 22) {
+        bandCount++;
+        bandLumSum += lum;
+        if (lum > bandUpperMax && lum <= roughPeak + 16) bandUpperMax = lum;
+      } else if (sat <= 0.22 && lum >= modalFloor) {
+        modalCount++;
+      } else if (lum <= inkCeil) {
+        darkInkCount++;
+      }
+    }
+
+    const scrimRatio = bandCount / opaqueCount;
+    const modalRatio = modalCount / opaqueCount;
+    const darkInkRatio = darkInkCount / opaqueCount;
+    const peakLum = bandCount > 0 ? (bandLumSum / bandCount) * 0.6 + bandUpperMax * 0.4 : roughPeak;
+    const scrimScale = Math.max(0.36, Math.min(0.80, peakLum / 255));
+
+    // 模式 A: 暗色遮罩白底 + 亮白弹窗 (如 PanSou / 网页模态对话框截图)
+    if (scrimRatio >= 0.34 && modalRatio >= 0.06 && (scrimRatio + modalRatio) >= 0.50) {
+      return { isScrim: true, hasModal: true, scrimScale, scrimRatio, modalRatio, scrimLum: Math.round(peakLum) };
+    }
+    // 模式 B: 整图暗色遮罩白底 (无亮弹窗，平坦灰白背景 + 深色文字笔画)
+    if (scrimRatio >= 0.55 && meanSat <= 0.18 && peakLum >= 105 && peakLum <= 178 && darkInkRatio >= 0.02) {
+      return { isScrim: true, hasModal: false, scrimScale, scrimRatio, modalRatio, scrimLum: Math.round(peakLum) };
+    }
+    return empty;
+  }
+
   export function evaluateImagePixelStats(data, s = state) {
     const areaThreshold = (s.imgAreaThreshold || 48) / 100;
     const ctx = buildLightTestCtx(s);
@@ -181,7 +283,15 @@ import { StatsManager } from './stats-manager.ts';
     // v4.5: 返回统计 (lightRatio = 亮像素/不透明像素) —— 自动反色的"白底主导"证据
     if (opaqueCount < 8) return { isLight: false, lightRatio: 0 };
     const lightRatio = lightCount / opaqueCount;
-    return { isLight: lightRatio >= areaThreshold, lightRatio };
+    if (lightRatio >= areaThreshold) {
+      return { isLight: true, lightRatio };
+    }
+    // 半透明暗色遮罩白底 / 弹窗检测: 遮罩把白底压到 lum 105~178 导致常规阈值漏检，此处识别并透传去遮罩参数
+    const scrim = detectScrimModalStats(data, ctx);
+    if (scrim.isScrim) {
+      return { isLight: true, lightRatio: Math.max(lightRatio, scrim.scrimRatio + scrim.modalRatio), scrim };
+    }
+    return { isLight: false, lightRatio };
   }
 
   // 兼容导出契约 (window.__svi.evaluateImagePixels): 只返回布尔判定
@@ -294,7 +404,7 @@ import { StatsManager } from './stats-manager.ts';
 
     if (sample && sample.opaqueCount >= 8) {
       const st = evaluateImagePixelStats(sample.data, prefsState);
-      const out: any = { ok: true, isLight: st.isLight, lightRatio: st.lightRatio, meanLum: meanLuminance(sample.data), opaqueRatio: sample.opaqueCount / (localSize * localSize), viaFallback: false };
+      const out: any = { ok: true, isLight: st.isLight, lightRatio: st.lightRatio, scrim: st.scrim || null, meanLum: meanLuminance(sample.data), opaqueRatio: sample.opaqueCount / (localSize * localSize), viaFallback: false };
       if (gridN) {
         const g = regionCellGrid(sample.data, gridN, prefsState);
         out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque), skinCells: g.skinCells || null, skinCount: g.skinCount || 0 };
@@ -308,7 +418,7 @@ import { StatsManager } from './stats-manager.ts';
       const sb = await decodeBlobSample(blob, blobSize);
       if (sb.opaqueCount < 8) return { ok: false, fail: 'no-pixels' };
       const st = evaluateImagePixelStats(sb.data, prefsState);
-      const out: any = { ok: true, isLight: st.isLight, lightRatio: st.lightRatio, meanLum: meanLuminance(sb.data), opaqueRatio: sb.opaqueCount / (blobSize * blobSize), viaFallback: true };
+      const out: any = { ok: true, isLight: st.isLight, lightRatio: st.lightRatio, scrim: st.scrim || null, meanLum: meanLuminance(sb.data), opaqueRatio: sb.opaqueCount / (blobSize * blobSize), viaFallback: true };
       if (gridN) {
         const g = regionCellGrid(sb.data, gridN, prefsState);
         out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque) };

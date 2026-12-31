@@ -6570,4 +6570,67 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
     assert.strictEqual(closed[12 * gw + 7], 0, 'morphological closing must preserve large solid foreground object interior');
   }
   console.log('✓ 三层反色管线与 4 档反色强度测试通过 (形态学闭运算文字保真 + 保护区高亮软压暗 + 4 档单调联动)');
+
+  // --- 半透明暗色遮罩白底 + 亮白弹窗真深色管线测试 (detectScrimModalStats + transformScrimPixel) ---
+  {
+    const makeGrid = (fillFn, n = 16) => {
+      const buf = new Uint8ClampedArray(n * n * 4);
+      for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+          const [r, g, b, a = 255] = fillFn(x, y, n);
+          const i = (y * n + x) * 4;
+          buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = a;
+        }
+      }
+      return buf;
+    };
+
+    // 1. 典型 PanSou 弹窗截图形态: 70% 暗遮罩白底 (153,156,162) + 22% 居中纯白弹窗 (255,255,255) + 深色文字
+    const scrimModalBuf = makeGrid((x, y) => {
+      if (x >= 5 && x <= 10 && y >= 4 && y <= 11) {
+        if (y === 6 && x >= 6 && x <= 9) return [20, 22, 26]; // 弹窗内深色文字
+        return [255, 255, 255];
+      }
+      if (y === 2 && x >= 1 && x <= 14) return [30, 35, 45]; // 遮罩下深色文字
+      return [153, 156, 162];
+    });
+    const scA = svi.detectScrimModalStats(scrimModalBuf);
+    assert.strictEqual(scA.isScrim, true, 'bimodal scrim backdrop + white modal must be detected as scrim');
+    assert.strictEqual(scA.hasModal, true, 'bimodal scrim with bright modal must set hasModal=true');
+    assert.ok(scA.scrimScale >= 0.54 && scA.scrimScale <= 0.66, 'detected scrimScale must match ~0.60 overlay');
+    const evA = svi.evaluateImagePixelStats(scrimModalBuf);
+    assert.strictEqual(evA.isLight, true, 'evaluateImagePixelStats must promote scrim-modal screenshot to isLight=true');
+    assert.ok(evA.scrim && evA.scrim.isScrim && evA.scrim.hasModal, 'evaluateImagePixelStats must attach scrim metadata');
+
+    // 2. 整图暗遮罩白底 (无亮弹窗，平坦灰白背景 + 深色文字)
+    const fullScrimBuf = makeGrid((x, y) => {
+      if ((y === 3 || y === 8 || y === 12) && x >= 2 && x <= 13) return [28, 30, 34];
+      return [148, 150, 154];
+    });
+    const scB = svi.detectScrimModalStats(fullScrimBuf);
+    assert.strictEqual(scB.isScrim, true, 'full-frame dimmed white UI with dark text must be detected as scrim');
+    assert.strictEqual(scB.hasModal, false, 'full-frame dimmed white UI without bright modal must set hasModal=false');
+
+    // 3. 负例守卫: 深色 UI / 纯灰无字块 / 半白半黑混图 / 高饱和彩照均严禁误判为遮罩白底
+    const darkUiBuf = makeGrid((x, y) => (y === 4 ? [220, 224, 232] : [28, 32, 40]));
+    assert.strictEqual(svi.detectScrimModalStats(darkUiBuf).isScrim, false, 'dark UI must never trigger scrim detector');
+    const solidGreyBuf = makeGrid(() => [150, 150, 150]);
+    assert.strictEqual(svi.detectScrimModalStats(solidGreyBuf).isScrim, false, 'solid flat grey without text/modal must never trigger scrim detector');
+    const halfMixedBuf = makeGrid((x) => (x < 8 ? [252, 252, 252] : [24, 24, 24]));
+    assert.strictEqual(svi.detectScrimModalStats(halfMixedBuf).isScrim, false, 'half-white half-dark image must never trigger scrim detector');
+    const colorPhotoBuf = makeGrid((x, y) => (x < 8 ? [185, 92, 58] : [65, 130, 175]));
+    assert.strictEqual(svi.detectScrimModalStats(colorPhotoBuf).isScrim, false, 'saturated color photo must never trigger scrim detector');
+
+    // 4. transformScrimPixel 真深色层级与去遮罩数学验收
+    const lumaOf = (rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    const bgDarkPx = svi.transformScrimPixel(153, 156, 162, 0.60, false, true);
+    const modalDarkPx = svi.transformScrimPixel(255, 255, 255, 0.60, true, true);
+    const modalTextPx = svi.transformScrimPixel(16, 18, 22, 0.60, true, true);
+    const fullScrimPx = svi.transformScrimPixel(153, 156, 162, 0.60, false, false);
+    assert.ok(lumaOf(bgDarkPx) < 32, 'scrim backdrop white must become true deep dark (<32), not muddy grey');
+    assert.ok(lumaOf(modalDarkPx) > lumaOf(bgDarkPx) + 8 && lumaOf(modalDarkPx) < 58, 'modal white must become elevated dark card brighter than backdrop');
+    assert.ok(lumaOf(modalTextPx) > 180, 'dark text inside modal must become crisp readable light text (>180)');
+    assert.ok(lumaOf(fullScrimPx) < 52, 'full-frame dimmed white must de-scrim to true dark canvas (<52)');
+  }
+  console.log('✓ 半透明暗色遮罩白底与亮弹窗真深色管线测试通过 (双峰检测 + 四类负例守卫 + 去遮罩分层映射)');
 })();

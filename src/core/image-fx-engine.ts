@@ -241,6 +241,7 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_lumCutoff;
         uniform float u_satCutoff;
         uniform float u_portraitProtect;
+        uniform float u_scrimScale;
         float portraitSkinProb(vec3 c) {
           float r = c.r * 255.0;
           float g = c.g * 255.0;
@@ -276,11 +277,19 @@ import { StatsManager } from './stats-manager.ts';
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
-          float lc = u_lumCutoff / 255.0;
-          float wL = smoothstep(lc - 0.10, lc + 0.04, lum);
-          float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.45, u_satCutoff + 0.05), sat);
-          float p = wL * wS;
-          if (u_portraitProtect > 0.5) p *= (1.0 - portraitSkinProb(c));
+          float p = 0.0;
+          if (u_scrimScale > 0.05) {
+            float modalThresh = min(0.92, u_scrimScale + 0.14);
+            float wLm = smoothstep(modalThresh - 0.05, modalThresh + 0.04, lum);
+            float wSm = 1.0 - smoothstep(0.18, 0.34, sat);
+            p = wLm * wSm;
+          } else {
+            float lc = u_lumCutoff / 255.0;
+            float wL = smoothstep(lc - 0.10, lc + 0.04, lum);
+            float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.45, u_satCutoff + 0.05), sat);
+            p = wL * wS;
+            if (u_portraitProtect > 0.5) p *= (1.0 - portraitSkinProb(c));
+          }
           // 中性暗笔画/细线候选 (低饱和暗/中灰像素，天然排除高饱和红龙虾等实体)
           float darkInk = (1.0 - smoothstep(0.18, 0.42, sat)) * (1.0 - smoothstep(0.45, 0.74, lum));
           gl_FragColor = vec4(p, p, darkInk, 1.0);
@@ -371,6 +380,8 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_portraitProtect;
         uniform float u_protectDim;
         uniform float u_cornerRefine;
+        uniform float u_scrimScale;
+        uniform float u_scrimHasModal;
 
         float portraitSkinProb(vec3 c) {
           float r = c.r * 255.0;
@@ -426,6 +437,43 @@ import { StatsManager } from './stats-manager.ts';
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
+
+          // 0) 半透明暗色遮罩白底 + 亮白弹窗真深色分支 (去遮罩还原白底 -> 分层深色映射 -> 重加暗罩)
+          if (u_scrimScale > 0.05) {
+            mat3 hrS = mat3(-0.574, 0.426, 0.426, 1.430, 0.430, 1.430, 0.144, 0.144, -0.856);
+            float lumRaw = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float modalThresh = min(0.92, u_scrimScale + 0.14);
+            float pModalSelf = smoothstep(modalThresh - 0.05, modalThresh + 0.04, lumRaw)
+                             * (1.0 - smoothstep(0.18, 0.34, sat));
+            float modalMask = u_scrimHasModal > 0.5
+              ? clamp(max(smoothstep(0.28, 0.72, closedBase), pModalSelf * smoothstep(0.15, 0.55, support)), 0.0, 1.0)
+              : 0.0;
+
+            vec3 origBg = clamp(c / max(u_scrimScale, 0.30), 0.0, 1.0);
+            float bgChroma = max(origBg.r, max(origBg.g, origBg.b)) - min(origBg.r, min(origBg.g, origBg.b));
+            float bgLum = dot(origBg, vec3(0.2126, 0.7152, 0.0722));
+            origBg = mix(vec3(bgLum), origBg, smoothstep(0.035, 0.10, bgChroma));
+            vec3 bgInv = clamp(hrS * (vec3(1.0) - origBg), 0.0, 1.0);
+            bgInv = bgInv * 0.80 + vec3(0.075, 0.082, 0.098);
+            bgInv = clamp((bgInv * u_brightness - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+            float bgInvL = dot(bgInv, vec3(0.299, 0.587, 0.114));
+            bgInv = clamp(mix(vec3(bgInvL), bgInv, u_saturate), 0.0, 1.0);
+            vec3 bgDark = bgInv * (u_scrimHasModal > 0.5 ? 0.54 : 0.96);
+
+            float mChroma = mx - mn;
+            vec3 mClean = mix(vec3(lumRaw), c, smoothstep(0.035, 0.10, mChroma));
+            vec3 mInv = clamp(hrS * (vec3(1.0) - mClean), 0.0, 1.0);
+            mInv = mInv * 0.80 + vec3(0.125, 0.135, 0.158);
+            mInv = clamp((mInv * u_brightness - 0.5) * u_contrast + 0.5, 0.0, 1.0);
+            float mInvL = dot(mInv, vec3(0.299, 0.587, 0.114));
+            vec3 modalDark = clamp(mix(vec3(mInvL), mInv, u_saturate), 0.0, 1.0);
+
+            vec3 outScrim = mix(bgDark, modalDark, modalMask);
+            float rim = u_scrimHasModal > 0.5 ? (4.0 * modalMask * (1.0 - modalMask)) : 0.0;
+            outScrim = clamp(outScrim + vec3(0.065) * rim, 0.0, 1.0);
+            gl_FragColor = vec4(outScrim, px.a);
+            return;
+          }
 
           // 1) 底面层浅色背景: 边缘引导贴合，cornerRefine 越高越吃进细碎缝隙与边角
           float supLo = max(0.06, 0.16 - 0.08 * u_cornerRefine);
@@ -519,7 +567,7 @@ import { StatsManager } from './stats-manager.ts';
         this._gpuTexGuide = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect', 'u_protectDim', 'u_cornerRefine']) {
+        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect', 'u_protectDim', 'u_cornerRefine', 'u_scrimScale', 'u_scrimHasModal']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         let probProg = null;
@@ -556,6 +604,7 @@ import { StatsManager } from './stats-manager.ts';
               u_lumCutoff: gl.getUniformLocation(probProg, 'u_lumCutoff'),
               u_satCutoff: gl.getUniformLocation(probProg, 'u_satCutoff'),
               u_portraitProtect: gl.getUniformLocation(probProg, 'u_portraitProtect'),
+              u_scrimScale: gl.getUniformLocation(probProg, 'u_scrimScale'),
             };
             blurUni = {
               u_src: gl.getUniformLocation(blurProg, 'u_src'),
@@ -791,20 +840,21 @@ import { StatsManager } from './stats-manager.ts';
       }
     }
 
-    gpuMatteCacheKey(src, mask) {
+    gpuMatteCacheKey(src, mask, scrim?: any) {
       const b = state.presetId === 'custom' ? state.brightness : (PRESETS[state.presetId] ? PRESETS[state.presetId].brightness : 0.92);
       const c = state.presetId === 'custom' ? state.contrast : (PRESETS[state.presetId] ? PRESETS[state.presetId].contrast : 0.90);
       const s = state.presetId === 'custom' ? state.saturate : (PRESETS[state.presetId] ? PRESETS[state.presetId].saturate : 1.0);
       const lum = state.imgLumCutoff || 180;
-      return ['gpu-matte', src, mask ? (mask.gw + 'x' + mask.gh + ':' + mask.coverage.toFixed(3)) : '', lum, b, c, s, state.portraitProtect !== false ? 1 : 0, state.invertStrength || 'standard'].join('|');
+      const scKey = (scrim && scrim.isScrim) ? ('scrim:' + Number(scrim.scrimScale || 0.6).toFixed(2) + ':' + (scrim.hasModal ? 1 : 0)) : '0';
+      return ['gpu-matte', src, mask ? (mask.gw + 'x' + mask.gh + ':' + mask.coverage.toFixed(3)) : '', lum, b, c, s, state.portraitProtect !== false ? 1 : 0, state.invertStrength || 'standard', scKey].join('|');
     }
 
-    enqueueGpuMatte(el, src, mask, onFallback) {
+    enqueueGpuMatte(el, src, mask, onFallback, scrim?: any) {
       if (!el || !src || !mask || !this.gpuMatteAvailable()) {
         if (typeof onFallback === 'function') onFallback();
         return false;
       }
-      const key = this.gpuMatteCacheKey(src, mask);
+      const key = this.gpuMatteCacheKey(src, mask, scrim);
       const cached = this.lru.get(key);
       if (typeof onFallback === 'function' && this._gpuFallbackMap) this._gpuFallbackMap.set(el, onFallback);
       if (cached && cached.blobUrl) {
@@ -828,6 +878,7 @@ import { StatsManager } from './stats-manager.ts';
         el,
         src,
         mask,
+        scrim: scrim || null,
         targets: [el],
         fallbacks: typeof onFallback === 'function' ? [onFallback] : [],
       });
@@ -837,7 +888,7 @@ import { StatsManager } from './stats-manager.ts';
     }
 
     async processGpuMatte(job) {
-      const { key, src, mask } = job;
+      const { key, src, mask, scrim } = job;
       let fallbackDone = false;
       const runFallbacks = () => {
         if (fallbackDone) return;
@@ -878,7 +929,9 @@ import { StatsManager } from './stats-manager.ts';
           ? sp.lumCutoff
           : (state.imgLumCutoff && state.imgLumCutoff !== 180 ? state.imgLumCutoff : sp.lumCutoff);
         const satCut = sp.satCutoff;
-        const closeRadius = sp.closeRadius;
+        const scrimScaleVal = (scrim && scrim.isScrim && typeof scrim.scrimScale === 'number') ? scrim.scrimScale : 0.0;
+        const scrimHasModalVal = (scrim && scrim.isScrim && scrim.hasModal) ? 1.0 : 0.0;
+        const closeRadius = scrimScaleVal > 0.05 ? Math.max(sp.closeRadius, 4.4) : sp.closeRadius;
         const protectDim = sp.protectDim;
         const cornerRefine = sp.cornerRefine;
         let guideTex = this._gpuTexGuide;
@@ -900,6 +953,7 @@ import { StatsManager } from './stats-manager.ts';
           gl.uniform1f(pr.probUni.u_lumCutoff, lumCut);
           gl.uniform1f(pr.probUni.u_satCutoff, satCut);
           if (pr.probUni.u_portraitProtect) gl.uniform1f(pr.probUni.u_portraitProtect, state.portraitProtect !== false ? 1.0 : 0.0);
+          if (pr.probUni.u_scrimScale) gl.uniform1f(pr.probUni.u_scrimScale, scrimScaleVal);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
@@ -977,6 +1031,8 @@ import { StatsManager } from './stats-manager.ts';
         if (uni.u_portraitProtect) gl.uniform1f(uni.u_portraitProtect, state.portraitProtect !== false ? 1.0 : 0.0);
         if (uni.u_protectDim) gl.uniform1f(uni.u_protectDim, protectDim);
         if (uni.u_cornerRefine) gl.uniform1f(uni.u_cornerRefine, cornerRefine);
+        if (uni.u_scrimScale) gl.uniform1f(uni.u_scrimScale, scrimScaleVal);
+        if (uni.u_scrimHasModal) gl.uniform1f(uni.u_scrimHasModal, scrimHasModalVal);
 
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);

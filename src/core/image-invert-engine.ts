@@ -24,6 +24,7 @@ import { StatsManager } from './stats-manager.ts';
     constructor() {
       this.observer = null;
       this.cache = new Map<any, any>();          // src → isLight (像素分析结论, 最终决策)
+      this.scrimBySrc = new Map<any, any>();     // src → scrim 元数据 (暗色遮罩白底 / 亮弹窗)
       this.decisionBySrc = new Map<any, any>();  // src → { verdict: 'invert'|'keep'|'skip', reason, at } (v3.1 决策快照)
       this.failures = new Map<any, any>();       // src → { at, count } (分析失败有界重试: ≤3 次 / 60s TTL)
       this.inflightSrcs = new Map<any, any>();   // src → Promise (in-flight 分析去重: 并发入口共享一次分析)
@@ -995,6 +996,15 @@ import { StatsManager } from './stats-manager.ts';
         }
       }
       const allowRegionPartial = largeEnoughForRegion && !isCircularBadge;
+      const scrimInfo = (src && this.scrimBySrc && this.scrimBySrc.get(src)) || null;
+      if (wantInvert && scrimInfo && scrimInfo.isScrim && isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
+        // 半透明暗色遮罩白底/亮弹窗图片: 优先走 GPU 去遮罩分层真深色管线，避免整图反色把灰遮罩反成亮灰
+        const scMask = regionMask || { gw: 16, gh: 16, coverage: 1, source: 'scrim', data: new Uint8Array(256).fill(1) };
+        applyInvertState(el, false, 'gpu-matte');
+        if (fx.enqueueGpuMatte(el, src, scMask, () => { applyInvertState(el, true, 'pixel'); }, scrimInfo)) {
+          return;
+        }
+      }
       if (wantInvert && allowRegionPartial && state.regionRender === true && regionMask && regionMask.source === 'region') {
         // 优先走硬件 GPU 像素级贴合抠图反色 (content:url 随浮图秀/灯箱缩放旋转 0px 延迟贴合，零狗牙)
         if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
@@ -1427,6 +1437,14 @@ import { StatsManager } from './stats-manager.ts';
         this.cache.delete(this.cache.keys().next().value);
       }
       this.cache.set(src, r.isLight);
+      if (r.scrim && r.scrim.isScrim) {
+        if (this.scrimBySrc.size >= this.maxCacheSize) {
+          this.scrimBySrc.delete(this.scrimBySrc.keys().next().value);
+        }
+        this.scrimBySrc.set(src, r.scrim);
+      } else if (this.scrimBySrc && this.scrimBySrc.has(src)) {
+        this.scrimBySrc.delete(src);
+      }
       StatsManager.count('imagesAnalyzed');
 
       // v4.3 智能纠错 (sanity 门): 分类为"浅色"但整体平均亮度证据不足 —— 典型如大面积深色
