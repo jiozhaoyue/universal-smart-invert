@@ -6536,4 +6536,38 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
   assert.ok(bootSrc.includes('svi-open-gallery'), 'Extension message channel must support svi-open-gallery');
 
   console.log('✓ 0.7.2-rc.10 回归单测 passed: GitHub零盲目forceInvert + B站渐变护底条豁免 + Alt+点击穿透覆盖层 + 媒体收集画廊');
+
+  // --- 三层反色管线与 4 档反色强度测试 (invertStrength + 形态学闭运算文字保真 + 实体高亮软压暗) ---
+  assert.strictEqual(svi.prefs.invertStrength, 'standard', 'invertStrength must default to factory-tuned standard');
+  const pCon = svi.resolveInvertStrengthProfile('conservative');
+  const pStd = svi.resolveInvertStrengthProfile('standard');
+  const pEnh = svi.resolveInvertStrengthProfile('enhanced');
+  const pAgg = svi.resolveInvertStrengthProfile('aggressive');
+  const pBad = svi.resolveInvertStrengthProfile('non-existent');
+  assert.strictEqual(pBad.id, 'standard', 'invalid strength must fall back to standard');
+  assert.ok(pCon.lumCutoff > pStd.lumCutoff && pStd.lumCutoff > pEnh.lumCutoff && pEnh.lumCutoff > pAgg.lumCutoff, 'lumCutoff must decrease monotonically from conservative to aggressive');
+  assert.ok(pCon.satCutoff < pStd.satCutoff && pStd.satCutoff < pEnh.satCutoff && pEnh.satCutoff < pAgg.satCutoff, 'satCutoff must increase monotonically from conservative to aggressive');
+  assert.ok(pCon.closeRadius < pStd.closeRadius && pStd.closeRadius < pEnh.closeRadius && pEnh.closeRadius < pAgg.closeRadius, 'closeRadius must increase monotonically');
+  assert.ok(pCon.protectDim > pStd.protectDim && pStd.protectDim > pEnh.protectDim && pEnh.protectDim > pAgg.protectDim, 'protectDim must be strongest in conservative tier to prevent bright-object glare');
+
+  // 高亮软压暗 (Highlight Roll-off): 暗部红龙虾不动，亮部金色沙滩按比例柔暗且色相无偏
+  assert.deepStrictEqual(svi.applyHighlightRollOff(134, 36, 20, 0.22), [134, 36, 20], 'dark lobster pixel must stay untouched by highlight roll-off');
+  const dimmedSand = svi.applyHighlightRollOff(234, 198, 141, 0.22);
+  assert.ok(dimmedSand[0] < 234 && dimmedSand[0] > 180, 'bright golden sand must be softly dimmed without turning black');
+  assert.ok(Math.abs((dimmedSand[0] / dimmedSand[2]) - (234 / 141)) < 0.05, 'highlight roll-off must preserve RGB hue ratio');
+  const lumaProtectedDim = svi.transformPixel(234, 198, 141, 'luma', { lumCutoff: 192, satCutoff: 0.24, protectDim: 0.14 });
+  assert.ok(Array.isArray(lumaProtectedDim) && lumaProtectedDim[0] < 234 && lumaProtectedDim[0] > 195, 'luma mode with protectDim must softly dim non-inverted bright objects');
+
+  // 形态学闭运算 (morphCloseBinaryGrid): 桥接白底黑字笔画与字内封闭孔洞，保留大块深色实体
+  {
+    const gw = 16, gh = 16;
+    const grid = new Uint8Array(gw * gh);
+    grid.fill(1);
+    for (let y = 3; y <= 4; y++) for (let x = 3; x <= 12; x++) grid[y * gw + x] = 0;
+    for (let y = 9; y <= 14; y++) for (let x = 5; x <= 10; x++) grid[y * gw + x] = 0;
+    const closed = svi.morphCloseBinaryGrid(grid, gw, gh, 2);
+    assert.strictEqual(closed[3 * gw + 7], 1, 'morphological closing must bridge bold text stroke on light paper into base layer');
+    assert.strictEqual(closed[12 * gw + 7], 0, 'morphological closing must preserve large solid foreground object interior');
+  }
+  console.log('✓ 三层反色管线与 4 档反色强度测试通过 (形态学闭运算文字保真 + 保护区高亮软压暗 + 4 档单调联动)');
 })();

@@ -4,7 +4,7 @@ import { addManualOverride, getMediaSrc, hash32, manualOverrideKey, manualStateF
 import { getSiteProfile, mountStyleNode } from './site-rules.ts';
 import { decodeToCanvas } from './image-pixels.ts';
 import { regionRenderUnmount } from './media-coverage-region.ts';
-import { transformPixel } from './fx-math.ts';
+import { resolveInvertStrengthProfile, transformPixel } from './fx-math.ts';
 import { StatsManager } from './stats-manager.ts';
 
   // ==========================================
@@ -70,15 +70,18 @@ import { StatsManager } from './stats-manager.ts';
 
     fxParams(el) {
       const p = state.imgFxParams || {};
+      const sp = resolveInvertStrengthProfile(state.invertStrength);
       const params: Record<string, any> = {
-        lumCutoff: p.lumCutoff != null ? p.lumCutoff : 190,
-        satCutoff: p.satCutoff != null ? p.satCutoff : 0.30,
+        lumCutoff: p.lumCutoff != null ? p.lumCutoff : sp.lumCutoff,
+        satCutoff: p.satCutoff != null ? p.satCutoff : sp.satCutoff,
         keyColor: p.keyColor || '#ffffff',
         keyTol: p.keyTol != null ? p.keyTol : 60,
         brightness: state.presetId === 'custom' ? state.brightness : 1.0,
         contrast: state.presetId === 'custom' ? state.contrast : 1.0,
         saturate: state.presetId === 'custom' ? state.saturate : 1.0,
         portraitProtect: state.portraitProtect !== false,
+        invertStrength: sp.id,
+        protectDim: sp.protectDim,
       };
       // rect 模式: 读取该 src 的相对区域 (Alt+Shift+拖拽持久化)
       const mode = this.effectiveMode(el);
@@ -93,7 +96,7 @@ import { StatsManager } from './stats-manager.ts';
     cacheKey(src, mode, params) {
       const p = params || {};
       return [src, mode, p.lumCutoff, p.satCutoff, p.keyColor, p.keyTol,
-        p.rect ? [p.rect.x, p.rect.y, p.rect.w, p.rect.h].join(',') : '', p.brightness, p.contrast, p.saturate, p.portraitProtect ? 1 : 0].join('|');
+        p.rect ? [p.rect.x, p.rect.y, p.rect.w, p.rect.h].join(',') : '', p.brightness, p.contrast, p.saturate, p.portraitProtect ? 1 : 0, p.invertStrength || 'standard'].join('|');
     }
 
     enqueue(el, src, wantInvert) {
@@ -278,7 +281,9 @@ import { StatsManager } from './stats-manager.ts';
           float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.45, u_satCutoff + 0.05), sat);
           float p = wL * wS;
           if (u_portraitProtect > 0.5) p *= (1.0 - portraitSkinProb(c));
-          gl_FragColor = vec4(p, p, 0.0, 1.0);
+          // 中性暗笔画/细线候选 (低饱和暗/中灰像素，天然排除高饱和红龙虾等实体)
+          float darkInk = (1.0 - smoothstep(0.18, 0.42, sat)) * (1.0 - smoothstep(0.45, 0.74, lum));
+          gl_FragColor = vec4(p, p, darkInk, 1.0);
         }`;
       const FSH_BLUR_1D = `
         precision mediump float;
@@ -286,16 +291,25 @@ import { StatsManager } from './stats-manager.ts';
         uniform sampler2D u_src;
         uniform vec2 u_dir;
         uniform float u_finalize;
+        uniform float u_closeRadius;
         void main() {
-          float raw = texture2D(u_src, v_uv).g;
-          float acc = texture2D(u_src, v_uv).r * 0.24;
-          acc += (texture2D(u_src, clamp(v_uv + u_dir * 1.0, 0.0, 1.0)).r + texture2D(u_src, clamp(v_uv - u_dir * 1.0, 0.0, 1.0)).r) * 0.22;
-          acc += (texture2D(u_src, clamp(v_uv + u_dir * 2.0, 0.0, 1.0)).r + texture2D(u_src, clamp(v_uv - u_dir * 2.0, 0.0, 1.0)).r) * 0.16;
+          vec4 c0 = texture2D(u_src, v_uv);
+          float r1 = max(1.0, u_closeRadius * 0.5);
+          float r2 = max(1.5, u_closeRadius);
+          vec4 p1 = texture2D(u_src, clamp(v_uv + u_dir * r1, 0.0, 1.0));
+          vec4 m1 = texture2D(u_src, clamp(v_uv - u_dir * r1, 0.0, 1.0));
+          vec4 p2 = texture2D(u_src, clamp(v_uv + u_dir * r2, 0.0, 1.0));
+          vec4 m2 = texture2D(u_src, clamp(v_uv - u_dir * r2, 0.0, 1.0));
+          // 1D 形态学膨胀 (Closing 第一步): 跨过粗标题/正文笔画与封闭孔洞桥接浅色底面
+          float dil = max(c0.r, max(max(p1.r, m1.r), max(p2.r, m2.r)));
+          // 平滑邻域均值用于常规支撑域
+          float acc = c0.g * 0.24 + (p1.g + m1.g) * 0.22 + (p2.g + m2.g) * 0.16;
+          float ink = max(c0.b, max(p1.b, m1.b));
           if (u_finalize > 0.5) {
-            float region = smoothstep(0.36, 0.68, acc);
-            gl_FragColor = vec4(region, raw, acc, 1.0);
+            float region = smoothstep(0.32, 0.66, acc);
+            gl_FragColor = vec4(region, dil, ink, 1.0);
           } else {
-            gl_FragColor = vec4(acc, raw, 0.0, 1.0);
+            gl_FragColor = vec4(dil, acc, ink, 1.0);
           }
         }`;
       const FSH_MORPH = `
@@ -303,12 +317,18 @@ import { StatsManager } from './stats-manager.ts';
         varying vec2 v_uv;
         uniform sampler2D u_src;
         uniform vec2 u_step;
+        uniform float u_closeRadius;
         void main() {
-          float center = texture2D(u_src, v_uv).r;
+          vec4 c0 = texture2D(u_src, v_uv);
+          float center = c0.r;
+          float dilCenter = c0.g;
           float sup = center;
           float core = center;
+          float closedBase = dilCenter;
           vec2 d1 = u_step * 1.6;
           vec2 d2 = u_step * 1.1;
+          vec2 dc = u_step * max(1.2, u_closeRadius * 0.92);
+
           sup = max(sup, texture2D(u_src, clamp(v_uv + vec2( d1.x,  0.0), 0.0, 1.0)).r);
           sup = max(sup, texture2D(u_src, clamp(v_uv + vec2(-d1.x,  0.0), 0.0, 1.0)).r);
           sup = max(sup, texture2D(u_src, clamp(v_uv + vec2( 0.0,  d1.y), 0.0, 1.0)).r);
@@ -322,7 +342,19 @@ import { StatsManager } from './stats-manager.ts';
           core = min(core, texture2D(u_src, clamp(v_uv + vec2(-d2.x,  0.0), 0.0, 1.0)).r);
           core = min(core, texture2D(u_src, clamp(v_uv + vec2( 0.0,  d2.y), 0.0, 1.0)).r);
           core = min(core, texture2D(u_src, clamp(v_uv + vec2( 0.0, -d2.y), 0.0, 1.0)).r);
-          gl_FragColor = vec4(sup, core, center, 1.0);
+
+          // 形态学腐蚀 (Closing 第二步): 将膨胀后的浅底收缩回真实外边界，内部粗字/孔洞保持实心 1.0，外部实体归 0.0
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2( dc.x,  0.0), 0.0, 1.0)).g);
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2(-dc.x,  0.0), 0.0, 1.0)).g);
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2( 0.0,  dc.y), 0.0, 1.0)).g);
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2( 0.0, -dc.y), 0.0, 1.0)).g);
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2( dc.x,  dc.y), 0.0, 1.0)).g);
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2(-dc.x,  dc.y), 0.0, 1.0)).g);
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2( dc.x, -dc.y), 0.0, 1.0)).g);
+          closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2(-dc.x, -dc.y), 0.0, 1.0)).g);
+          closedBase = smoothstep(0.32, 0.72, closedBase);
+
+          gl_FragColor = vec4(sup, closedBase, core, 1.0);
         }`;
       const FSH = `
         precision highp float;
@@ -337,6 +369,8 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_contrast;
         uniform float u_saturate;
         uniform float u_portraitProtect;
+        uniform float u_protectDim;
+        uniform float u_cornerRefine;
 
         float portraitSkinProb(vec3 c) {
           float r = c.r * 255.0;
@@ -384,40 +418,45 @@ import { StatsManager } from './stats-manager.ts';
           float satCut = u_satCutoff;
           float pSelf = pixelLightProb(c, lumCut, satCut);
           vec2 gUv = u_guideFlipY > 0.5 ? vec2(v_uv.x, 1.0 - v_uv.y) : v_uv;
-          vec2 sc = texture2D(u_guide, gUv).rg;
+          vec3 sc = texture2D(u_guide, gUv).rgb;
           float support = sc.r;
-          float core = sc.g;
+          float closedBase = sc.g;
+          float core = sc.b;
 
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
 
-          // 1) 浅色底像素: 外扩支撑域确保不规则边界 100% 由原生像素 pSelf 精确贴合，零狗牙零阶梯
-          float matteLight = pSelf * smoothstep(0.15, 0.55, support);
+          // 1) 底面层浅色背景: 边缘引导贴合，cornerRefine 越高越吃进细碎缝隙与边角
+          float supLo = max(0.06, 0.16 - 0.08 * u_cornerRefine);
+          float supHi = max(0.28, 0.56 - 0.16 * u_cornerRefine);
+          float matteLight = pSelf * smoothstep(supLo, supHi, max(support, closedBase));
 
-          // 2) 白底内部细深色文字/线条保护: 严格限定在内缩核心域内 + 对向两翼皆为纸白，绝不向外部暗区/彩图渗黑边
-          float textOnPaper = 0.0;
-          if (core > 0.18 && pSelf < 0.92 && sat < 0.34) {
+          // 2) 笔画与抗锯齿无损层: 由形态学闭运算底面层 closedBase 统一驱动，
+          //    粗标题/正文笔画、亚像素抗锯齿边缘、汉字封闭孔洞随底面整体线性反色，零白边零空心字
+          float neutralInk = 1.0 - smoothstep(0.18, 0.38, sat);
+          float textOnPaper = smoothstep(0.28, 0.68, closedBase) * neutralInk;
+
+          // 边缘处细小笔画/线条补充守卫 (仅在 support 域内检查对向纸白)
+          if (textOnPaper < 0.85 && max(core, support) > 0.18 && pSelf < 0.92 && sat < 0.36) {
             vec2 t2 = u_texel * 2.2;
-            vec2 t4 = u_texel * 4.5;
+            vec2 t5 = u_texel * 5.0;
             float pL = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t2.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut),
-                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t4.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut));
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t5.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut));
             float pR = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t2.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut),
-                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t4.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut));
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t5.x, 0.0), 0.0, 1.0)).rgb, lumCut, satCut));
             float pU = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0, -t2.y), 0.0, 1.0)).rgb, lumCut, satCut),
-                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0, -t4.y), 0.0, 1.0)).rgb, lumCut, satCut));
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0, -t5.y), 0.0, 1.0)).rgb, lumCut, satCut));
             float pD = max(pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0,  t2.y), 0.0, 1.0)).rgb, lumCut, satCut),
-                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0,  t4.y), 0.0, 1.0)).rgb, lumCut, satCut));
-            float pTL = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t2.x, -t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
-            float pBR = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t2.x,  t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
-            float pTR = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2( t2.x, -t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
-            float pBL = pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(-t2.x,  t2.y), 0.0, 1.0)).rgb, lumCut, satCut);
-            float enclosed = max(max(min(pL, pR), min(pU, pD)), max(min(pTL, pBR), min(pTR, pBL)));
-            float avgP = (pL + pR + pU + pD + pTL + pBR + pTR + pBL) * 0.125;
-            textOnPaper = smoothstep(0.28, 0.72, core)
-                        * smoothstep(0.25, 0.62, max(enclosed, avgP * 0.85))
-                        * (1.0 - smoothstep(0.16, 0.34, sat));
+                           pixelLightProb(texture2D(u_image, clamp(v_uv + vec2(0.0,  t5.y), 0.0, 1.0)).rgb, lumCut, satCut));
+            float enclosed = max(min(pL, pR), min(pU, pD));
+            float avgP = (pL + pR + pU + pD) * 0.25;
+            float edgeStroke = smoothstep(0.22, 0.65, max(core, support * (0.65 + 0.35 * u_cornerRefine)))
+                             * smoothstep(0.24, 0.60, max(enclosed, avgP * 0.85))
+                             * neutralInk;
+            textOnPaper = max(textOnPaper, edgeStroke);
           }
+
           float skinKeep = u_portraitProtect > 0.5 ? (1.0 - portraitSkinProb(c)) : 1.0;
           float matte = clamp(max(matteLight, textOnPaper) * skinKeep, 0.0, 1.0);
 
@@ -430,7 +469,12 @@ import { StatsManager } from './stats-manager.ts';
           invCol = mix(vec3(invLum), invCol, u_saturate);
           invCol = clamp(invCol, 0.0, 1.0);
 
-          vec3 outc = mix(c, invCol, matte);
+          // 3) 实体/场景保护层高亮软压暗 (Highlight Roll-off): 保住原色相，压柔亮沙滩/浅色实物防刺眼
+          float lumC = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float dimScale = 1.0 - clamp(u_protectDim, 0.0, 0.6) * smoothstep(0.55, 0.96, lumC);
+          vec3 dimCol = c * dimScale;
+
+          vec3 outc = mix(dimCol, invCol, matte);
           gl_FragColor = vec4(clamp(outc, 0.0, 1.0), px.a);
         }`;
       const linkProg = (vsrc, fsrc) => {
@@ -475,7 +519,7 @@ import { StatsManager } from './stats-manager.ts';
         this._gpuTexGuide = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect']) {
+        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect', 'u_protectDim', 'u_cornerRefine']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         let probProg = null;
@@ -517,10 +561,12 @@ import { StatsManager } from './stats-manager.ts';
               u_src: gl.getUniformLocation(blurProg, 'u_src'),
               u_dir: gl.getUniformLocation(blurProg, 'u_dir'),
               u_finalize: gl.getUniformLocation(blurProg, 'u_finalize'),
+              u_closeRadius: gl.getUniformLocation(blurProg, 'u_closeRadius'),
             };
             morphUni = {
               u_src: gl.getUniformLocation(morphProg, 'u_src'),
               u_step: gl.getUniformLocation(morphProg, 'u_step'),
+              u_closeRadius: gl.getUniformLocation(morphProg, 'u_closeRadius'),
             };
           }
         } catch (e2) { probProg = null; blurProg = null; morphProg = null; }
@@ -556,6 +602,7 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_contrast;
         uniform float u_saturate;
         uniform float u_portraitProtect;
+        uniform float u_protectDim;
         float portraitSkinProb(vec3 c) {
           float r = c.r * 255.0;
           float g = c.g * 255.0;
@@ -598,7 +645,8 @@ import { StatsManager } from './stats-manager.ts';
             float wL = smoothstep(lc - 0.10, lc + 0.06, lum);
             float wS = 1.0 - smoothstep(max(0.06, u_satCutoff - 0.12), min(0.55, u_satCutoff + 0.06), sat);
             float skinKeep = u_portraitProtect > 0.5 ? (1.0 - portraitSkinProb(c)) : 1.0;
-            outc = mix(c, invCol, wL * wS * skinKeep);
+            float dimScale = 1.0 - clamp(u_protectDim, 0.0, 0.6) * smoothstep(0.55, 0.96, lum);
+            outc = mix(c * dimScale, invCol, wL * wS * skinKeep);
           } else if (u_mode < 2.5) {
             // 2 = key 平滑键色反色
             vec3 dpx = c * 255.0 - u_key * 255.0;
@@ -637,7 +685,7 @@ import { StatsManager } from './stats-manager.ts';
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
         const aPos = gl.getAttribLocation(prog, 'a_pos');
         const uni = {};
-        for (const name of ['u_image', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect']) {
+        for (const name of ['u_image', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect', 'u_protectDim']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         return { prog, uni, aPos };
@@ -748,7 +796,7 @@ import { StatsManager } from './stats-manager.ts';
       const c = state.presetId === 'custom' ? state.contrast : (PRESETS[state.presetId] ? PRESETS[state.presetId].contrast : 0.90);
       const s = state.presetId === 'custom' ? state.saturate : (PRESETS[state.presetId] ? PRESETS[state.presetId].saturate : 1.0);
       const lum = state.imgLumCutoff || 180;
-      return ['gpu-matte', src, mask ? (mask.gw + 'x' + mask.gh + ':' + mask.coverage.toFixed(3)) : '', lum, b, c, s, state.portraitProtect !== false ? 1 : 0].join('|');
+      return ['gpu-matte', src, mask ? (mask.gw + 'x' + mask.gh + ':' + mask.coverage.toFixed(3)) : '', lum, b, c, s, state.portraitProtect !== false ? 1 : 0, state.invertStrength || 'standard'].join('|');
     }
 
     enqueueGpuMatte(el, src, mask, onFallback) {
@@ -825,8 +873,14 @@ import { StatsManager } from './stats-manager.ts';
           this._gpuCanvas.height = h;
         }
         const pr = this._gpuProg;
-        const lumCut = state.imgLumCutoff || 180;
-        const satCut = 0.34;
+        const sp = resolveInvertStrengthProfile(state.invertStrength);
+        const lumCut = state.invertStrength && state.invertStrength !== 'standard'
+          ? sp.lumCutoff
+          : (state.imgLumCutoff && state.imgLumCutoff !== 180 ? state.imgLumCutoff : sp.lumCutoff);
+        const satCut = sp.satCutoff;
+        const closeRadius = sp.closeRadius;
+        const protectDim = sp.protectDim;
+        const cornerRefine = sp.cornerRefine;
         let guideTex = this._gpuTexGuide;
         let guideFlipY = 0.0;
 
@@ -856,12 +910,14 @@ import { StatsManager } from './stats-manager.ts';
           gl.uniform1i(pr.blurUni.u_src, 0);
           gl.uniform2f(pr.blurUni.u_dir, step, 0.0);
           gl.uniform1f(pr.blurUni.u_finalize, 0.0);
+          if (pr.blurUni.u_closeRadius) gl.uniform1f(pr.blurUni.u_closeRadius, closeRadius);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboGuide);
           gl.bindTexture(gl.TEXTURE_2D, pr.texBlurH);
           gl.uniform2f(pr.blurUni.u_dir, 0.0, step);
           gl.uniform1f(pr.blurUni.u_finalize, 1.0);
+          if (pr.blurUni.u_closeRadius) gl.uniform1f(pr.blurUni.u_closeRadius, closeRadius);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
@@ -871,6 +927,7 @@ import { StatsManager } from './stats-manager.ts';
           gl.bindTexture(gl.TEXTURE_2D, pr.texGuideFbo);
           gl.uniform1i(pr.morphUni.u_src, 0);
           gl.uniform2f(pr.morphUni.u_step, step, step);
+          if (pr.morphUni.u_closeRadius) gl.uniform1f(pr.morphUni.u_closeRadius, closeRadius);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -918,6 +975,8 @@ import { StatsManager } from './stats-manager.ts';
         gl.uniform1f(uni.u_contrast, c);
         gl.uniform1f(uni.u_saturate, s);
         if (uni.u_portraitProtect) gl.uniform1f(uni.u_portraitProtect, state.portraitProtect !== false ? 1.0 : 0.0);
+        if (uni.u_protectDim) gl.uniform1f(uni.u_protectDim, protectDim);
+        if (uni.u_cornerRefine) gl.uniform1f(uni.u_cornerRefine, cornerRefine);
 
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -994,6 +1053,7 @@ import { StatsManager } from './stats-manager.ts';
               gl.uniform1f(uni.u_contrast, params.contrast != null ? params.contrast : 1.0);
               gl.uniform1f(uni.u_saturate, params.saturate != null ? params.saturate : 1.0);
               if (uni.u_portraitProtect) gl.uniform1f(uni.u_portraitProtect, params.portraitProtect ? 1.0 : 0.0);
+              if (uni.u_protectDim) gl.uniform1f(uni.u_protectDim, typeof params.protectDim === 'number' ? params.protectDim : 0.0);
               gl.clearColor(0, 0, 0, 0);
               gl.clear(gl.COLOR_BUFFER_BIT);
               gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

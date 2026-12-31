@@ -3,7 +3,7 @@ import { CHROME_CONTEXT_SELECTOR, CONTENT_CONTEXT_SELECTOR, IMG_COLOR_PRESETS, M
 import { state } from './state-prefs.ts';
 import { getMediaSrc, mediaClientSize, parseShieldColors, profileKey } from './utils-actions.ts';
 import { getSiteProfile } from './site-rules.ts';
-import { isPortraitSkinPixel, selectorStem } from './fx-math.ts';
+import { isPortraitSkinPixel, resolveInvertStrengthProfile, selectorStem } from './fx-math.ts';
 import { StatsManager } from './stats-manager.ts';
 
   // ==========================================
@@ -842,6 +842,64 @@ import { StatsManager } from './stats-manager.ts';
 
   // 连通域标记 (8 邻域)。返回 [{ idx: number[], area: number }], 只含值等于 target 的连通域。
   //   用显式队列的迭代 BFS —— 网格上限 1024 格, 递归会爆栈。
+  // 2D 可分离形态学闭运算 (先膨胀后腐蚀): 桥接浅色纸面上的细深色文字笔画与封闭孔洞，大块深色实体保持原状
+  export function morphCloseBinaryGrid(cells, gw, gh, radius) {
+    const rad = Math.max(0, Math.min(4, Math.round(radius || 0)));
+    const len = gw * gh;
+    if (!rad || len <= 0) return Uint8Array.from(cells);
+    const dilH = new Uint8Array(len);
+    for (let y = 0; y < gh; y++) {
+      const row = y * gw;
+      for (let x = 0; x < gw; x++) {
+        let v = 0;
+        const x0 = Math.max(0, x - rad);
+        const x1 = Math.min(gw - 1, x + rad);
+        for (let xx = x0; xx <= x1; xx++) {
+          if (cells[row + xx]) { v = 1; break; }
+        }
+        dilH[row + x] = v;
+      }
+    }
+    const dil = new Uint8Array(len);
+    for (let y = 0; y < gh; y++) {
+      const y0 = Math.max(0, y - rad);
+      const y1 = Math.min(gh - 1, y + rad);
+      for (let x = 0; x < gw; x++) {
+        let v = 0;
+        for (let yy = y0; yy <= y1; yy++) {
+          if (dilH[yy * gw + x]) { v = 1; break; }
+        }
+        dil[y * gw + x] = v;
+      }
+    }
+    const eroH = new Uint8Array(len);
+    for (let y = 0; y < gh; y++) {
+      const row = y * gw;
+      for (let x = 0; x < gw; x++) {
+        let v = 1;
+        const x0 = Math.max(0, x - rad);
+        const x1 = Math.min(gw - 1, x + rad);
+        for (let xx = x0; xx <= x1; xx++) {
+          if (!dil[row + xx]) { v = 0; break; }
+        }
+        eroH[row + x] = v;
+      }
+    }
+    const out = new Uint8Array(len);
+    for (let y = 0; y < gh; y++) {
+      const y0 = Math.max(0, y - rad);
+      const y1 = Math.min(gh - 1, y + rad);
+      for (let x = 0; x < gw; x++) {
+        let v = 1;
+        for (let yy = y0; yy <= y1; yy++) {
+          if (!eroH[yy * gw + x]) { v = 0; break; }
+        }
+        out[y * gw + x] = v;
+      }
+    }
+    return out;
+  }
+
   export function regionComponents(cells, target, gw, gh) {
     const seen = new Uint8Array(cells.length);
     const queue = new Int32Array(cells.length);
@@ -1375,10 +1433,16 @@ import { StatsManager } from './stats-manager.ts';
     //   否则「过门 1」的判定会用 undefined 比较而恒为 false, 计数静默失效。
     //   用户可调项从这里注入 state (R9: 网格粒度 / 面积门 / 矢量 K 值都可读写):
     //   内核读的是 opts, state 是**唯一**来源 —— 面板 (v6-4) 只需改 state 就能生效。
+    const strengthProf = resolveInvertStrengthProfile(state.invertStrength);
+    const baseMinArea = state.regionMinAreaRatio != null ? state.regionMinAreaRatio : REGION_DEFAULTS.minAreaRatio;
+    const effMinArea = (strengthProf.id === 'enhanced' || strengthProf.id === 'aggressive')
+      ? Math.min(baseMinArea, strengthProf.minAreaRatio)
+      : (strengthProf.id === 'conservative' ? Math.max(baseMinArea, strengthProf.minAreaRatio) : baseMinArea);
     const o = Object.assign({}, REGION_DEFAULTS, {
       gridN: state.regionGridN != null ? state.regionGridN : REGION_DEFAULTS.gridN,
       portraitProtect: state.portraitProtect !== false,
-      minAreaRatio: state.regionMinAreaRatio != null ? state.regionMinAreaRatio : REGION_DEFAULTS.minAreaRatio,
+      invertStrength: strengthProf.id,
+      minAreaRatio: effMinArea,
       kRects: state.regionKRects != null ? state.regionKRects : REGION_DEFAULTS.kRects,
     }, opts || {});
     const key = String(o.key || '');

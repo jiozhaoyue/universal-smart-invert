@@ -1,4 +1,4 @@
-import { hexToRgb } from './config-constants.ts';
+import { hexToRgb, INVERT_STRENGTH_PROFILES } from './config-constants.ts';
 import { getMediaSrc, relLuminance } from './utils-actions.ts';
 
   // ==========================================
@@ -8,6 +8,37 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
   // 单像素变换: 返回 [r,g,b] 或 null (null = 保留原像素)
   // mode: 'invert-full' | 'luma' | 'key' | 'rect' | 'grayscale' | 'sepia' | 'brightness' | 'custom'
   // rect 模式: 坐标边界由循环控制, 命中循环的像素一律全反色
+  // 解析反色强度档位 (4 档预设，非法/缺省统一回退出厂调教的 standard 推荐档)
+  export function resolveInvertStrengthProfile(strength) {
+    const key = String(strength || 'standard');
+    const prof = INVERT_STRENGTH_PROFILES[key] || INVERT_STRENGTH_PROFILES.standard;
+    return {
+      id: prof.id,
+      lumCutoff: prof.lumCutoff,
+      satCutoff: prof.satCutoff,
+      closeRadius: prof.closeRadius,
+      minAreaRatio: prof.minAreaRatio,
+      protectDim: prof.protectDim,
+      cornerRefine: prof.cornerRefine,
+    };
+  }
+
+  // 保护区高亮软压暗 (Highlight Roll-off): 仅平滑压低 L > 0.55 的亮部，等比缩放 RGB 保持真实色相，暗部主体几乎不动
+  export function applyHighlightRollOff(r, g, b, dimStrength) {
+    const dim = typeof dimStrength === 'number' && dimStrength > 0 ? Math.min(0.6, dimStrength) : 0;
+    if (dim <= 0) return [r, g, b];
+    const lum = relLuminance(r, g, b) / 255;
+    if (lum <= 0.55) return [r, g, b];
+    const t = Math.max(0, Math.min(1, (lum - 0.55) / (0.96 - 0.55)));
+    const smooth = t * t * (3 - 2 * t);
+    const scale = 1 - dim * smooth;
+    return [
+      Math.max(0, Math.min(255, Math.round(r * scale))),
+      Math.max(0, Math.min(255, Math.round(g * scale))),
+      Math.max(0, Math.min(255, Math.round(b * scale))),
+    ];
+  }
+
   // 双域人像/角色肤色像素检测 (覆盖现实全肤色 + 二次元浅粉/蜜桃/腮红肤色，严格排除纯白/灰纸/奶油黄/浅蓝背景)
   export function isPortraitSkinPixel(r, g, b) {
     if (r <= g || r <= b) return false;
@@ -43,9 +74,12 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
         const sat = mx === 0 ? 0 : (mx - mn) / mx;
         const lumCutoff = params.lumCutoff != null ? params.lumCutoff : 190;
         const satCutoff = params.satCutoff != null ? params.satCutoff : 0.30;
-        if (params.portraitProtect === true && isPortraitSkinPixel(r, g, b)) return null;
+        const pDim = typeof params.protectDim === 'number' && params.protectDim > 0 ? params.protectDim : 0;
+        if (params.portraitProtect === true && isPortraitSkinPixel(r, g, b)) {
+          return pDim > 0 ? applyHighlightRollOff(r, g, b, pDim) : null;
+        }
         if (lum >= lumCutoff && sat <= satCutoff) return [255 - r, 255 - g, 255 - b];
-        return null;
+        return pDim > 0 ? applyHighlightRollOff(r, g, b, pDim) : null;
       }
       case 'key': {
         let keyRgb = params.keyRgb;

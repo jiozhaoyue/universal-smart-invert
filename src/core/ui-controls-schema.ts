@@ -29,6 +29,7 @@ import { tText } from '../i18n/index.ts';
       { key: "imagePolicy", tier: "basic", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["aggressive", "激进（默认）", "默认。白底封面、缩略图、卡片与正文均按像素自动反色（最接近早期版本）。"], ["balanced", "平衡", "正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"]] },
       { key: "imgGeneralLight", tier: "basic", kind: "toggle", label: "全浅色通用自适应检测", hint: "任何高明度浅底图表均自动识别反色" },
       { key: "maskAware", kind: "toggle", label: "暗色遮罩感知", hint: "祖先有暗色蒙层且合成后已足够暗时不再反色图片，避免破坏原有合成观感；关闭立即回到旧行为并重扫" },
+      { key: "invertStrength", tier: "basic", kind: "select", label: "反色强度", hint: "从保守护原画到激进深抠四档联动；默认标准档已做文字闭运算保真与亮实物软压暗", options: [["conservative", "保守（护原画）", "稳反纯白/浅灰 UI 栏与文档底，海报与实物保原色并施加 22% 高光软压暗防刺眼。"], ["standard", "标准（推荐）", "默认出厂调教。UI 与低饱和黑字纸底整块无白边反色，彩色场景与实物保原色并柔和压暗。"], ["enhanced", "增强（深抠背景）", "放宽饱和度与小区域门槛，下探浅色海面与细碎边角，仅保留明确高饱和主体与人像。"], ["aggressive", "激进（全浅压黑）", "最大限度吞并亮色背景与细碎缝隙，极亮插画或复杂边缘可能出现轻微色偏。"]] },
       { key: "portraitProtect", tier: "basic", kind: "toggle", label: "保人像反背景", hint: "开启后识别现实照片与二次元立绘肤色及主体内部区域，仅反色外部浅色背景而不损坏人像；关闭后恢复常规反色" },
       { key: "imgPresets", tier: "basic", kind: "chipsOf", label: "预设浅色色卡", hint: "点击启用或禁用对应浅色系" },
       { key: "imgCustomColor", kind: "color", label: "目标色图拾色器", hint: "点击色块唤出调色盘" },

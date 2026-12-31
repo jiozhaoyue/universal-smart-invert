@@ -734,6 +734,27 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       sec.add(maskAwareRow);
       this.rowSyncs.push(() => maskAwareRow.sync());
 
+      // 反色强度 (保守 → 标准推荐 → 增强 → 激进，默认出厂调教好)
+      const invertStrengthRow = SviControls.selectRow('反色强度', '从保守护原画到激进深抠四档联动；默认标准档已做文字闭运算保真与亮实物软压暗',
+        [
+          { v: 'conservative', label: '保守（护原画）', describe: '稳反纯白/浅灰 UI 栏与文档底，海报与实物保原色并施加 22% 高光软压暗防刺眼。' },
+          { v: 'standard', label: '标准（推荐）', describe: '默认出厂调教。UI 与低饱和黑字纸底整块无白边反色，彩色场景与实物保原色并柔和压暗。' },
+          { v: 'enhanced', label: '增强（深抠背景）', describe: '放宽饱和度与小区域门槛，下探浅色海面与细碎边角，仅保留明确高饱和主体与人像。' },
+          { v: 'aggressive', label: '激进（全浅压黑）', describe: '最大限度吞并亮色背景与细碎缝隙，极亮插画或复杂边缘可能出现轻微色偏。' },
+        ],
+        () => state.invertStrength || 'standard',
+        (v) => {
+          state.invertStrength = v;
+          savePrefs();
+          window.__svi_image_engine?.clearCacheAndRescan();
+          try {
+            const bgEng = window.__svi && window.__svi.engines ? window.__svi.engines.bgImage : null;
+            if (bgEng && typeof bgEng.sweep === 'function') bgEng.sweep();
+          } catch (e) { /* ignore */ }
+        });
+      sec.add(invertStrengthRow);
+      this.rowSyncs.push(() => invertStrengthRow.sync());
+
       // 保人像反背景 (可选，支持现实照片与二次元立绘)
       const portraitProtectRow = SviControls.toggleRow('保人像反背景', '开启后识别现实照片与二次元立绘肤色及主体内部区域，仅反色外部浅色背景而不损坏人像；关闭后恢复常规反色',
         () => state.portraitProtect !== false,

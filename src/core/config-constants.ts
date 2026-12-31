@@ -90,6 +90,46 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     return [255, 255, 255];
   }
 
+  // 三层反色管线强度档位 (默认 standard 出厂调教好: UI/黑字纸底整块无白边反色 + 实物高光软压暗)
+  export const INVERT_STRENGTH_PROFILES = {
+    conservative: {
+      id: 'conservative',
+      lumCutoff: 215,
+      satCutoff: 0.14,
+      closeRadius: 1.6,
+      minAreaRatio: 0.04,
+      protectDim: 0.22,
+      cornerRefine: 0.25,
+    },
+    standard: {
+      id: 'standard',
+      lumCutoff: 192,
+      satCutoff: 0.24,
+      closeRadius: 2.6,
+      minAreaRatio: 0.02,
+      protectDim: 0.14,
+      cornerRefine: 0.55,
+    },
+    enhanced: {
+      id: 'enhanced',
+      lumCutoff: 174,
+      satCutoff: 0.34,
+      closeRadius: 3.4,
+      minAreaRatio: 0.005,
+      protectDim: 0.10,
+      cornerRefine: 0.80,
+    },
+    aggressive: {
+      id: 'aggressive',
+      lumCutoff: 155,
+      satCutoff: 0.45,
+      closeRadius: 4.2,
+      minAreaRatio: 0.001,
+      protectDim: 0.06,
+      cornerRefine: 1.00,
+    },
+  };
+
   export const GPU_PERF_TIERS = {
     eco:      { maxHeight: 720,  dprCap: 1.0,  guideRes: 64,  guideIntervalMs: 120, textProtect: 0 },
     balanced: { maxHeight: 1080, dprCap: 1.25, guideRes: 96,  guideIntervalMs: 66,  textProtect: 1 },
@@ -184,6 +224,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
 
     // ===== v4.6 新增偏好: 暗色遮罩上下文感知 (任务 v4.6-4) =====
     maskAware: true,           // 遮罩感知: 祖先暗色蒙层下合成观感已暗, 不再对媒体自动反色; 关闭即回到旧行为
+    invertStrength: 'standard', // 反色强度档位: 'conservative'(保守护原画) | 'standard'(标准推荐, 默认) | 'enhanced'(增强深抠) | 'aggressive'(激进全浅压黑)
     portraitProtect: true,     // 保人像反背景: 识别现实照片与二次元立绘肤色及主体内部区域，仅反色外部浅色背景而不损坏人像
 
     // ===== v3.2 新增偏好: 独立视频画面调节 (与反色可组合) =====
