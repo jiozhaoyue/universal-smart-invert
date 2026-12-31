@@ -78,6 +78,7 @@ import { StatsManager } from './stats-manager.ts';
         brightness: state.presetId === 'custom' ? state.brightness : 1.0,
         contrast: state.presetId === 'custom' ? state.contrast : 1.0,
         saturate: state.presetId === 'custom' ? state.saturate : 1.0,
+        portraitProtect: state.portraitProtect !== false,
       };
       // rect 模式: 读取该 src 的相对区域 (Alt+Shift+拖拽持久化)
       const mode = this.effectiveMode(el);
@@ -92,7 +93,7 @@ import { StatsManager } from './stats-manager.ts';
     cacheKey(src, mode, params) {
       const p = params || {};
       return [src, mode, p.lumCutoff, p.satCutoff, p.keyColor, p.keyTol,
-        p.rect ? [p.rect.x, p.rect.y, p.rect.w, p.rect.h].join(',') : '', p.brightness, p.contrast, p.saturate].join('|');
+        p.rect ? [p.rect.x, p.rect.y, p.rect.w, p.rect.h].join(',') : '', p.brightness, p.contrast, p.saturate, p.portraitProtect ? 1 : 0].join('|');
     }
 
     enqueue(el, src, wantInvert) {
@@ -236,6 +237,31 @@ import { StatsManager } from './stats-manager.ts';
         uniform sampler2D u_tex;
         uniform float u_lumCutoff;
         uniform float u_satCutoff;
+        uniform float u_portraitProtect;
+        float portraitSkinProb(vec3 c) {
+          float r = c.r * 255.0;
+          float g = c.g * 255.0;
+          float b = c.b * 255.0;
+          if (r <= g || r <= b) return 0.0;
+          float cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+          float cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+          float realCb = smoothstep(74.0, 81.0, cb) * (1.0 - smoothstep(124.0, 130.0, cb));
+          float realCr = smoothstep(131.0, 136.0, cr) * (1.0 - smoothstep(171.0, 178.0, cr));
+          float realRg = smoothstep(8.0, 15.0, r - g) * smoothstep(88.0, 102.0, r) * smoothstep(34.0, 46.0, g) * smoothstep(16.0, 26.0, b);
+          float pReal = realCb * realCr * realRg;
+          float mn = min(g, b);
+          float sat = r <= 0.001 ? 0.0 : (r - mn) / r;
+          float animeCb = smoothstep(89.0, 95.0, cb) * (1.0 - smoothstep(127.0, 133.0, cb));
+          float animeCr = smoothstep(130.5, 134.5, cr) * (1.0 - smoothstep(158.0, 165.0, cr));
+          float animeLum = smoothstep(188.0, 202.0, r) * smoothstep(144.0, 156.0, g) * smoothstep(118.0, 130.0, b);
+          float animeWarm = max(
+            smoothstep(11.0, 17.0, r - b) * smoothstep(4.5, 8.5, r - g),
+            smoothstep(9.0, 14.0, r - g) * smoothstep(8.0, 13.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
+          );
+          float animeSat = 1.0 - smoothstep(0.42, 0.52, sat);
+          float pAnime = animeCb * animeCr * animeLum * animeWarm * animeSat;
+          return clamp(max(pReal, pAnime), 0.0, 1.0);
+        }
         void main() {
           vec4 px = texture2D(u_tex, vec2(v_uv.x, 1.0 - v_uv.y));
           if (px.a < 0.05) {
@@ -251,6 +277,7 @@ import { StatsManager } from './stats-manager.ts';
           float wL = smoothstep(lc - 0.10, lc + 0.04, lum);
           float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.45, u_satCutoff + 0.05), sat);
           float p = wL * wS;
+          if (u_portraitProtect > 0.5) p *= (1.0 - portraitSkinProb(c));
           gl_FragColor = vec4(p, p, 0.0, 1.0);
         }`;
       const FSH_BLUR_1D = `
@@ -309,6 +336,32 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_brightness;
         uniform float u_contrast;
         uniform float u_saturate;
+        uniform float u_portraitProtect;
+
+        float portraitSkinProb(vec3 c) {
+          float r = c.r * 255.0;
+          float g = c.g * 255.0;
+          float b = c.b * 255.0;
+          if (r <= g || r <= b) return 0.0;
+          float cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+          float cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+          float realCb = smoothstep(74.0, 81.0, cb) * (1.0 - smoothstep(124.0, 130.0, cb));
+          float realCr = smoothstep(131.0, 136.0, cr) * (1.0 - smoothstep(171.0, 178.0, cr));
+          float realRg = smoothstep(8.0, 15.0, r - g) * smoothstep(88.0, 102.0, r) * smoothstep(34.0, 46.0, g) * smoothstep(16.0, 26.0, b);
+          float pReal = realCb * realCr * realRg;
+          float mn = min(g, b);
+          float sat = r <= 0.001 ? 0.0 : (r - mn) / r;
+          float animeCb = smoothstep(89.0, 95.0, cb) * (1.0 - smoothstep(127.0, 133.0, cb));
+          float animeCr = smoothstep(130.5, 134.5, cr) * (1.0 - smoothstep(158.0, 165.0, cr));
+          float animeLum = smoothstep(188.0, 202.0, r) * smoothstep(144.0, 156.0, g) * smoothstep(118.0, 130.0, b);
+          float animeWarm = max(
+            smoothstep(11.0, 17.0, r - b) * smoothstep(4.5, 8.5, r - g),
+            smoothstep(9.0, 14.0, r - g) * smoothstep(8.0, 13.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
+          );
+          float animeSat = 1.0 - smoothstep(0.42, 0.52, sat);
+          float pAnime = animeCb * animeCr * animeLum * animeWarm * animeSat;
+          return clamp(max(pReal, pAnime), 0.0, 1.0);
+        }
 
         float pixelLightProb(vec3 c, float lumCut, float satCut) {
           float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -365,7 +418,8 @@ import { StatsManager } from './stats-manager.ts';
                         * smoothstep(0.25, 0.62, max(enclosed, avgP * 0.85))
                         * (1.0 - smoothstep(0.16, 0.34, sat));
           }
-          float matte = clamp(max(matteLight, textOnPaper), 0.0, 1.0);
+          float skinKeep = u_portraitProtect > 0.5 ? (1.0 - portraitSkinProb(c)) : 1.0;
+          float matte = clamp(max(matteLight, textOnPaper) * skinKeep, 0.0, 1.0);
 
           vec3 inv = vec3(1.0) - c;
           mat3 hr = mat3(-0.574, 0.426, 0.426, 1.430, 0.430, 1.430, 0.144, 0.144, -0.856);
@@ -421,7 +475,7 @@ import { StatsManager } from './stats-manager.ts';
         this._gpuTexGuide = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate']) {
+        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         let probProg = null;
@@ -457,6 +511,7 @@ import { StatsManager } from './stats-manager.ts';
               u_tex: gl.getUniformLocation(probProg, 'u_tex'),
               u_lumCutoff: gl.getUniformLocation(probProg, 'u_lumCutoff'),
               u_satCutoff: gl.getUniformLocation(probProg, 'u_satCutoff'),
+              u_portraitProtect: gl.getUniformLocation(probProg, 'u_portraitProtect'),
             };
             blurUni = {
               u_src: gl.getUniformLocation(blurProg, 'u_src'),
@@ -500,6 +555,31 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_brightness;
         uniform float u_contrast;
         uniform float u_saturate;
+        uniform float u_portraitProtect;
+        float portraitSkinProb(vec3 c) {
+          float r = c.r * 255.0;
+          float g = c.g * 255.0;
+          float b = c.b * 255.0;
+          if (r <= g || r <= b) return 0.0;
+          float cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+          float cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+          float realCb = smoothstep(74.0, 81.0, cb) * (1.0 - smoothstep(124.0, 130.0, cb));
+          float realCr = smoothstep(131.0, 136.0, cr) * (1.0 - smoothstep(171.0, 178.0, cr));
+          float realRg = smoothstep(8.0, 15.0, r - g) * smoothstep(88.0, 102.0, r) * smoothstep(34.0, 46.0, g) * smoothstep(16.0, 26.0, b);
+          float pReal = realCb * realCr * realRg;
+          float mn = min(g, b);
+          float sat = r <= 0.001 ? 0.0 : (r - mn) / r;
+          float animeCb = smoothstep(89.0, 95.0, cb) * (1.0 - smoothstep(127.0, 133.0, cb));
+          float animeCr = smoothstep(130.5, 134.5, cr) * (1.0 - smoothstep(158.0, 165.0, cr));
+          float animeLum = smoothstep(188.0, 202.0, r) * smoothstep(144.0, 156.0, g) * smoothstep(118.0, 130.0, b);
+          float animeWarm = max(
+            smoothstep(11.0, 17.0, r - b) * smoothstep(4.5, 8.5, r - g),
+            smoothstep(9.0, 14.0, r - g) * smoothstep(8.0, 13.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
+          );
+          float animeSat = 1.0 - smoothstep(0.42, 0.52, sat);
+          float pAnime = animeCb * animeCr * animeLum * animeWarm * animeSat;
+          return clamp(max(pReal, pAnime), 0.0, 1.0);
+        }
         void main() {
           vec4 px = texture2D(u_image, v_uv);
           if (px.a < 0.03) { gl_FragColor = px; return; }
@@ -517,7 +597,8 @@ import { StatsManager } from './stats-manager.ts';
             float lc = u_lumCutoff / 255.0;
             float wL = smoothstep(lc - 0.10, lc + 0.06, lum);
             float wS = 1.0 - smoothstep(max(0.06, u_satCutoff - 0.12), min(0.55, u_satCutoff + 0.06), sat);
-            outc = mix(c, invCol, wL * wS);
+            float skinKeep = u_portraitProtect > 0.5 ? (1.0 - portraitSkinProb(c)) : 1.0;
+            outc = mix(c, invCol, wL * wS * skinKeep);
           } else if (u_mode < 2.5) {
             // 2 = key 平滑键色反色
             vec3 dpx = c * 255.0 - u_key * 255.0;
@@ -556,7 +637,7 @@ import { StatsManager } from './stats-manager.ts';
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
         const aPos = gl.getAttribLocation(prog, 'a_pos');
         const uni = {};
-        for (const name of ['u_image', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_brightness', 'u_contrast', 'u_saturate']) {
+        for (const name of ['u_image', 'u_mode', 'u_lumCutoff', 'u_satCutoff', 'u_key', 'u_tol2', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         return { prog, uni, aPos };
@@ -667,7 +748,7 @@ import { StatsManager } from './stats-manager.ts';
       const c = state.presetId === 'custom' ? state.contrast : (PRESETS[state.presetId] ? PRESETS[state.presetId].contrast : 0.90);
       const s = state.presetId === 'custom' ? state.saturate : (PRESETS[state.presetId] ? PRESETS[state.presetId].saturate : 1.0);
       const lum = state.imgLumCutoff || 180;
-      return ['gpu-matte', src, mask ? (mask.gw + 'x' + mask.gh + ':' + mask.coverage.toFixed(3)) : '', lum, b, c, s].join('|');
+      return ['gpu-matte', src, mask ? (mask.gw + 'x' + mask.gh + ':' + mask.coverage.toFixed(3)) : '', lum, b, c, s, state.portraitProtect !== false ? 1 : 0].join('|');
     }
 
     enqueueGpuMatte(el, src, mask, onFallback) {
@@ -764,6 +845,7 @@ import { StatsManager } from './stats-manager.ts';
           gl.uniform1i(pr.probUni.u_tex, 0);
           gl.uniform1f(pr.probUni.u_lumCutoff, lumCut);
           gl.uniform1f(pr.probUni.u_satCutoff, satCut);
+          if (pr.probUni.u_portraitProtect) gl.uniform1f(pr.probUni.u_portraitProtect, state.portraitProtect !== false ? 1.0 : 0.0);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
@@ -835,6 +917,7 @@ import { StatsManager } from './stats-manager.ts';
         gl.uniform1f(uni.u_brightness, b);
         gl.uniform1f(uni.u_contrast, c);
         gl.uniform1f(uni.u_saturate, s);
+        if (uni.u_portraitProtect) gl.uniform1f(uni.u_portraitProtect, state.portraitProtect !== false ? 1.0 : 0.0);
 
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -910,6 +993,7 @@ import { StatsManager } from './stats-manager.ts';
               gl.uniform1f(uni.u_brightness, params.brightness != null ? params.brightness : 1.0);
               gl.uniform1f(uni.u_contrast, params.contrast != null ? params.contrast : 1.0);
               gl.uniform1f(uni.u_saturate, params.saturate != null ? params.saturate : 1.0);
+              if (uni.u_portraitProtect) gl.uniform1f(uni.u_portraitProtect, params.portraitProtect ? 1.0 : 0.0);
               gl.clearColor(0, 0, 0, 0);
               gl.clear(gl.COLOR_BUFFER_BIT);
               gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

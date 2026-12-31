@@ -35,6 +35,8 @@ export default {
   'schema.item.imgGeneralLight.hint': '任何高明度浅底图表均自动识别反色',
   'schema.item.maskAware.label': '暗色遮罩感知',
   'schema.item.maskAware.hint': '祖先有暗色蒙层且合成后已足够暗时不再反色图片，避免破坏原有合成观感；关闭立即回到旧行为并重扫',
+  'schema.item.portraitProtect.label': '保人像反背景',
+  'schema.item.portraitProtect.hint': '开启后识别现实照片与二次元立绘肤色及主体内部区域，仅反色外部浅色背景而不损坏人像；关闭后恢复常规反色',
   'schema.item.imgPresets.label': '预设浅色色卡',
   'schema.item.imgPresets.hint': '点击启用或禁用对应浅色系',
   'schema.item.imgCustomColor.label': '目标色图拾色器',

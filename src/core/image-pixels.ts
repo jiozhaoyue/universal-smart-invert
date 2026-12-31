@@ -3,7 +3,7 @@ import { CHROME_CONTEXT_SELECTOR, CONTENT_CONTEXT_SELECTOR, IMG_COLOR_PRESETS, M
 import { state } from './state-prefs.ts';
 import { getMediaSrc, mediaClientSize, parseShieldColors, profileKey } from './utils-actions.ts';
 import { getSiteProfile } from './site-rules.ts';
-import { selectorStem } from './fx-math.ts';
+import { isPortraitSkinPixel, selectorStem } from './fx-math.ts';
 import { StatsManager } from './stats-manager.ts';
 
   // ==========================================
@@ -121,6 +121,7 @@ import { StatsManager } from './stats-manager.ts';
       activePresets: activePresets,
       customRgb: p.imgCustomColor ? hexToRgb(p.imgCustomColor) : null,
       shieldRgb: parseShieldColors(p.shieldColors),
+      portraitProtect: !!(p && p.portraitProtect === true),
     };
   }
 
@@ -144,6 +145,9 @@ import { StatsManager } from './stats-manager.ts';
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
     const sat = max === 0 ? 0 : (max - min) / max;
+
+    // 0. 保人像模式: 现实与二次元肤色像素始终归为前景，不计入浅色背景
+    if (ctx.portraitProtect && isPortraitSkinPixel(r, g, b)) return 0;
 
     // 1. 全浅色通用自适应
     if (ctx.generalLight && lum >= ctx.lumCutoff && sat <= 0.38) return 1;
@@ -293,7 +297,7 @@ import { StatsManager } from './stats-manager.ts';
       const out: any = { ok: true, isLight: st.isLight, lightRatio: st.lightRatio, meanLum: meanLuminance(sample.data), opaqueRatio: sample.opaqueCount / (localSize * localSize), viaFallback: false };
       if (gridN) {
         const g = regionCellGrid(sample.data, gridN, prefsState);
-        out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque) };
+        out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque), skinCells: g.skinCells || null, skinCount: g.skinCount || 0 };
       }
       return out;
     }
@@ -758,15 +762,23 @@ import { StatsManager } from './stats-manager.ts';
   export function regionCellGrid(data, size, prefsState) {
     const ctx = buildLightTestCtx(prefsState || state);
     const cells = new Uint8Array(size * size);
+    const skinCells = ctx.portraitProtect ? new Uint8Array(size * size) : null;
     let opaque = 0;
+    let skinCount = 0;
     for (let i = 0; i < cells.length; i++) {
       const o = i * 4;
-      const cls = classifyLightPixel(data[o], data[o + 1], data[o + 2], data[o + 3], ctx);
+      const a = data[o + 3];
+      const cls = classifyLightPixel(data[o], data[o + 1], data[o + 2], a, ctx);
       if (cls === -1) continue; // 透明格: 与整图口径一致, 不计入不透明
       opaque++;
-      if (cls === 1) cells[i] = 1;
+      if (cls === 1) {
+        cells[i] = 1;
+      } else if (skinCells && isPortraitSkinPixel(data[o], data[o + 1], data[o + 2])) {
+        skinCells[i] = 1;
+        skinCount++;
+      }
     }
-    return { cells: cells, opaque: opaque };
+    return skinCells ? { cells: cells, opaque: opaque, skinCells: skinCells, skinCount: skinCount } : { cells: cells, opaque: opaque };
   }
 
   // 网格的整图浅色占比 —— 与 evaluateImagePixelStats 的 lightRatio **同口径**
@@ -942,12 +954,69 @@ import { StatsManager } from './stats-manager.ts';
       }
     }
 
+    // 保人像小主体保护: carve-color 下包含人像肤色的前景连通域不受最小面积门吞并
+    const hasPortrait = !!(o.portraitProtect && o.skinCells && o.skinCount > 0 && o.skinCells.length === cells.length);
+    if (hasPortrait && polarity === 'carve-color') {
+      const rawFgComps = regionComponents(F, 1, gw, gh);
+      for (let c = 0; c < rawFgComps.length; c++) {
+        const idx = rawFgComps[c].idx;
+        let touchesSkin = false;
+        for (let k = 0; k < idx.length; k++) {
+          if (o.skinCells[idx[k]]) { touchesSkin = true; break; }
+        }
+        if (touchesSkin) {
+          for (let k = 0; k < idx.length; k++) big[idx[k]] = 1;
+        }
+      }
+    }
+
     const data = new Uint8Array(cells.length);
     if (polarity === 'carve-color') {
       for (let i = 0; i < data.length; i++) data[i] = big[i] ? 0 : 1; // 反色 = 全图 ∖ 大块
     } else {
       for (let i = 0; i < data.length; i++) data[i] = big[i] ? 1 : 0; // 反色 = 只有大块
     }
+
+    // 保人像边界连通背景泛洪: 检测到人像主体时，仅反色与画布外缘连通的外部浅色背景，
+    // 主体轮廓内部包裹的眼白、牙齿、白衣领、高光等封闭浅色区自动保持原色。
+    if (hasPortrait) {
+      const reachable = new Uint8Array(cells.length);
+      const q = new Int32Array(cells.length);
+      let head = 0;
+      let tail = 0;
+      for (let y = 0; y < gh; y++) {
+        for (let x = 0; x < gw; x++) {
+          if (x !== 0 && x !== gw - 1 && y !== 0 && y !== gh - 1) continue;
+          const idx = y * gw + x;
+          if (data[idx] && !reachable[idx]) {
+            reachable[idx] = 1;
+            q[tail++] = idx;
+          }
+        }
+      }
+      while (head < tail) {
+        const i = q[head++];
+        const x = i % gw;
+        const y = (i / gw) | 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= gh) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= gw) continue;
+            const j = yy * gw + xx;
+            if (data[j] && !reachable[j]) {
+              reachable[j] = 1;
+              q[tail++] = j;
+            }
+          }
+        }
+      }
+      for (let i = 0; i < data.length; i++) {
+        if (data[i] && !reachable[i]) data[i] = 0;
+      }
+    }
+
     return { data: data, polarity: polarity, minArea: minArea, feature: F };
   }
 
@@ -1225,8 +1294,9 @@ import { StatsManager } from './stats-manager.ts';
       return makeRegionMask({ key: key, gw: gw, gh: gh, source: ratio >= o.wholeRatioHigh ? 'whole' : 'none' });
     }
 
-    // 分区判定 (形态学 + 连通域 + 面积门 + 默认方向)
-    const carved = regionCarve(grid.cellLight, gw, gh, o);
+    // 分区判定 (形态学 + 连通域 + 面积门 + 默认方向 + 可选保人像)
+    const carveOpts = (grid.skinCells && grid.skinCount > 0) ? Object.assign({}, o, { skinCells: grid.skinCells, skinCount: grid.skinCount }) : o;
+    const carved = regionCarve(grid.cellLight, gw, gh, carveOpts);
 
     // 门 2 (分割后): 抠除量退到两端 → 退回整图, **连掩码层都不产出**。
     //   阈值**独立于门 1** (默认 0.97 / 0.03, 见 REGION_DEFAULTS 的注释与 implement.md 偏离 7):
@@ -1307,6 +1377,7 @@ import { StatsManager } from './stats-manager.ts';
     //   内核读的是 opts, state 是**唯一**来源 —— 面板 (v6-4) 只需改 state 就能生效。
     const o = Object.assign({}, REGION_DEFAULTS, {
       gridN: state.regionGridN != null ? state.regionGridN : REGION_DEFAULTS.gridN,
+      portraitProtect: state.portraitProtect !== false,
       minAreaRatio: state.regionMinAreaRatio != null ? state.regionMinAreaRatio : REGION_DEFAULTS.minAreaRatio,
       kRects: state.regionKRects != null ? state.regionKRects : REGION_DEFAULTS.kRects,
     }, opts || {});

@@ -37,7 +37,7 @@ Intelligently darkens white-background lecture videos, thumbnails, architecture 
 3. **Transparent-Top Gradient Veil Exemption**  
    Bottom-only dark stat bars (`linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.8) 100%)`) no longer falsely veto white-background covers; bright covers auto-invert while dark/photo covers stay untouched.
 4. **2-Layer Regional Partial Inversion (Images & Video)**  
-   For mixed frames (white slide beside a real photo or dark IDE), Layer 1 keeps native media untouched while Layer 2 masks only bright regions via `backdrop-filter: invert() hue-rotate(180deg)` (`clip-path` for rectangles, `mask-image` for irregular shapes).
+   For mixed frames (white slide beside a real photo or dark IDE), Layer 1 keeps native media untouched while Layer 2 masks only bright regions via `backdrop-filter: invert() hue-rotate(180deg)` (`clip-path` for rectangles, `mask-image` for irregular shapes). Includes an optional **Preserve Portraits on Light BG** mode covering realistic photos and anime/2D illustrations (skin tones and enclosed interior regions) so only outer light backgrounds invert.
 5. **Binary Format Sniffing & Zero-Flash Video**  
    Sniffs true file headers for JPEG, PNG (multi-IDAT & 8-bit tRNS), APNG, GIF, static/animated WebP, AVIF, JXL, and SVG. Uses `requestVideoFrameCallback` rising-white prediction with automatic untainted offscreen canvas recovery on cross-origin `SecurityError`.
 6. **Isomorphic TypeScript Build & Non-Web Media**  

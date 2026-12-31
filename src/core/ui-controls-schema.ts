@@ -29,6 +29,7 @@ import { tText } from '../i18n/index.ts';
       { key: "imagePolicy", tier: "basic", kind: "select", label: "智能图片策略", hint: "手动 Alt+点击 与学习规则始终优先", options: [["aggressive", "激进（默认）", "默认。白底封面、缩略图、卡片与正文均按像素自动反色（最接近早期版本）。"], ["balanced", "平衡", "正文与大图反色，封面网格与页面骨架跳过。"], ["conservative", "保守", "仅正文上下文与不小于 200 像素的大图参与。"]] },
       { key: "imgGeneralLight", tier: "basic", kind: "toggle", label: "全浅色通用自适应检测", hint: "任何高明度浅底图表均自动识别反色" },
       { key: "maskAware", kind: "toggle", label: "暗色遮罩感知", hint: "祖先有暗色蒙层且合成后已足够暗时不再反色图片，避免破坏原有合成观感；关闭立即回到旧行为并重扫" },
+      { key: "portraitProtect", tier: "basic", kind: "toggle", label: "保人像反背景", hint: "开启后识别现实照片与二次元立绘肤色及主体内部区域，仅反色外部浅色背景而不损坏人像；关闭后恢复常规反色" },
       { key: "imgPresets", tier: "basic", kind: "chipsOf", label: "预设浅色色卡", hint: "点击启用或禁用对应浅色系" },
       { key: "imgCustomColor", kind: "color", label: "目标色图拾色器", hint: "点击色块唤出调色盘" },
       { key: "imgTolerance", kind: "slider", label: "目标色容差", hint: "色图匹配置信范围", min: 10, max: 80, step: 1, unit: "" },

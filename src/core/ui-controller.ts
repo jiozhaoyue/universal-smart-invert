@@ -734,6 +734,21 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       sec.add(maskAwareRow);
       this.rowSyncs.push(() => maskAwareRow.sync());
 
+      // 保人像反背景 (可选，支持现实照片与二次元立绘)
+      const portraitProtectRow = SviControls.toggleRow('保人像反背景', '开启后识别现实照片与二次元立绘肤色及主体内部区域，仅反色外部浅色背景而不损坏人像；关闭后恢复常规反色',
+        () => state.portraitProtect !== false,
+        (v) => {
+          state.portraitProtect = v;
+          savePrefs();
+          window.__svi_image_engine?.clearCacheAndRescan();
+          try {
+            const bgEng = window.__svi && window.__svi.engines ? window.__svi.engines.bgImage : null;
+            if (bgEng && typeof bgEng.sweep === 'function') bgEng.sweep();
+          } catch (e) { /* ignore */ }
+        });
+      sec.add(portraitProtectRow);
+      this.rowSyncs.push(() => portraitProtectRow.sync());
+
       sec.add(SviControls.infoLine('预设浅色色卡，点击启用或禁用对应浅色系：'));
       const colorChipRow = SviControls.chipRow(
         IMG_COLOR_PRESETS.map((cp) => ({ id: cp.id, label: cp.name, color: cp.color })),

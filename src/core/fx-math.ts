@@ -8,6 +8,28 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
   // 单像素变换: 返回 [r,g,b] 或 null (null = 保留原像素)
   // mode: 'invert-full' | 'luma' | 'key' | 'rect' | 'grayscale' | 'sepia' | 'brightness' | 'custom'
   // rect 模式: 坐标边界由循环控制, 命中循环的像素一律全反色
+  // 双域人像/角色肤色像素检测 (覆盖现实全肤色 + 二次元浅粉/蜜桃/腮红肤色，严格排除纯白/灰纸/奶油黄/浅蓝背景)
+  export function isPortraitSkinPixel(r, g, b) {
+    if (r <= g || r <= b) return false;
+    const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+    // 1) 现实人像通用肤色 (YCbCr + RGB 暖红主导)
+    if (r > 95 && g > 40 && b > 20 && (r - g) >= 12 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 175) {
+      return true;
+    }
+    // 2) 高亮白皙现实肤色 & 二次元/插画浅桃/微红肤色
+    if (r >= 195 && g >= 150 && b >= 125 && cb >= 92 && cb <= 130 && cr >= 132 && cr <= 162) {
+      const mx = r;
+      const mn = g < b ? g : b;
+      const sat = mx === 0 ? 0 : (mx - mn) / mx;
+      if (sat <= 0.48) {
+        if ((r - b) >= 14 && (r - g) >= 6) return true;
+        if ((r - g) >= 12 && (r - b) >= 10 && Math.abs(g - b) <= 22) return true;
+      }
+    }
+    return false;
+  }
+
   export function transformPixel(r, g, b, mode, params) {
     params = params || {};
     switch (mode) {
@@ -21,6 +43,7 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
         const sat = mx === 0 ? 0 : (mx - mn) / mx;
         const lumCutoff = params.lumCutoff != null ? params.lumCutoff : 190;
         const satCutoff = params.satCutoff != null ? params.satCutoff : 0.30;
+        if (params.portraitProtect === true && isPortraitSkinPixel(r, g, b)) return null;
         if (lum >= lumCutoff && sat <= satCutoff) return [255 - r, 255 - g, 255 - b];
         return null;
       }

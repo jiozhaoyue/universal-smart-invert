@@ -10,7 +10,7 @@ import { LuminanceDetector } from './luminance-detector.ts';
 import { timelineLearner } from './timeline-learner.ts';
 import { HILStateMachine } from './hil-state-machine.ts';
 import { REGION_CACHE_MAX, REGION_DEFAULTS, REGION_MASK_VERSION, buildBgGuardInfo, buildLightTestCtx, buildRegionMask, classifyLightPixel, classifySmallElement, countGridGroup, deriveRegionExpr, evaluateImagePixelStats, evaluateImagePixels, genericMediaPrior, makeRegionMask, passesCoverGuard, passesImagePolicy, regionCacheClear, regionCacheDelete, regionCarve, regionCellGrid, regionClose, regionComponents, regionCoverage, regionDiagnostics, regionDilate, regionErode, regionGridRatio, regionMaskKey, regionMaskKeyFor, regionMaskTake, regionOpen, regionReasonFor, regionRectsExact, validateRegionMask } from './image-pixels.ts';
-import { animatedProbe, animatedSpectrum, animatedStride, frameSequenceDecision, lookupSegment, mediaDominantViewport, mergeSegments, selectorStem, transformPixel } from './fx-math.ts';
+import { animatedProbe, animatedSpectrum, animatedStride, frameSequenceDecision, isPortraitSkinPixel, lookupSegment, mediaDominantViewport, mergeSegments, selectorStem, transformPixel } from './fx-math.ts';
 import { isProvisionalDecision, localEvidence, ruleLearner } from './rule-learner.ts';
 import { ImageInvertEngine } from './image-invert-engine.ts';
 import { ImageFxEngine } from './image-fx-engine.ts';
@@ -315,6 +315,7 @@ import { UIController } from './ui-controller.ts';
     hslToRgb,
     // v3.0 纯函数与存储导出 (单测契约)
     transformPixel,
+    isPortraitSkinPixel,
     mergeSegments,
     lookupSegment,
     selectorStem,

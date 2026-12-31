@@ -2043,6 +2043,45 @@ setTimeout(() => {
   const mdc = svi.maskedDarkContext;
   assert.strictEqual(typeof mdc, 'function', 'maskedDarkContext must be exported for tests (v4.6-4)');
   assert.strictEqual(svi.prefs.maskAware, true, 'maskAware pref must default to true (v4.6-4)');
+  assert.strictEqual(svi.prefs.portraitProtect, true, 'portraitProtect pref must default to true');
+  assert.strictEqual(typeof svi.isPortraitSkinPixel, 'function', 'isPortraitSkinPixel must be exported');
+  // 保人像双域像素判定 (现实全肤色 + 二次元浅桃/腮红肤色 vs 纯白/灰纸/奶油黄/浅蓝背景)
+  assert.strictEqual(svi.isPortraitSkinPixel(240, 205, 185), true, 'realistic fair skin must be protected');
+  assert.strictEqual(svi.isPortraitSkinPixel(205, 155, 120), true, 'realistic medium skin must be protected');
+  assert.strictEqual(svi.isPortraitSkinPixel(135, 90, 68), true, 'realistic deep skin must be protected');
+  assert.strictEqual(svi.isPortraitSkinPixel(255, 238, 224), true, 'anime pale peach skin must be protected');
+  assert.strictEqual(svi.isPortraitSkinPixel(255, 218, 215), true, 'anime rosy blush skin must be protected');
+  assert.strictEqual(svi.isPortraitSkinPixel(255, 255, 255), false, 'pure white background must not be skin');
+  assert.strictEqual(svi.isPortraitSkinPixel(248, 245, 236), false, 'off-white paper must not be skin');
+  assert.strictEqual(svi.isPortraitSkinPixel(255, 251, 235), false, 'cream preset #fffbeb must not be skin');
+  assert.strictEqual(svi.isPortraitSkinPixel(235, 242, 252), false, 'pale blue background must not be skin');
+  // transformPixel('luma') 开关对照: portraitProtect=true 保肤色、反纯白; false 时恢复常规亮度反色
+  assert.strictEqual(svi.transformPixel(255, 238, 224, 'luma', { lumCutoff: 190, satCutoff: 0.30, portraitProtect: true }), null, 'luma with portraitProtect=true must keep anime skin');
+  assert.deepStrictEqual(svi.transformPixel(255, 255, 255, 'luma', { lumCutoff: 190, satCutoff: 0.30, portraitProtect: true }), [0, 0, 0], 'luma with portraitProtect=true must still invert pure white background');
+  assert.notStrictEqual(svi.transformPixel(255, 238, 224, 'luma', { lumCutoff: 190, satCutoff: 0.30, portraitProtect: false }), null, 'luma with portraitProtect=false reverts to standard luma invert');
+  // 区域分割 + 边界连通背景泛洪: 白底人像内部封闭白色(眼白/白领)随人像保留, 外圈白底正常反色
+  {
+    const N = 16;
+    const rgba = new Uint8ClampedArray(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const o = (y * N + x) * 4;
+        let r = 255, g = 255, b = 255;
+        if (x >= 4 && x <= 11 && y >= 4 && y <= 11) {
+          if (x >= 6 && x <= 9 && y >= 6 && y <= 9) { r = 255; g = 255; b = 255; }
+          else { r = 255; g = 238; b = 224; }
+        }
+        rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = 255;
+      }
+    }
+    const grid = svi.regionCellGrid(rgba, N, Object.assign({}, svi.prefs, { portraitProtect: true }));
+    assert.ok(grid.skinCount > 0, 'portrait grid must detect anime skin cells');
+    const mask = svi.buildRegionMask({ gw: N, gh: N, cellLight: grid.cells, skinCells: grid.skinCells, skinCount: grid.skinCount }, { portraitProtect: true });
+    assert.strictEqual(mask.source, 'region', 'white-bg portrait must produce region mask');
+    assert.strictEqual(mask.data[0], 1, 'outer white background corner must invert');
+    assert.strictEqual(mask.data[5 * N + 5], 0, 'anime skin ring must be preserved');
+    assert.strictEqual(mask.data[7 * N + 7], 0, 'enclosed white eye/collar inside portrait must be preserved');
+  }
 
   const STYLE_DEFAULTS = {
     position: 'static', zIndex: 'auto', content: 'none',

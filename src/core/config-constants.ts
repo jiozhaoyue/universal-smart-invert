@@ -184,6 +184,7 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
 
     // ===== v4.6 新增偏好: 暗色遮罩上下文感知 (任务 v4.6-4) =====
     maskAware: true,           // 遮罩感知: 祖先暗色蒙层下合成观感已暗, 不再对媒体自动反色; 关闭即回到旧行为
+    portraitProtect: true,     // 保人像反背景: 识别现实照片与二次元立绘肤色及主体内部区域，仅反色外部浅色背景而不损坏人像
 
     // ===== v3.2 新增偏好: 独立视频画面调节 (与反色可组合) =====
     videoTune: {

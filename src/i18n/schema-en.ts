@@ -35,6 +35,8 @@ export default {
   'schema.item.imgGeneralLight.hint': 'Automatically detect and invert any high-luminance light-background chart or diagram',
   'schema.item.maskAware.label': 'Dark Overlay Awareness',
   'schema.item.maskAware.hint': 'Skip inverting images already darkened by an ancestor overlay scrim',
+  'schema.item.portraitProtect.label': 'Preserve Portraits on Light BG',
+  'schema.item.portraitProtect.hint': 'Detect realistic and anime skin tones plus enclosed character interiors so only outer light backgrounds invert',
   'schema.item.imgPresets.label': 'Preset Light Color Cards',
   'schema.item.imgPresets.hint': 'Click to enable or disable target light background colors',
   'schema.item.imgCustomColor.label': 'Target Color Picker',

@@ -123,6 +123,8 @@ import { bootEngines } from './boot.ts';
     merged.flashGuard = merged.flashGuard !== false;
     // v4.6 字段规范化: 暗色遮罩上下文感知 (默认开)
     merged.maskAware = merged.maskAware !== false;
+    // 保人像反背景 (默认开，支持现实照片与二次元立绘)
+    merged.portraitProtect = merged.portraitProtect !== false;
     // v5.0 字段规范化: 元素动作开关 (默认全关, 保守) + 遮罩/压暗参数钳制
     // 注意: 此处刻意内联枚举白名单而不用 isMaskStyle() —— 后者依赖 MASK_PRESETS (const),
     // 而 loadState 可能在其实施前被调用, 会撞 TDZ。与既有 settingsLayout 的写法保持一致。
