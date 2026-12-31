@@ -465,6 +465,70 @@ assert.strictEqual(svi.version, HEADER_VERSION, 'script version must track the @
   assert.strictEqual(svgHit.isNonWeb, true, 'standalone SVG detected as nonweb');
   assert.strictEqual(svgHit.nonweb, 'allow', 'standalone SVG allowed by nonweb matrix');
 
+  assert.strictEqual(mx.allow.nonweb.includes('text/plain'), false, 'text/plain must not be in allow:nonweb');
+  assert.strictEqual(mx.allow.nonweb.includes('application/xml'), false, 'application/xml must not be in allow:nonweb');
+  assert.strictEqual(mx.allow.nonweb.includes('text/xml'), false, 'text/xml must not be in allow:nonweb');
+  const rawTextHit = svi.matchMatrixForPage('linux.do', 'https://linux.do/raw/3454118', 'text/plain; charset=utf-8');
+  assert.strictEqual(rawTextHit.isNonWeb, false, 'plain text page must not be treated as nonweb media');
+  assert.strictEqual(rawTextHit.nonweb, null, 'plain text page must not trigger nonweb inversion');
+  const xmlHit = svi.matchMatrixForPage('example.com', 'https://example.com/feed.xml', 'application/xml');
+  assert.strictEqual(xmlHit.isNonWeb, false, 'XML document must not be treated as nonweb media');
+  assert.strictEqual(typeof svi.setupNonWebMediaInvert, 'function', 'setupNonWebMediaInvert must be exported');
+  // REG-011: setupNonWebMediaInvert 运行期回归 — 纯文本/XML 绝不反色, 独立 SVG 正常反色且遇 Dark Reader 让出
+  {
+    const prevDe = global.document.documentElement;
+    const prevCt = global.document.contentType;
+    const prevHref = global.location.href;
+    const prevHost = global.location.hostname;
+    const makeTrackDe = () => {
+      const attrs = {};
+      const styles = {};
+      return {
+        tagName: 'HTML',
+        _attrs: attrs,
+        _styles: styles,
+        style: {
+          setProperty(k, v) { styles[k] = v; },
+          removeProperty(k) { delete styles[k]; },
+        },
+        setAttribute(k, v) { attrs[k] = String(v); },
+        getAttribute(k) { return k in attrs ? attrs[k] : null; },
+        hasAttribute(k) { return k in attrs; },
+        removeAttribute(k) { delete attrs[k]; },
+        classList: { contains() { return false; } },
+      };
+    };
+    try {
+      const deText = makeTrackDe();
+      global.document.documentElement = deText;
+      global.document.contentType = 'text/plain';
+      global.location.href = 'https://linux.do/raw/3454118';
+      global.location.hostname = 'linux.do';
+      svi.setupNonWebMediaInvert();
+      assert.strictEqual(deText.getAttribute('data-svi-nonweb'), null, 'REG-011: text/plain page must not get data-svi-nonweb');
+      assert.strictEqual(deText._styles.filter, undefined, 'REG-011: text/plain page must not get CSS invert filter');
+
+      const deSvg = makeTrackDe();
+      global.document.documentElement = deSvg;
+      global.document.contentType = 'image/svg+xml';
+      global.location.href = 'https://upload.wikimedia.org/a.svg';
+      global.location.hostname = 'upload.wikimedia.org';
+      svi.setupNonWebMediaInvert();
+      assert.strictEqual(deSvg.getAttribute('data-svi-nonweb'), 'svg-inverted', 'REG-011: standalone SVG must still auto-invert');
+
+      const deSvgDr = makeTrackDe();
+      deSvgDr.setAttribute('data-darkreader-mode', 'dynamic');
+      global.document.documentElement = deSvgDr;
+      svi.setupNonWebMediaInvert();
+      assert.strictEqual(deSvgDr.getAttribute('data-svi-nonweb'), null, 'REG-011: nonweb invert must yield when Dark Reader is active');
+    } finally {
+      global.document.documentElement = prevDe;
+      global.document.contentType = prevCt;
+      global.location.href = prevHref;
+      global.location.hostname = prevHost;
+    }
+  }
+
   const discHit = svi.matchMatrixForPage('meta.discourse.org', 'https://meta.discourse.org/', 'text/html');
   assert.strictEqual(discHit.image, 'allow', 'Discourse forum allowed for image inversion');
 

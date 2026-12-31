@@ -104,17 +104,20 @@ import { UIController } from './ui-controller.ts';
   whenRootReady(setupFlashGuard);
 
   // ==========================================
-  // 0.7.2-rc.1 非网页媒体文档自动反色 (独立 SVG / PDF / text / XML / file:// 等 Dark Reader 管不到的页面)
+  // 0.7.2-rc.1 非网页媒体文档自动反色 (仅限独立 SVG / PDF / 独立图片 / 独立视频，不触碰 text/plain 与 XML 纯文本文档)
   // ==========================================
   function setupNonWebMediaInvert() {
     try {
       const de = document.documentElement;
       if (!de || !state || !state.enabled) return;
-      const ct = String(document.contentType || '').toLowerCase();
+      const prof = getSiteProfile();
+      if (prof && prof.enabled === false) return;
+      if (externalDarkThemeKind() || hasDarkReaderPresence()) return;
+      const ct = String(document.contentType || '').toLowerCase().split(';')[0].trim();
       const href = String((location && location.href) || '');
       const host = String((location && location.hostname) || '');
       const mx = matchMatrixForPage(host, href, ct);
-      if (!mx || !mx.isNonWeb || mx.nonweb === 'block') return;
+      if (!mx || !mx.isNonWeb || mx.nonweb !== 'allow') return;
       const tag = String(de.tagName || '').toLowerCase();
       if (ct === 'image/svg+xml' || tag === 'svg') {
         de.style.setProperty('background-color', '#f0f0f0', 'important');
@@ -130,10 +133,6 @@ import { UIController } from './ui-controller.ts';
       } else if (ct.startsWith('video/')) {
         de.style.setProperty('background-color', '#0e0e0e', 'important');
         de.setAttribute('data-svi-nonweb', 'video-doc');
-      } else if (ct === 'text/plain' || ct === 'application/xml' || ct === 'text/xml') {
-        de.style.setProperty('background-color', '#f0f0f0', 'important');
-        de.style.setProperty('filter', 'invert(0.92) hue-rotate(180deg)', 'important');
-        de.setAttribute('data-svi-nonweb', 'doc-inverted');
       }
     } catch (e) { /* ignore */ }
   }
@@ -389,6 +388,7 @@ import { UIController } from './ui-controller.ts';
     pendingMaskGate,
     tagInlineMedia,
     setupPendingMask,
+    setupNonWebMediaInvert,
     // v5.5: 导出 loadState 以便单测直接验证"旧布尔 → 三档"的迁移 (纯读取, 无副作用)
     loadState,
     ImageInvertEngine,

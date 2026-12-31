@@ -20,6 +20,7 @@
 | REG-008 | 动画 WebP / APNG / AVIF / JXL 多帧及单帧静态图 | 静态 `.webp/.avif/.jxl` 被动图分支提前短路，或多帧图缺 MIME 嗅探 | 未做帧数 `<= 1` 回落与魔数 MIME 嗅探 | `6decf98` | `tests/fixtures/pages/images-formats.html`（Suite 1） |
 | REG-009 | 细亮外框混合图（`carve-light` 区域分割） | 外层薄亮框在形态学开闭运算中被误吞 | 区域分割边界条件过度侵蚀外框 | `7e2103f` | `tests/fixtures/pages/images-contrast-irregular.html`（Suite 2） |
 | REG-010 | 懒加载首屏外图片在 CI/长页面未触发扫描 | `IntersectionObserver` 未到达视口导致下面图片未判定 | 测试未滚动触发且需验证 `loading="lazy"` 唤醒链 | `d09d5d8` | `tests/tdd-e2e-real.js`（全页滚动 settle） |
+| REG-011 | `https://linux.do/raw/3454118`（Discourse 纯文本 `text/plain` 端点） | 纯文字页面被强制施加整页反色（与原生深色模式/Dark Reader/背景替换叠加导致双重反色或文字发黑） | `rules/site-matrix.txt` 误将 `text/plain`、`application/xml`、`text/xml` 纳入 `allow:nonweb`，`matchMatrixForPage` 把全部非 HTML 判为 `isNonWeb`，且 `setupNonWebMediaInvert` 未检查站点启停与外部暗色主题便对 `documentElement` 强制写入 `filter: invert(0.92)` | 本提交 | `test.js`（REG-011 矩阵与 `setupNonWebMediaInvert` 运行期正反例断言） |
 
 ## 新增规范
 

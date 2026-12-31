@@ -87,9 +87,6 @@ block:video huya.com
 allow:nonweb image/svg+xml
 allow:nonweb image/*
 allow:nonweb application/pdf
-allow:nonweb text/plain
-allow:nonweb application/xml
-allow:nonweb text/xml
 allow:nonweb *.svg
 allow:nonweb *.pdf
 allow:nonweb file://*

@@ -60,8 +60,7 @@ import { hostMatchesPattern, profileKey } from './utils-actions.ts';
     const url = String(href || '').toLowerCase();
     const ct = String(contentType || '').toLowerCase().split(';')[0].trim();
     const isNonWeb = !!(
-      (ct && ct !== 'text/html' && ct !== 'application/xhtml+xml')
-      || url.startsWith('file://')
+      (ct && (ct.startsWith('image/') || ct.startsWith('video/') || ct === 'application/pdf'))
       || /\.(svg|pdf)(\?|#|$)/i.test(url)
     );
     const res = { isNonWeb, image: null, video: null, nonweb: null };

@@ -41,7 +41,7 @@
 5. **多格式二进制魔数嗅探 & 动态视频零白闪**  
    直接解析真实字节头识别 JPEG / PNG（多 IDAT & 8-bit tRNS）/ APNG / GIF / WebP（静态与 ANIM）/ AVIF / JXL / SVG；`requestVideoFrameCallback` 逐帧采样 + 渐白上升预测 + 跨域污染画布隔离重建。
 6. **纯源码同构 & 非网页媒体全覆盖**  
-   单一 TypeScript `src/` 经 `esbuild` 编译产出油猴三变体与 Chromium / Firefox MV3 扩展，内置 `document_start` 防白闪通道，覆盖独立 `.svg`、`.pdf`、`image/*`、`text/plain` 与 `file://` 本地文件。
+   单一 TypeScript `src/` 经 `esbuild` 编译产出油猴三变体与 Chromium / Firefox MV3 扩展，内置 `document_start` 防白闪通道，覆盖独立 `.svg`、`.pdf`、`image/*` 与 `file://` 本地媒体文件。
 
 ## 快捷键
 
