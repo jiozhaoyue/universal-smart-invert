@@ -10,6 +10,7 @@ import { ruleLearner } from './rule-learner.ts';
 import { applyPageDarkForSite } from './bg-replace-engine.ts';
 import { RegionCorrection, RegionRenderEngine, regionCalibrateRollback } from './media-coverage-region.ts';
 import { StatsManager } from './stats-manager.ts';
+import { Telemetry } from './telemetry.ts';
 import { SviControls } from './ui-controls-schema.ts';
 import { MediaGalleryController } from './media-gallery.ts';
 import { pendingMaskGate } from './boot.ts';
@@ -1756,14 +1757,40 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       sec.add(telemetryRow);
       this.rowSyncs.push(() => telemetryRow.sync());
 
-      const telemetryEpRow = SviControls.textRow('遥测网关端点',
-        '可选 HTTPS 边缘脱敏网关地址（留空则零网络请求）',
-        () => String(state.telemetryEndpoint || ''),
-        1,
-        (s) => { state.telemetryEndpoint = String(s || '').trim().slice(0, 256); savePrefs(); },
-        'https://');
+      const epInput = SviControls.h('input', { type: 'text', class: 'svi-modal-text', placeholder: 'https://' });
+      const syncEp = () => { epInput.value = String(state.telemetryEndpoint || ''); };
+      syncEp();
+      epInput.addEventListener('change', () => { state.telemetryEndpoint = String(epInput.value || '').trim().slice(0, 256); savePrefs(); renderTelemetryPreview(); });
+      const telemetryEpRow = { row: SviControls.h('div', { class: 'svi-modal-row' }, SviControls.labelBox('遥测网关端点', '可选 HTTPS 边缘脱敏网关地址（留空则零网络请求）'), epInput), sync: syncEp };
       sec.add(telemetryEpRow);
       this.rowSyncs.push(() => telemetryEpRow.sync());
+
+      // TEL-08: 应用内明文遥测载荷透明审阅区（零抓包直看实际待上传/已发送原始 JSON）
+      const telemetryStatus = SviControls.h('div', { class: 'svi-hint-line' });
+      const telemetryPre = SviControls.h('pre', {
+        class: 'svi-telemetry-preview',
+        style: 'margin:6px 0 0;padding:8px 10px;border-radius:6px;background:var(--svi-surface);border:1px solid var(--svi-border);font-family:ui-monospace,monospace;font-size:11px;line-height:1.45;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--svi-text);',
+      });
+      const renderTelemetryPreview = () => {
+        const snap = Telemetry.inspectSnapshot();
+        telemetryStatus.textContent = '遥测明文审阅（无需抓包）：当前' + (snap.enabled ? '已开启' : '已关闭')
+          + ' · 待发送事件 ' + snap.pendingEvents + ' 条'
+          + ' · 端点 ' + (snap.endpoint || '未配置（零网络请求）');
+        telemetryPre.textContent = snap.lastSentJson
+          ? ('// 待上传明文 JSON:\n' + snap.pendingJson + '\n\n// 最近一次已发送明文 JSON:\n' + snap.lastSentJson)
+          : ('// 待上传明文 JSON（实发内容逐字节一致）:\n' + snap.pendingJson);
+      };
+      renderTelemetryPreview();
+      const telemetryInspectBox = SviControls.h('div', { class: 'svi-modal-row' },
+        telemetryStatus,
+        telemetryPre,
+        SviControls.btnRow([
+          { label: '刷新明文预览', onClick: () => renderTelemetryPreview() },
+          { label: '清空本地缓冲', onClick: () => { Telemetry.clearBuffer(); renderTelemetryPreview(); } },
+        ]).row
+      );
+      sec.add({ row: telemetryInspectBox, sync: renderTelemetryPreview });
+      this.rowSyncs.push(renderTelemetryPreview);
 
       // v5.3: 全站维度累积 + 形状先验表
       this.siteDistDiag = SviControls.infoLine(this.siteDistText());

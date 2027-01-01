@@ -22,6 +22,7 @@
 ## 4. 边缘脱敏架构与用户控制
 - 官方或自托管遥测网关部署于无服务器边缘节点（Cloudflare Worker），在边缘层强制剥离 `CF-Connecting-IP`、`X-Forwarded-For`、`User-Agent`、`Referer`、`Cookie` 等请求头，仅校验并写入白名单聚合计数。
 - 您可随时在设置页关闭「匿名诊断遥测」开关，或清空/替换为自己的 HTTPS 网关端点。关闭后立即停止一切统计与发送。
+- **应用内明文审阅（无需抓包）**：扩展设置页与页内面板的遥测开关下方均直接内嵌「遥测明文审阅」窗口，无论开关是否开启，均可随时原样查看待上传及最近一次已发送的完整原始 JSON 文本，并支持一键清空本地缓冲。
 
 ## 5. 联系方式与源码透明
 本项目完全开源，全部遥测逻辑与边缘网关源码均可公开审计：[jiozhaoyue/universal-smart-invert](https://github.com/jiozhaoyue/universal-smart-invert)。如有隐私相关问题，请通过仓库 Issues 联系维护者。

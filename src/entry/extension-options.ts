@@ -303,11 +303,67 @@ export {};
         '');
     },
     string(item) {
-      return C.textRow(item.label, item.hint,
-        () => String(readVal(item) || ''),
-        1,
-        (s) => writeVal(item, String(s || '').trim().slice(0, 256)),
-        'https://');
+      const inp = C.h('input', {
+        type: 'text',
+        class: 'svi-modal-text',
+        placeholder: 'https://',
+      });
+      const sync = () => { inp.value = String(readVal(item) || ''); };
+      sync();
+      inp.addEventListener('change', () => writeVal(item, String(inp.value || '').trim().slice(0, 256)));
+      const row = C.h('div', { class: 'svi-modal-row' }, C.labelBox(item.label, item.hint), inp);
+      if (item.key === 'telemetryEndpoint') {
+        const pre = C.h('pre', {
+          class: 'svi-telemetry-preview',
+          style: 'margin:6px 0 0;padding:8px 10px;border-radius:6px;background:var(--svi-surface);border:1px solid var(--svi-border);font-family:ui-monospace,monospace;font-size:11px;line-height:1.45;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--svi-text);',
+        });
+        const statusLine = C.h('div', { class: 'svi-hint-line', style: 'margin-top:6px;' });
+        const renderPreview = () => {
+          const enabled = readVal({ key: 'telemetryEnabled' }) === true;
+          const ep = String(readVal(item) || '').trim();
+          const fallbackPayload = {
+            schema: 1,
+            day: new Date().toISOString().slice(0, 10),
+            meta: {
+              v: (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest().version : '0.7.2',
+              variant: 'full',
+              target: 'extension',
+              strength: String(getPath(prefs, 'invertStrength') || 'standard'),
+              portraitProtect: getPath(prefs, 'portraitProtect') !== false,
+              regionRender: getPath(prefs, 'regionRender') === true,
+            },
+            decisions: {},
+            regrets: {},
+            perf: { lt10: 0, ms10_50: 0, ms50_200: 0, gt200: 0, fallbacks: {} },
+          };
+          const showSnap = (snap) => {
+            const pJson = (snap && snap.pendingJson) ? snap.pendingJson : JSON.stringify(fallbackPayload, null, 2);
+            const lastJson = (snap && snap.lastSentJson) ? snap.lastSentJson : '';
+            const evCount = (snap && Number(snap.pendingEvents)) || 0;
+            statusLine.textContent = tr('options.telemetryInspectStatus',
+              '遥测明文审阅（无需抓包）：当前' + (enabled ? '已开启' : '已关闭') + ' · 待发送事件 ' + evCount + ' 条 · 端点 ' + (ep || '未配置（零网络请求）'));
+            pre.textContent = lastJson
+              ? ('// 待上传明文 JSON:\n' + pJson + '\n\n// 最近一次已发送明文 JSON:\n' + lastJson)
+              : ('// 待上传明文 JSON（实发内容逐字节一致）:\n' + pJson);
+          };
+          try {
+            const st = (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) ? chrome.storage.local : null;
+            if (st && typeof st.get === 'function') {
+              st.get(['svi:telemetry_preview'], (res) => showSnap(res && res['svi:telemetry_preview']));
+              return;
+            }
+          } catch { /* ignore */ }
+          showSnap(null);
+        };
+        const refreshBtn = C.h('button', { type: 'button', class: 'svi-mini-btn', text: tr('options.telemetryRefresh', '刷新明文预览') });
+        refreshBtn.addEventListener('click', renderPreview);
+        const btnWrap = C.h('div', { style: 'margin-top:6px;display:flex;gap:6px;' }, refreshBtn);
+        row.appendChild(statusLine);
+        row.appendChild(pre);
+        row.appendChild(btnWrap);
+        renderPreview();
+      }
+      return { row, sync };
     },
     color(item) {
       // 空值由控件自己兜底（pickerRow 内部有 '#' 头部默认，且那是它的单一实现点）

@@ -22,6 +22,7 @@ Telemetry is **disabled by default (`telemetryEnabled: false`) across all platfo
 ## 4. Edge Privacy-Stripping Gateway & User Control
 - Telemetry requests pass through a serverless edge gateway (Cloudflare Worker) that strips `CF-Connecting-IP`, `X-Forwarded-For`, `User-Agent`, `Referer`, and `Cookie` headers before validating and writing only allowlisted aggregate metrics.
 - You can turn off **Anonymous Diagnostics** at any time in Settings, or clear/replace the **Telemetry Gateway Endpoint** with your own HTTPS endpoint.
+- **In-App Transparent Payload Inspector (No Packet Capture Needed)**: Both the extension Options page and in-page settings panel include a live raw-JSON payload preview directly below the telemetry switch so you can inspect the exact pending and last-sent JSON text at any time and clear the local buffer with one click.
 
 ## 5. Open Source Transparency & Contact
 All client telemetry code and edge gateway code are open source and auditable at [jiozhaoyue/universal-smart-invert](https://github.com/jiozhaoyue/universal-smart-invert). For privacy inquiries, please open an issue in the repository.

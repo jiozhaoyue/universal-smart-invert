@@ -6846,6 +6846,17 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
       const storeManifest = JSON.parse(unzipManifest);
       assert.strictEqual('key' in storeManifest, false, 'TEL-05: 商店上架 ZIP 的 manifest.json 必须剥离 key 字段');
     }
-    console.log('✓ TEL-07 商店合规 + 零 PII 可选遥测 + CF Worker 双热备网关测试通过');
+    // 28f. TEL-08 应用内明文载荷透明审阅 (无需抓包直接查看原始 JSON)
+    const snapOff = svi.telemetry.inspectSnapshot();
+    assert.strictEqual(snapOff.enabled, false);
+    assert.strictEqual(snapOff.pendingEvents, 0);
+    const snapOffParsed = JSON.parse(snapOff.pendingJson);
+    assert.strictEqual(snapOffParsed.schema, 1, 'TEL-08: 关闭态仍须提供完整合法的原始 JSON 结构预览');
+    assert.ok(snapOff.lastSentJson && JSON.parse(snapOff.lastSentJson).decisions['invert:pixel'] === 2, 'TEL-08: 必须保留最近一次已发送明文 JSON 供审阅');
+    const optSrc = fs.readFileSync(path.join(__dirname, 'src', 'entry', 'extension-options.ts'), 'utf8');
+    const uiCtrlSrc = fs.readFileSync(path.join(__dirname, 'src', 'core', 'ui-controller.ts'), 'utf8');
+    assert.ok(optSrc.includes('svi-telemetry-preview'), 'TEL-08: Options 设置页必须内嵌遥测明文审阅区');
+    assert.ok(uiCtrlSrc.includes('svi-telemetry-preview'), 'TEL-08: 页内设置面板必须内嵌遥测明文审阅区');
+    console.log('✓ TEL-07 + TEL-08 商店合规 + 零 PII 可选遥测 + 应用内明文审阅 + CF Worker 双热备网关测试通过');
   })().catch((err) => { console.error(err); process.exit(1); });
 })();
