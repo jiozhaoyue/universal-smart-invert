@@ -129,6 +129,145 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
     return false;
   }
 
+  // WebGL GPU 抠图人像保眼白/内部高光过滤 (192x192 概率图原地形态学开运算 + 边缘连通洪泛 + 测地膨胀重建):
+  //   输入 probRgba (RGBA Uint8Array: R=浅色非肤色概率, G=同R, B=暗笔画, A=肤色概率)。
+  //   若图内肤色占比低于 minSkinRatio (非人像文档/截图/图表) 直接原样返回 applied=false，零副作用；
+  //   若检测到人像，先用边缘钳位腐蚀切断白发/刘海与眼白间的窄缝并消除封闭眼白/牙齿/高光孤岛，
+  //   再从画布四边洪泛保留真实开放浅底，最后在原始浅色域内做测地膨胀无白边贴合边缘，
+  //   原位更新 probRgba (被排除区域 R=0, G=0, A=0；保留区域 R/G 维持原概率, A=255)。
+  export function filterPortraitBorderLightMask(probRgba: Uint8Array, w: number, h: number, opts?: any) {
+    const total = w * h;
+    if (!probRgba || w <= 0 || h <= 0 || probRgba.length < total * 4) {
+      return { applied: false, skinRatio: 0, keptRatio: 1 };
+    }
+    const o = opts || {};
+    const minSkinRatio = typeof o.minSkinRatio === 'number' ? o.minSkinRatio : 0.015;
+    const skinThresh = typeof o.skinThreshold === 'number' ? o.skinThreshold : 115;
+    const probThresh = typeof o.probThreshold === 'number' ? o.probThreshold : 96;
+    const openRadiusBase = typeof o.openRadius === 'number' ? o.openRadius : 3;
+
+    let skinCount = 0;
+    for (let i = 0; i < total; i++) {
+      if (probRgba[(i << 2) + 3] >= skinThresh) skinCount++;
+    }
+    const skinRatio = skinCount / total;
+    if (skinRatio < minSkinRatio) {
+      return { applied: false, skinRatio, keptRatio: 1 };
+    }
+
+    const light = new Uint8Array(total);
+    let lightCount = 0;
+    for (let i = 0; i < total; i++) {
+      if (probRgba[i << 2] >= probThresh) {
+        light[i] = 1;
+        lightCount++;
+      }
+    }
+    if (lightCount === 0) {
+      for (let i = 0; i < total; i++) {
+        const o4 = i << 2;
+        probRgba[o4] = 0;
+        probRgba[o4 + 1] = 0;
+        probRgba[o4 + 3] = 0;
+      }
+      return { applied: true, skinRatio, keptRatio: 0 };
+    }
+
+    const rad = Math.max(1, Math.round(openRadiusBase * Math.min(w, h) / 192));
+
+    // 1) 边缘钳位 4-邻域腐蚀 rad 步: 保留接触画布外缘的宽开放浅底，切断窄缝并消去封闭眼白/高光
+    let cur = light;
+    let next = new Uint8Array(total);
+    for (let step = 0; step < rad; step++) {
+      for (let y = 0; y < h; y++) {
+        const yU = y > 0 ? y - 1 : 0;
+        const yD = y + 1 < h ? y + 1 : h - 1;
+        const row = y * w;
+        const rowU = yU * w;
+        const rowD = yD * w;
+        for (let x = 0; x < w; x++) {
+          const i = row + x;
+          if (!cur[i]) { next[i] = 0; continue; }
+          const xL = x > 0 ? x - 1 : 0;
+          const xR = x + 1 < w ? x + 1 : w - 1;
+          next[i] = (cur[rowU + x] && cur[rowD + x] && cur[row + xL] && cur[row + xR]) ? 1 : 0;
+        }
+      }
+      if (step === 0) {
+        cur = next;
+        if (step + 1 < rad) next = new Uint8Array(total);
+      } else {
+        const tmp = cur;
+        cur = next;
+        next = tmp;
+      }
+    }
+    const eroded = cur;
+
+    // 2) 画布四边连通 BFS 洪泛
+    const reach = new Uint8Array(total);
+    const q = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    for (let x = 0; x < w; x++) {
+      const top = x;
+      if (eroded[top] && !reach[top]) { reach[top] = 1; q[tail++] = top; }
+      const bot = (h - 1) * w + x;
+      if (eroded[bot] && !reach[bot]) { reach[bot] = 1; q[tail++] = bot; }
+    }
+    for (let y = 1; y < h - 1; y++) {
+      const lft = y * w;
+      if (eroded[lft] && !reach[lft]) { reach[lft] = 1; q[tail++] = lft; }
+      const rgt = y * w + (w - 1);
+      if (eroded[rgt] && !reach[rgt]) { reach[rgt] = 1; q[tail++] = rgt; }
+    }
+    while (head < tail) {
+      const idx = q[head++];
+      const x = idx % w;
+      const y = (idx / w) | 0;
+      if (x > 0) { const j = idx - 1; if (eroded[j] && !reach[j]) { reach[j] = 1; q[tail++] = j; } }
+      if (x + 1 < w) { const j = idx + 1; if (eroded[j] && !reach[j]) { reach[j] = 1; q[tail++] = j; } }
+      if (y > 0) { const j = idx - w; if (eroded[j] && !reach[j]) { reach[j] = 1; q[tail++] = j; } }
+      if (y + 1 < h) { const j = idx + w; if (eroded[j] && !reach[j]) { reach[j] = 1; q[tail++] = j; } }
+    }
+
+    // 3) 受限测地膨胀 rad 步 (仅在原始 light 内扩张，恢复开放浅底精准贴边，绝不回渗眼白)
+    let rec = reach;
+    let recNext = new Uint8Array(total);
+    for (let step = 0; step < rad; step++) {
+      for (let y = 0; y < h; y++) {
+        const yU = y > 0 ? y - 1 : 0;
+        const yD = y + 1 < h ? y + 1 : h - 1;
+        const row = y * w;
+        const rowU = yU * w;
+        const rowD = yD * w;
+        for (let x = 0; x < w; x++) {
+          const i = row + x;
+          if (!light[i]) { recNext[i] = 0; continue; }
+          if (rec[i]) { recNext[i] = 1; continue; }
+          const xL = x > 0 ? x - 1 : 0;
+          const xR = x + 1 < w ? x + 1 : w - 1;
+          recNext[i] = (rec[rowU + x] || rec[rowD + x] || rec[row + xL] || rec[row + xR]) ? 1 : 0;
+        }
+      }
+      const tmp = rec; rec = recNext; recNext = tmp;
+    }
+
+    let keptCount = 0;
+    for (let i = 0; i < total; i++) {
+      const o4 = i << 2;
+      if (rec[i]) {
+        probRgba[o4 + 3] = 255;
+        keptCount++;
+      } else {
+        probRgba[o4] = 0;
+        probRgba[o4 + 1] = 0;
+        probRgba[o4 + 3] = 0;
+      }
+    }
+    return { applied: true, skinRatio, keptRatio: keptCount / lightCount };
+  }
+
   export function transformPixel(r, g, b, mode, params) {
     params = params || {};
     switch (mode) {

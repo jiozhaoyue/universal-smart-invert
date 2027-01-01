@@ -4,7 +4,7 @@ import { addManualOverride, getMediaSrc, hash32, manualOverrideKey, manualStateF
 import { getSiteProfile, mountStyleNode } from './site-rules.ts';
 import { decodeToCanvas } from './image-pixels.ts';
 import { regionRenderUnmount } from './media-coverage-region.ts';
-import { resolveInvertStrengthProfile, transformPixel } from './fx-math.ts';
+import { filterPortraitBorderLightMask, resolveInvertStrengthProfile, transformPixel } from './fx-math.ts';
 import { StatsManager } from './stats-manager.ts';
 
   // ==========================================
@@ -269,7 +269,7 @@ import { StatsManager } from './stats-manager.ts';
         void main() {
           vec4 px = texture2D(u_tex, vec2(v_uv.x, 1.0 - v_uv.y));
           if (px.a < 0.05) {
-            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
             return;
           }
           vec3 c = px.rgb;
@@ -278,6 +278,7 @@ import { StatsManager } from './stats-manager.ts';
           float mn = min(c.r, min(c.g, c.b));
           float sat = mx <= 0.0001 ? 0.0 : (mx - mn) / mx;
           float p = 0.0;
+          float skinP = u_portraitProtect > 0.5 ? portraitSkinProb(c) : 0.0;
           if (u_scrimScale > 0.05) {
             float modalThresh = min(0.92, u_scrimScale + 0.14);
             float wLm = smoothstep(modalThresh - 0.05, modalThresh + 0.04, lum);
@@ -288,11 +289,11 @@ import { StatsManager } from './stats-manager.ts';
             float wL = smoothstep(lc - 0.10, lc + 0.04, lum);
             float wS = 1.0 - smoothstep(max(0.05, u_satCutoff - 0.14), min(0.45, u_satCutoff + 0.05), sat);
             p = wL * wS;
-            if (u_portraitProtect > 0.5) p *= (1.0 - portraitSkinProb(c));
+            if (u_portraitProtect > 0.5) p *= (1.0 - skinP);
           }
           // 中性暗笔画/细线候选 (低饱和暗/中灰像素，天然排除高饱和红龙虾等实体)
           float darkInk = (1.0 - smoothstep(0.18, 0.42, sat)) * (1.0 - smoothstep(0.45, 0.74, lum));
-          gl_FragColor = vec4(p, p, darkInk, 1.0);
+          gl_FragColor = vec4(p, p, darkInk, skinP);
         }`;
       const FSH_BLUR_1D = `
         precision mediump float;
@@ -316,9 +317,9 @@ import { StatsManager } from './stats-manager.ts';
           float ink = max(c0.b, max(p1.b, m1.b));
           if (u_finalize > 0.5) {
             float region = smoothstep(0.32, 0.66, acc);
-            gl_FragColor = vec4(region, dil, ink, 1.0);
+            gl_FragColor = vec4(region, dil, ink, c0.a);
           } else {
-            gl_FragColor = vec4(dil, acc, ink, 1.0);
+            gl_FragColor = vec4(dil, acc, ink, c0.a);
           }
         }`;
       const FSH_MORPH = `
@@ -363,7 +364,7 @@ import { StatsManager } from './stats-manager.ts';
           closedBase = min(closedBase, texture2D(u_src, clamp(v_uv + vec2(-dc.x, -dc.y), 0.0, 1.0)).g);
           closedBase = smoothstep(0.32, 0.72, closedBase);
 
-          gl_FragColor = vec4(sup, closedBase, core, 1.0);
+          gl_FragColor = vec4(sup, closedBase, core, c0.a);
         }`;
       const FSH = `
         precision highp float;
@@ -378,6 +379,7 @@ import { StatsManager } from './stats-manager.ts';
         uniform float u_contrast;
         uniform float u_saturate;
         uniform float u_portraitProtect;
+        uniform float u_portraitMaskActive;
         uniform float u_protectDim;
         uniform float u_cornerRefine;
         uniform float u_scrimScale;
@@ -429,10 +431,11 @@ import { StatsManager } from './stats-manager.ts';
           float satCut = u_satCutoff;
           float pSelf = pixelLightProb(c, lumCut, satCut);
           vec2 gUv = u_guideFlipY > 0.5 ? vec2(v_uv.x, 1.0 - v_uv.y) : v_uv;
-          vec3 sc = texture2D(u_guide, gUv).rgb;
+          vec4 sc = texture2D(u_guide, gUv);
           float support = sc.r;
           float closedBase = sc.g;
           float core = sc.b;
+          float bgAllow = u_portraitMaskActive > 0.5 ? sc.a : 1.0;
 
           float mx = max(c.r, max(c.g, c.b));
           float mn = min(c.r, min(c.g, c.b));
@@ -478,7 +481,7 @@ import { StatsManager } from './stats-manager.ts';
           // 1) 底面层浅色背景: 边缘引导贴合，cornerRefine 越高越吃进细碎缝隙与边角
           float supLo = max(0.06, 0.16 - 0.08 * u_cornerRefine);
           float supHi = max(0.28, 0.56 - 0.16 * u_cornerRefine);
-          float matteLight = pSelf * smoothstep(supLo, supHi, max(support, closedBase));
+          float matteLight = pSelf * smoothstep(supLo, supHi, max(support, closedBase)) * bgAllow;
 
           // 2) 笔画与抗锯齿无损层: 由形态学闭运算底面层 closedBase 统一驱动，
           //    粗标题/正文笔画、亚像素抗锯齿边缘、汉字封闭孔洞随底面整体线性反色，零白边零空心字
@@ -505,6 +508,9 @@ import { StatsManager } from './stats-manager.ts';
             textOnPaper = max(textOnPaper, edgeStroke);
           }
 
+          if (u_portraitMaskActive > 0.5) {
+            textOnPaper *= mix(1.0, bgAllow, smoothstep(0.08, 0.35, pSelf));
+          }
           float skinKeep = u_portraitProtect > 0.5 ? (1.0 - portraitSkinProb(c)) : 1.0;
           float matte = clamp(max(matteLight, textOnPaper) * skinKeep, 0.0, 1.0);
 
@@ -567,7 +573,7 @@ import { StatsManager } from './stats-manager.ts';
         this._gpuTexGuide = makeTex(0, 0);
         gl.useProgram(prog);
         const uni = {};
-        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect', 'u_protectDim', 'u_cornerRefine', 'u_scrimScale', 'u_scrimHasModal']) {
+        for (const name of ['u_image', 'u_guide', 'u_texel', 'u_guideFlipY', 'u_lumCutoff', 'u_satCutoff', 'u_brightness', 'u_contrast', 'u_saturate', 'u_portraitProtect', 'u_portraitMaskActive', 'u_protectDim', 'u_cornerRefine', 'u_scrimScale', 'u_scrimHasModal']) {
           uni[name] = gl.getUniformLocation(prog, name);
         }
         let probProg = null;
@@ -936,6 +942,7 @@ import { StatsManager } from './stats-manager.ts';
         const cornerRefine = sp.cornerRefine;
         let guideTex = this._gpuTexGuide;
         let guideFlipY = 0.0;
+        let portraitMaskActive = 0.0;
 
         if (pr.probProg && pr.blurProg && pr.morphProg && pr.fboProb && pr.fboBlurH && pr.fboGuide) {
           const gRes = pr.guideRes || 192;
@@ -955,6 +962,23 @@ import { StatsManager } from './stats-manager.ts';
           if (pr.probUni.u_portraitProtect) gl.uniform1f(pr.probUni.u_portraitProtect, state.portraitProtect !== false ? 1.0 : 0.0);
           if (pr.probUni.u_scrimScale) gl.uniform1f(pr.probUni.u_scrimScale, scrimScaleVal);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          // 人像保眼白/内部高光拓扑门禁: 在 192x192 概率图上执行边缘连通开运算 + 测地重建，彻底阻断眼白/牙齿/高光被 GPU 误反
+          if (state.portraitProtect !== false && scrimScaleVal <= 0.05) {
+            const needLen = gRes * gRes * 4;
+            if (!this._gpuProbReadBuf || this._gpuProbReadBuf.length !== needLen) {
+              this._gpuProbReadBuf = new Uint8Array(needLen);
+            }
+            gl.readPixels(0, 0, gRes, gRes, gl.RGBA, gl.UNSIGNED_BYTE, this._gpuProbReadBuf);
+            const pf = filterPortraitBorderLightMask(this._gpuProbReadBuf, gRes, gRes);
+            if (pf.applied) {
+              portraitMaskActive = 1.0;
+              gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D, pr.texProb);
+              gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gRes, gRes, gl.RGBA, gl.UNSIGNED_BYTE, this._gpuProbReadBuf);
+            }
+          }
 
           gl.bindFramebuffer(gl.FRAMEBUFFER, pr.fboBlurH);
           gl.useProgram(pr.blurProg);
@@ -1029,6 +1053,7 @@ import { StatsManager } from './stats-manager.ts';
         gl.uniform1f(uni.u_contrast, c);
         gl.uniform1f(uni.u_saturate, s);
         if (uni.u_portraitProtect) gl.uniform1f(uni.u_portraitProtect, state.portraitProtect !== false ? 1.0 : 0.0);
+        if (uni.u_portraitMaskActive) gl.uniform1f(uni.u_portraitMaskActive, portraitMaskActive);
         if (uni.u_protectDim) gl.uniform1f(uni.u_protectDim, protectDim);
         if (uni.u_cornerRefine) gl.uniform1f(uni.u_cornerRefine, cornerRefine);
         if (uni.u_scrimScale) gl.uniform1f(uni.u_scrimScale, scrimScaleVal);
