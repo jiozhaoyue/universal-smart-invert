@@ -19,6 +19,7 @@ import { BgImageEngine } from './bg-image-engine.ts';
 import { BackgroundReplaceEngine, applyPageDarkForSite, externalDarkThemeKind, hasDarkReaderPresence } from './bg-replace-engine.ts';
 import { MediaCoverageEngine, REGION_RENDER_DEGRADES, RegionCorrection, RegionRenderEngine, regionBoxGrid, regionCalibrateNow, regionCalibrateRollback, regionCalibrationAdvice, regionCalibrationState, regionCellFromPoint, regionContentRect, regionCorrectionPatch, regionCorrectionStore, regionDiffFromFlip, regionDiffStats, regionMutexVerdict, regionRenderExpr, regionGridFromVideo, regionRenderOnSceneChange, regionRenderSyncVideo, regionRenderTryMount, regionRenderUnmount, regionRootVerdict } from './media-coverage-region.ts';
 import { StatsManager } from './stats-manager.ts';
+import { Telemetry } from './telemetry.ts';
 import { SviControls } from './ui-controls-schema.ts';
 import { UIController } from './ui-controller.ts';
 
@@ -269,6 +270,7 @@ import { UIController } from './ui-controller.ts';
   whenRootReady(updateImageFilterCss);
   whenRootReady(updateFontCss);
   StatsManager.load();
+  Telemetry.installLifecycle();
 
   // v5.0: 元素动作的启动态 —— 遮罩参数变量 + peek 门 + dim 层按偏好落地。
   //   hide / mask 不需要启动态处理: 它们由规则/手动触发, 没有"页级常驻状态"。
@@ -300,6 +302,7 @@ import { UIController } from './ui-controller.ts';
     //   statsCells 期望数（01-VERIFY P8「去硬编码」: 布局探针不得写死条目数,
     //   真源漂移后硬编码值会变成预存在红）。包装成箭头函数保住 this。
     statEntries: () => StatsManager.statEntries(),
+    telemetry: Telemetry,
     hostMatchesPattern,
     classifySmallElement,
     // v4.6 本地优先判定 (单测契约): 证据分档与临时结论判定

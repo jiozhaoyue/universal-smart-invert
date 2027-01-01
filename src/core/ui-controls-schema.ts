@@ -164,6 +164,8 @@ import { tText } from '../i18n/index.ts';
       { key: "shapePrior", kind: "toggle", label: "形状跨站先验", hint: "最弱兜底来源（默认关）：某「元素长相」在 ≥N 个不同站点上结论一致时，对新站同形元素直接给出结论。位置在所有种子规则之后、像素判定之前 —— 不是「像素缺失时才生效」，此处如实标注" },
       { key: "shapeMinHosts", kind: "slider", label: "形状先验门", hint: "至少几个不同站点结论一致才采用", min: 2, max: 20, step: 1, unit: "站" },
       { key: "calibrateAuto", kind: "toggle", label: "阈值自校准（自动收紧）", hint: "按你的手动修正自动收紧本站判定阈值 —— 只会收紧（减少误反）；放松只在面板给建议、需你点按钮。可用上方「恢复本站默认阈值」撤销" },
+      { key: "telemetryEnabled", kind: "toggle", label: "匿名诊断遥测", hint: "默认关闭。开启后仅按日聚合发送决策漏斗、人工修正与耗时分桶计数，零 IP、零 URL、零页面内容" },
+      { key: "telemetryEndpoint", kind: "string", label: "遥测网关端点", hint: "可选 HTTPS 边缘脱敏网关地址（留空则零网络请求）" },
     ] },
     // 数据管理: （本区块无可直接承载的偏好项）
     // 当前页媒体: （本区块无可直接承载的偏好项）

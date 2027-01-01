@@ -8,6 +8,7 @@ import { animatedProbe, animatedSpectrum, animatedStride, selectorStem, sniffIma
 import { isProvisionalDecision, localEvidence, ruleLearner } from './rule-learner.ts';
 import { RegionRenderEngine, regionRenderTryMount, regionRenderUnmount } from './media-coverage-region.ts';
 import { StatsManager } from './stats-manager.ts';
+import { Telemetry } from './telemetry.ts';
 
   // ==========================================
   // 15. 网页图片与矢量图智能反色引擎 (ImageInvertEngine)
@@ -654,6 +655,7 @@ import { StatsManager } from './stats-manager.ts';
       } catch (err) { /* ignore */ }
       // v5.2: 手动反色结论也进「本页已处理」列表 (让用户能看到"我点过什么"), 但不进撤销栈
       recordProcessed(el, 'invert', 'manual', src);
+      try { Telemetry.recordRegret(overrideValue === 'restore' ? 'false_invert' : 'false_keep'); } catch (e) { /* ignore */ }
       // v5.2 误反哨兵: 用户手动"还原" = 一次误反证据; "强制反色" = 一次误保证据。
       // 仅记录 + 提示, **不自动写规则**（自动写规则会放大一次点击的意图; 规则固化是用户在
       // 「本页已处理」列表里的显式选择）。同 src 24h 内还原 ≥2 次时给出一次说明性提示 ——
@@ -1086,6 +1088,7 @@ import { StatsManager } from './stats-manager.ts';
       }
       // v5.5: 记本站反色率 (供下次加载的"已知会反色"门使用)。写入走 1s 去抖。
       try { siteMediaStore.record(profileKey(), d.verdict === 'invert'); } catch (e) { /* ignore */ }
+      try { Telemetry.recordDecision((d.verdict || 'keep') + ':' + (d.reason || 'auto')); } catch (e) { /* ignore */ }
       // v5.2: 会话处理日志 + 撤销栈 —— 仅记"动作确实被施加"的结论 (keep / skip 无可见状态可回退)
       if (d.verdict === 'invert') {
         recordProcessed(el, 'invert', d.reason, src);

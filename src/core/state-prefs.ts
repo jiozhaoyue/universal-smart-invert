@@ -159,6 +159,9 @@ import { bootEngines } from './boot.ts';
     merged.calibrateAuto = merged.calibrateAuto !== false;
     merged.calibrateMinSamples = Math.round(clampNumber(merged.calibrateMinSamples, 1, 50, 5));
     merged.falseInvertRate = clampNumber(merged.falseInvertRate, 0.1, 0.9, 0.3);
+    // TEL-01: 匿名诊断遥测 (默认关闭; 端点仅留字符串并截断长度)
+    merged.telemetryEnabled = merged.telemetryEnabled === true;
+    merged.telemetryEndpoint = typeof merged.telemetryEndpoint === 'string' ? merged.telemetryEndpoint.trim().slice(0, 256) : '';
     // v5.4 字段规范化: 提前判定 (帧序列 / 动图)
     merged.frameSequence = merged.frameSequence !== false;
     merged.frameWindow = Math.round(clampNumber(merged.frameWindow, 2, 8, 3));

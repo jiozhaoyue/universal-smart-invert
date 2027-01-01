@@ -364,4 +364,8 @@ export default {
   'schema.item.shapeMinHosts.unit': 'sites',
   'schema.item.calibrateAuto.label': 'Threshold Auto-Calibration (Tighten Only)',
   'schema.item.calibrateAuto.hint': 'Automatically tighten site thresholds from manual corrections to reduce false positives; loosening always asks first',
+  'schema.item.telemetryEnabled.label': 'Anonymous Diagnostics',
+  'schema.item.telemetryEnabled.hint': 'Off by default. Sends only daily aggregated decision funnel, override, and latency bucket counts with zero IP, URL, or page content.',
+  'schema.item.telemetryEndpoint.label': 'Telemetry Gateway Endpoint',
+  'schema.item.telemetryEndpoint.hint': 'Optional HTTPS edge privacy-stripping gateway URL (leave blank for zero network requests)',
 };

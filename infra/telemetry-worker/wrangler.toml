@@ -1,0 +1,15 @@
+name = "svi-telemetry-gateway"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Dual hot-standby sink mode:
+#   "analytics_engine" (default) — Cloudflare Workers Analytics Engine ($0 free tier, zero 3rd party)
+#   "posthog"          (standby) — PostHog EU capture (set POSTHOG_API_KEY via `wrangler secret put`)
+#   "both"             (dual)    — Dual-write to both sinks during migration / validation
+[vars]
+SINK_MODE = "analytics_engine"
+POSTHOG_HOST = "https://eu.i.posthog.com"
+
+[[analytics_engine_datasets]]
+binding = "TELEMETRY_AE"
+dataset = "svi_telemetry"

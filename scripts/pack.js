@@ -79,6 +79,26 @@ function main() {
     packed.push(...j.outputs);
   }
 
+  // Chrome Web Store / Edge Add-ons store-ready archive (strips dev manifest "key" per TEL-05)
+  const chromiumFullDir = path.join(ROOT, 'extension');
+  if (fs.existsSync(path.join(chromiumFullDir, 'manifest.json'))) {
+    const os = require('os');
+    const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'svi-cws-stage-'));
+    try {
+      fs.cpSync(chromiumFullDir, stageDir, { recursive: true });
+      const stagedManifestPath = path.join(stageDir, 'manifest.json');
+      const m = JSON.parse(fs.readFileSync(stagedManifestPath, 'utf8'));
+      delete m.key;
+      fs.writeFileSync(stagedManifestPath, JSON.stringify(m, null, 2) + '\n', 'utf8');
+      const storeOut = path.join(DIST_DIR, 'universal-smart-invert-chrome-store.zip');
+      const res = packAndVerify(stageDir, [storeOut]);
+      console.log(`[pack] chromium-store (key-stripped): ${res.count} files (${res.bytes} bytes) -> ${path.basename(storeOut)} [CRC OK]`);
+      packed.push(storeOut);
+    } finally {
+      fs.rmSync(stageDir, { recursive: true, force: true });
+    }
+  }
+
   const checksumTargets = [
     path.join(ROOT, 'universal-smart-invert.user.js'),
     path.join(DIST_DIR, 'variants', 'universal-smart-invert.image.user.js'),

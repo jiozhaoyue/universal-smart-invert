@@ -273,6 +273,8 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     calibrateAuto: true,       // 阈值自校准**自动收紧** (只收紧; 放松需手动点)
     calibrateMinSamples: 5,    // 触发校准所需的最少修正样本 (1 ~ 50)
     falseInvertRate: 0.3,      // 误反占比阈值 (0.1 ~ 0.9)
+    telemetryEnabled: false,   // 可选匿名工程遥测开关 (TEL-01: 全平台默认关闭)
+    telemetryEndpoint: '',     // 可选 HTTPS 边缘脱敏遥测网关端点 (留空则零网络请求)
 
     // ===== v5.4 新增偏好: 提前判定 (任务 v5-4) =====
     frameSequence: true,       // 视频帧序列判定 (滑动窗 + 两个门); false 回退单帧判 (v5.3 语义)

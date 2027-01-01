@@ -205,6 +205,8 @@ export default {
   'ui.toastCalResetNone': '本站没有被校准过',
   'ui.toastCalAutoOn': '已开启自动收紧',
   'ui.toastCalAutoOff': '已关闭自动收紧（仅展示建议）',
+  'ui.toastTelemetryOn': '已开启匿名诊断遥测（仅发送聚合计数）',
+  'ui.toastTelemetryOff': '已关闭匿名诊断遥测（零网络请求）',
   'ui.toastCalNone': '当前无需校准（{reason}）',
   'ui.toastCalTighten': '已收紧本站判定阈值',
   'ui.toastCalLoosen': '已放松本站判定阈值',

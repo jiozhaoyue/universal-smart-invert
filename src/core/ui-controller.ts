@@ -1749,6 +1749,22 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       sec.add(calibRow);
       this.rowSyncs.push(() => calibRow.sync());
 
+      const telemetryRow = SviControls.toggleRow('匿名诊断遥测',
+        '默认关闭。开启后仅按日聚合发送决策漏斗、人工修正与耗时分桶计数，零 IP、零 URL、零页面内容',
+        () => state.telemetryEnabled === true,
+        (on) => { state.telemetryEnabled = !!on; savePrefs(); showToast(on ? t('ui.toastTelemetryOn', '已开启匿名诊断遥测（仅发送聚合计数）') : t('ui.toastTelemetryOff', '已关闭匿名诊断遥测（零网络请求）')); });
+      sec.add(telemetryRow);
+      this.rowSyncs.push(() => telemetryRow.sync());
+
+      const telemetryEpRow = SviControls.textRow('遥测网关端点',
+        '可选 HTTPS 边缘脱敏网关地址（留空则零网络请求）',
+        () => String(state.telemetryEndpoint || ''),
+        1,
+        (s) => { state.telemetryEndpoint = String(s || '').trim().slice(0, 256); savePrefs(); },
+        'https://');
+      sec.add(telemetryEpRow);
+      this.rowSyncs.push(() => telemetryEpRow.sync());
+
       // v5.3: 全站维度累积 + 形状先验表
       this.siteDistDiag = SviControls.infoLine(this.siteDistText());
       sec.add(this.siteDistDiag);

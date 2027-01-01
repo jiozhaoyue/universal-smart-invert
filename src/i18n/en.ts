@@ -205,6 +205,8 @@ export default {
   'ui.toastCalResetNone': 'No calibration recorded for this site',
   'ui.toastCalAutoOn': 'Auto-tighten enabled',
   'ui.toastCalAutoOff': 'Auto-tighten disabled (suggestions only)',
+  'ui.toastTelemetryOn': 'Anonymous diagnostics enabled (aggregate counters only)',
+  'ui.toastTelemetryOff': 'Anonymous diagnostics disabled (zero network requests)',
   'ui.toastCalNone': 'No calibration needed ({reason})',
   'ui.toastCalTighten': 'Site thresholds tightened',
   'ui.toastCalLoosen': 'Site thresholds loosened',

@@ -364,4 +364,8 @@ export default {
   'schema.item.shapeMinHosts.unit': '站',
   'schema.item.calibrateAuto.label': '阈值自校准（自动收紧）',
   'schema.item.calibrateAuto.hint': '按你的手动修正自动收紧本站判定阈值 —— 只会收紧（减少误反）；放松只在面板给建议、需你点按钮。可用上方「恢复本站默认阈值」撤销',
+  'schema.item.telemetryEnabled.label': '匿名诊断遥测',
+  'schema.item.telemetryEnabled.hint': '默认关闭。开启后仅按日聚合发送决策漏斗、人工修正与耗时分桶计数，零 IP、零 URL、零页面内容',
+  'schema.item.telemetryEndpoint.label': '遥测网关端点',
+  'schema.item.telemetryEndpoint.hint': '可选 HTTPS 边缘脱敏网关地址（留空则零网络请求）',
 };

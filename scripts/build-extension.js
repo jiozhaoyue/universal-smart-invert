@@ -171,7 +171,7 @@ function main() {
     manifest.browser_specific_settings = {
       gecko: {
         id: geckoId,
-        data_collection_permissions: { required: ['none'] },
+        data_collection_permissions: { required: ['none'], optional: ['technicalAndInteraction'] },
         strict_min_version: '140.0',
       },
       gecko_android: { strict_min_version: '142.0' },

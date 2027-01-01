@@ -6273,11 +6273,11 @@ setTimeout(() => {
   const cfgSrc = fs.readFileSync(path.join(ROOT, 'src/core/config-constants.ts'), 'utf8');
   assert.ok(cfgSrc.includes('__svi_debug === true'), '0.7.2-rc.3: debugInfo/debugWarn 必须受 __svi_debug === true 门控');
 
-  // 3) 扩展后台 SW 提额至 12MB 且对 401/403 带 credentials:'include' 重试；content script 跨域失败禁降级页面 fetch
+  // 3) 扩展后台 SW 提额至 12MB，按 TEL-04 强制无凭据抓取 (credentials: 'omit') 与 Content-Type 媒体白名单
   assert.ok(/SVI_MAX_BYTES\s*=\s*12\s*\*\s*1024\s*\*\s*1024/.test(swSrc),
     '0.7.2-rc.3: sw.js SVI_MAX_BYTES 必须为 12MB 以支持高清全屏图');
-  assert.ok(swSrc.includes("credentials: 'include'"),
-    '0.7.2-rc.3: sw.js 必须对鉴权图片支持 credentials: include 重试');
+  assert.ok(swSrc.includes("credentials: 'omit'") && !swSrc.includes("credentials: 'include'"),
+    'TEL-04: sw.js 必须严格使用 credentials: omit 禁止携带登录态 Cookie');
   assert.ok(buildExtSrc.includes('isSafePageFetch'),
     '0.7.2-rc.3: build-extension.js 必须限制仅同源/data/blob 走页面 fetch，禁止跨域红字刷屏');
 
@@ -6729,4 +6729,123 @@ console.log('✓ 0.7.2-rc.3 单测 passed: 零控制台噪音 / 品牌Logo防狗
     assert.ok(lumaOf(fullScrimPx) < 52, 'full-frame dimmed white must de-scrim to true dark canvas (<52)');
   }
   console.log('✓ 半透明暗色遮罩白底与亮弹窗真深色管线测试通过 (双峰检测 + 四类负例守卫 + 去遮罩分层映射)');
+
+  // ==========================================
+  // 28. TEL-07 商店合规 + 零 PII 可选遥测 + CF Worker 边缘脱敏双热备单测
+  // ==========================================
+  (async () => {
+    // 28a. Service Worker 合规静态检查: 零 credentials: 'include'，必有 credentials: 'omit' 与 Content-Type 白名单
+    const swSrc = fs.readFileSync(path.join(__dirname, 'src', 'entry', 'extension-sw.ts'), 'utf8');
+    assert.strictEqual(/credentials\s*:\s*['"]include['"]/.test(swSrc), false, 'TEL-04: extension-sw.ts 严禁出现 credentials: include');
+    assert.ok(/credentials\s*:\s*['"]omit['"]/.test(swSrc), 'TEL-04: extension-sw.ts 必须强制使用 credentials: omit');
+    assert.ok(swSrc.includes('isAllowedMediaContentType'), 'TEL-04: extension-sw.ts 必须具备 Content-Type 媒体白名单校验');
+
+    // 28b. 客户端遥测默认关闭 + 零网络请求 + 仅白名单聚合载荷
+    assert.ok(svi.telemetry && typeof svi.telemetry.flush === 'function', 'TEL-01: window.__svi.telemetry 必须暴露');
+    assert.strictEqual(svi.prefs.telemetryEnabled, false, 'TEL-01: telemetryEnabled 默认必须为 false');
+    assert.strictEqual(svi.prefs.telemetryEndpoint, '', 'TEL-01: telemetryEndpoint 默认必须为空串');
+    svi.telemetry.reset();
+    let sentCalls = 0;
+    svi.telemetry.recordDecision('invert:pixel');
+    svi.telemetry.recordRegret('false_invert');
+    svi.telemetry.recordLatency(18);
+    svi.telemetry.recordFallback('webgl_to_cpu');
+    assert.strictEqual(svi.telemetry.pendingEvents(), 0, 'TEL-01: 默认关闭时严禁累积事件');
+    assert.strictEqual(svi.telemetry.flush({ force: true, transport: () => { sentCalls++; return true; } }), false, 'TEL-01: 默认关闭时严禁发送网络请求');
+    assert.strictEqual(sentCalls, 0, 'TEL-01: 默认关闭时网络调用次数必须为 0');
+
+    // 非 HTTPS 端点拦截
+    svi.prefs.telemetryEnabled = true;
+    svi.prefs.telemetryEndpoint = 'http://insecure.example.com/v1/collect';
+    assert.strictEqual(svi.telemetry.isActive(), false, 'TEL-03: 非 HTTPS 端点必须被拦截');
+    svi.telemetry.recordDecision('invert:pixel');
+    assert.strictEqual(svi.telemetry.flush({ force: true, transport: () => { sentCalls++; return true; } }), false, 'TEL-03: 非 HTTPS 端点严禁发送');
+    assert.strictEqual(sentCalls, 0);
+
+    // 开启 + 合法 HTTPS 端点 -> 仅发白名单聚合 JSON 且零 PII 键
+    svi.telemetry.reset();
+    svi.prefs.telemetryEndpoint = 'https://telemetry.example.com/v1/collect';
+    assert.strictEqual(svi.telemetry.isActive(), true);
+    svi.telemetry.recordDecision('invert:pixel');
+    svi.telemetry.recordDecision('invert:pixel');
+    svi.telemetry.recordRegret('false_invert');
+    svi.telemetry.recordLatency(8);
+    svi.telemetry.recordLatency(25);
+    svi.telemetry.recordFallback('webgl_lost');
+    let capturedEndpoint = '';
+    let capturedBody = '';
+    const okSent = svi.telemetry.flush({
+      force: true,
+      transport: (ep, body) => { capturedEndpoint = ep; capturedBody = body; sentCalls++; return true; },
+    });
+    assert.strictEqual(okSent, true, 'TEL-02: 开启且合法端点应成功派发一次聚合包');
+    assert.strictEqual(sentCalls, 1);
+    assert.strictEqual(capturedEndpoint, 'https://telemetry.example.com/v1/collect');
+    const parsedPayload = JSON.parse(capturedBody);
+    assert.strictEqual(parsedPayload.schema, 1);
+    assert.strictEqual(parsedPayload.decisions['invert:pixel'], 2);
+    assert.strictEqual(parsedPayload.regrets['false_invert'], 1);
+    assert.strictEqual(parsedPayload.perf.lt10, 1);
+    assert.strictEqual(parsedPayload.perf.ms10_50, 1);
+    assert.strictEqual(parsedPayload.perf.fallbacks.webgl_lost, 1);
+    assert.strictEqual(svi.telemetry.pendingEvents(), 0, '派发成功后本地缓冲必须清零');
+    for (const forbidden of ['url', 'href', 'host', 'hostname', 'ip', 'cookie', 'userAgent', 'userId']) {
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(parsedPayload, forbidden), false, 'TEL-02: 载荷严禁含敏感键 ' + forbidden);
+    }
+    svi.prefs.telemetryEnabled = false;
+    svi.prefs.telemetryEndpoint = '';
+
+    // 28c. Cloudflare Worker 边缘脱敏网关与双热备落盘实测 (analytics_engine / posthog / both)
+    const workerMod = await import('./infra/telemetry-worker/worker.js');
+    const dirty = Object.assign({}, parsedPayload, { url: 'https://secret.site/private', ip: '1.2.3.4', cookie: 'sid=abc' });
+    const cleaned = workerMod.sanitizeTelemetryPayload(dirty);
+    assert.ok(cleaned && cleaned.schema === 1, 'Worker sanitizeTelemetryPayload 应放行合法聚合包');
+    assert.strictEqual('url' in cleaned, false, 'Worker 必须剥离未声明的 url 字段');
+    assert.strictEqual('ip' in cleaned, false, 'Worker 必须剥离未声明的 ip 字段');
+    assert.strictEqual('cookie' in cleaned, false, 'Worker 必须剥离未声明的 cookie 字段');
+
+    const aePoints = [];
+    const phPosts = [];
+    const mockEnvBoth = {
+      SINK_MODE: 'both',
+      POSTHOG_API_KEY: 'phc_test_dummy_key',
+      POSTHOG_HOST: 'https://eu.i.posthog.com',
+      TELEMETRY_AE: { writeDataPoint: (pt) => aePoints.push(pt) },
+    };
+    const mockReq = new Request('https://telemetry.example.com/v1/collect', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '203.0.113.9',
+        'User-Agent': 'Mozilla/5.0 SecretBrowser',
+        'Referer': 'https://private.example.org/secret',
+      },
+      body: JSON.stringify(dirty),
+    });
+    const mockFetch = async (u, init) => {
+      phPosts.push({ url: u, body: JSON.parse(init.body) });
+      return new Response('{"status":1}', { status: 200 });
+    };
+    const resBoth = await workerMod.handleTelemetryRequest(mockReq, mockEnvBoth, mockFetch);
+    assert.strictEqual(resBoth.status, 204, 'Worker dual-write 应返回 204');
+    assert.strictEqual(aePoints.length, 1, 'Analytics Engine 应写入 1 条聚合数据点');
+    assert.strictEqual(phPosts.length, 1, 'PostHog 热备应收到 1 次聚合事件');
+    assert.strictEqual(phPosts[0].url, 'https://eu.i.posthog.com/capture/');
+    assert.strictEqual(phPosts[0].body.distinct_id, 'anon-' + cleaned.day, 'PostHog 必须使用每日轮转匿名 distinct_id');
+    assert.strictEqual(phPosts[0].body.properties.$geoip_disable, true, 'PostHog 必须禁用 GeoIP');
+    assert.strictEqual(phPosts[0].body.properties.$ip, null, 'PostHog 必须置空 $ip');
+
+    // 28d. 双语隐私政策随仓存在
+    assert.ok(fs.existsSync(path.join(__dirname, 'PRIVACY.md')), 'TEL-06: PRIVACY.md 必须存在');
+    assert.ok(fs.existsSync(path.join(__dirname, 'PRIVACY_EN.md')), 'TEL-06: PRIVACY_EN.md 必须存在');
+
+    // 28e. CWS 商店 ZIP 剥离 manifest "key" 检查 (当 dist/universal-smart-invert-chrome-store.zip 已打包时)
+    const storeZipPath = path.join(__dirname, 'dist', 'universal-smart-invert-chrome-store.zip');
+    if (fs.existsSync(storeZipPath)) {
+      const unzipManifest = require('child_process').execFileSync('unzip', ['-p', storeZipPath, 'manifest.json'], { encoding: 'utf8' });
+      const storeManifest = JSON.parse(unzipManifest);
+      assert.strictEqual('key' in storeManifest, false, 'TEL-05: 商店上架 ZIP 的 manifest.json 必须剥离 key 字段');
+    }
+    console.log('✓ TEL-07 商店合规 + 零 PII 可选遥测 + CF Worker 双热备网关测试通过');
+  })().catch((err) => { console.error(err); process.exit(1); });
 })();

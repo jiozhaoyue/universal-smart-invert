@@ -302,6 +302,13 @@ export {};
         (s) => writeVal(item, String(s).split(/\n+/).map((x) => x.trim()).filter(Boolean)),
         '');
     },
+    string(item) {
+      return C.textRow(item.label, item.hint,
+        () => String(readVal(item) || ''),
+        1,
+        (s) => writeVal(item, String(s || '').trim().slice(0, 256)),
+        'https://');
+    },
     color(item) {
       // 空值由控件自己兜底（pickerRow 内部有 '#' 头部默认，且那是它的单一实现点）
       return C.pickerRow(item.label, item.hint, () => String(readVal(item) || ''), (v) => writeVal(item, v));
