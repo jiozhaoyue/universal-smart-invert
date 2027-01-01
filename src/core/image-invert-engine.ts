@@ -996,6 +996,10 @@ import { StatsManager } from './stats-manager.ts';
         }
       }
       const allowRegionPartial = largeEnoughForRegion && !isCircularBadge;
+      // 满画幅人像/插画(无外缘纯浅底)禁止退回整图反色，除非用户手动强反
+      if (wantInvert && regionMask && regionMask.portraitNoBackdrop && !(typeof manualStateFor === 'function' && manualStateFor(el) === true)) {
+        wantInvert = false;
+      }
       const scrimInfo = (src && this.scrimBySrc && this.scrimBySrc.get(src)) || null;
       if (wantInvert && scrimInfo && scrimInfo.isScrim && isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
         // 半透明暗色遮罩白底/亮弹窗图片: 优先走 GPU 去遮罩分层真深色管线，避免整图反色把灰遮罩反成亮灰

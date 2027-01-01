@@ -2082,8 +2082,29 @@ setTimeout(() => {
     assert.strictEqual(mask.data[5 * N + 5], 0, 'anime skin ring must be preserved');
     assert.strictEqual(mask.data[7 * N + 7], 0, 'enclosed white eye/collar inside portrait must be preserved');
   }
-  // WebGL GPU 抠图 192x192 人像保眼白拓扑门禁 (filterPortraitBorderLightMask):
-  //   1) 无肤色文档/图表直接短路 applied=false; 2) 人像封闭眼白归零、外圈开放白底保留; 3) 白发与眼白间窄缝被开运算切断
+  // CPU 区域分割人像纯浅底背景门禁: 满画幅插画仅单侧/相邻双边有白发(无环绕浅底)时整图保持原色(source=none)
+  {
+    const N = 16;
+    const rgba = new Uint8ClampedArray(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const o = (y * N + x) * 4;
+        let r = 45, g = 32, b = 28; // 深色场景底
+        if (x < 6 && y < 12) { r = 248; g = 244; b = 252; } // 左侧大面积白发(仅触碰上+左)
+        else if (x >= 6 && x <= 12 && y >= 5 && y <= 13) { r = 255; g = 225; b = 215; } // 肤色
+        rgba[o] = r; rgba[o + 1] = g; rgba[o + 2] = b; rgba[o + 3] = 255;
+      }
+    }
+    const grid = svi.regionCellGrid(rgba, N, Object.assign({}, svi.prefs, { portraitProtect: true }));
+    assert.ok(grid.skinCount > 0, 'full-bleed anime CG must detect skin cells');
+    const mask = svi.buildRegionMask({ gw: N, gh: N, cellLight: grid.cells, skinCells: grid.skinCells, skinCount: grid.skinCount }, { portraitProtect: true });
+    assert.strictEqual(mask.source, 'none', 'full-bleed portrait without surrounding white backdrop must stay source=none');
+    assert.strictEqual(mask.portraitNoBackdrop, true, 'full-bleed portrait mask must flag portraitNoBackdrop=true');
+  }
+  // WebGL GPU 抠图 192x192 人像保眼白 + 纯浅底门禁 (filterPortraitBorderLightMask):
+  //   1) 无肤色文档/图表直接短路 applied=false
+  //   2) 满画幅人像仅单侧白发(无环绕浅底) → backdropOk=false, keptRatio=0 整图原样保留
+  //   3) 纯白底人像(上+左+右环绕白底) → backdropOk=true, 外圈白底反色, 封闭眼白孤岛与窄缝口袋均归零保真
   {
     assert.strictEqual(typeof svi.filterPortraitBorderLightMask, 'function', 'filterPortraitBorderLightMask must be exported');
     const W = 64, H = 64;
@@ -2099,45 +2120,63 @@ setTimeout(() => {
     assert.strictEqual(rDoc.applied, false, 'non-portrait must short-circuit filterPortraitBorderLightMask');
     assert.strictEqual(docBuf[(25 * W + 25) * 4], 240, 'non-portrait interior light must remain untouched');
 
-    // Case 2 & 3: 人像场景 — 左侧开放白发/白底 + 封闭眼白孤岛 + 与白发由 2px 窄缝相连的眼白口袋
+    // Case 2: 满画幅人像 (仅左侧有白发, 右侧/下侧为深色场景) → 门禁拦截, 整图零反色
+    const fbBuf = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const o = (y * W + x) * 4;
+        if (x < 18 && y < 48) { fbBuf[o] = 250; fbBuf[o + 1] = 250; }
+        if (x >= 20 && y >= 14 && x < 54 && y < 56) { fbBuf[o + 3] = 240; }
+      }
+    }
+    const rFullBleed = svi.filterPortraitBorderLightMask(fbBuf, W, H, { openRadius: 6 });
+    assert.strictEqual(rFullBleed.applied, true, 'full-bleed portrait must enter portrait filter');
+    assert.strictEqual(rFullBleed.backdropOk, false, 'full-bleed portrait without surrounding backdrop must fail backdrop gate');
+    assert.strictEqual(rFullBleed.keptRatio, 0, 'full-bleed portrait must invert 0% pixels');
+    assert.strictEqual(fbBuf[(5 * W + 5) * 4], 0, 'white hair on full-bleed CG must not be inverted');
+
+    // Case 3: 纯白底半身立绘 (上+左+右均为开放白底, 底部为人物躯干 + 封闭眼白 + 2px 窄缝眼白口袋)
     const pBuf = new Uint8Array(W * H * 4);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const o = (y * W + x) * 4;
-        // 左侧宽白底/白发 (x < 18, 连通外缘)
-        if (x < 18) { pBuf[o] = 250; pBuf[o + 1] = 250; }
-        // 右侧大面积肤色区 (x >= 20, y >= 10)
-        if (x >= 20 && y >= 10 && x < 60 && y < 58) { pBuf[o + 3] = 240; }
+        const inBody = (x >= 18 && x <= 46 && y >= 14 && y < H);
+        if (!inBody) {
+          pBuf[o] = 250; pBuf[o + 1] = 250; // 环绕上/左/右的纯白背景
+        } else {
+          pBuf[o + 3] = 240; // 人物肤色主体
+        }
       }
     }
-    // 封闭眼白孤岛 (x=42..47, y=26..29, 位于肤色内部)
+    // 封闭眼白孤岛 (x=36..41, y=26..29)
     for (let y = 26; y <= 29; y++) {
-      for (let x = 42; x <= 47; x++) {
+      for (let x = 36; x <= 41; x++) {
         const o = (y * W + x) * 4;
         pBuf[o] = 255; pBuf[o + 1] = 255; pBuf[o + 3] = 0;
       }
     }
-    // 与左侧白发通过 2px 窄缝 (x=18..22, y=28..29) 相连的眼白口袋 (x=23..28, y=26..30)
+    // 与左白底通过 2px 窄缝 (x=18..21, y=28..29) 相连的缝隙/眼白口袋 (x=22..26, y=26..30)
     for (let y = 28; y <= 29; y++) {
-      for (let x = 18; x <= 22; x++) {
+      for (let x = 18; x <= 21; x++) {
         const o = (y * W + x) * 4;
         pBuf[o] = 255; pBuf[o + 1] = 255; pBuf[o + 3] = 0;
       }
     }
     for (let y = 26; y <= 30; y++) {
-      for (let x = 23; x <= 28; x++) {
+      for (let x = 22; x <= 26; x++) {
         const o = (y * W + x) * 4;
         pBuf[o] = 255; pBuf[o + 1] = 255; pBuf[o + 3] = 0;
       }
     }
     const rPort = svi.filterPortraitBorderLightMask(pBuf, W, H, { openRadius: 6 });
-    assert.strictEqual(rPort.applied, true, 'portrait image must trigger border-connected filter');
-    assert.strictEqual(pBuf[(5 * W + 5) * 4], 250, 'open border-connected light must stay invertible');
-    assert.strictEqual(pBuf[(5 * W + 5) * 4 + 3], 255, 'open border-connected light must set bgAllow=255');
-    assert.strictEqual(pBuf[(27 * W + 44) * 4], 0, 'enclosed sclera island must be zeroed');
-    assert.strictEqual(pBuf[(27 * W + 44) * 4 + 3], 0, 'enclosed sclera island must set bgAllow=0');
-    assert.strictEqual(pBuf[(28 * W + 26) * 4], 0, 'narrow-bridge connected sclera pocket must be severed and zeroed');
-    assert.strictEqual(pBuf[(28 * W + 26) * 4 + 3], 0, 'narrow-bridge connected sclera pocket must set bgAllow=0');
+    assert.strictEqual(rPort.applied, true, 'white-backdrop portrait must trigger border-connected filter');
+    assert.strictEqual(rPort.backdropOk, true, 'surrounding white-backdrop portrait must pass backdrop gate');
+    assert.strictEqual(pBuf[(5 * W + 5) * 4], 250, 'open outer white backdrop must stay invertible');
+    assert.strictEqual(pBuf[(5 * W + 5) * 4 + 3], 255, 'open outer white backdrop must set bgAllow=255');
+    assert.strictEqual(pBuf[(27 * W + 38) * 4], 0, 'enclosed sclera island must be zeroed');
+    assert.strictEqual(pBuf[(27 * W + 38) * 4 + 3], 0, 'enclosed sclera island must set bgAllow=0');
+    assert.strictEqual(pBuf[(28 * W + 24) * 4], 0, 'narrow-bridge crevice/sclera pocket must be severed and zeroed');
+    assert.strictEqual(pBuf[(28 * W + 24) * 4 + 3], 0, 'narrow-bridge crevice/sclera pocket must set bgAllow=0');
   }
 
   const STYLE_DEFAULTS = {

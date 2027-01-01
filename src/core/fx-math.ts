@@ -144,7 +144,7 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
     const minSkinRatio = typeof o.minSkinRatio === 'number' ? o.minSkinRatio : 0.015;
     const skinThresh = typeof o.skinThreshold === 'number' ? o.skinThreshold : 115;
     const probThresh = typeof o.probThreshold === 'number' ? o.probThreshold : 96;
-    const openRadiusBase = typeof o.openRadius === 'number' ? o.openRadius : 3;
+    const openRadiusBase = typeof o.openRadius === 'number' ? o.openRadius : 4;
 
     let skinCount = 0;
     for (let i = 0; i < total; i++) {
@@ -152,7 +152,7 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
     }
     const skinRatio = skinCount / total;
     if (skinRatio < minSkinRatio) {
-      return { applied: false, skinRatio, keptRatio: 1 };
+      return { applied: false, backdropOk: false, skinRatio, keptRatio: 1 };
     }
 
     const light = new Uint8Array(total);
@@ -170,7 +170,7 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
         probRgba[o4 + 1] = 0;
         probRgba[o4 + 3] = 0;
       }
-      return { applied: true, skinRatio, keptRatio: 0 };
+      return { applied: true, backdropOk: false, skinRatio, keptRatio: 0 };
     }
 
     const rad = Math.max(1, Math.round(openRadiusBase * Math.min(w, h) / 192));
@@ -253,6 +253,59 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
       const tmp = rec; rec = recNext; recNext = tmp;
     }
 
+    // 4) 人像纯浅底背景门禁 (Portrait Backdrop Gate):
+    //    仅当开放浅色区环绕画布外缘(周长占比 >= 42%、至少 3 边 >= 25% 或对向双边 >= 45%、且至少 2 个角为浅底)时
+    //    才判定为「纯白/浅底人像/立绘」允许仅反色背景；满画幅插画/CG/摄影(仅单侧白发/白衣/亮缝)整图保留原色。
+    const perimTotal = Math.max(1, 2 * w + 2 * h - 4);
+    let topCnt = 0, botCnt = 0, leftCnt = 0, rightCnt = 0, perimHits = 0;
+    for (let x = 0; x < w; x++) {
+      if (rec[x]) { topCnt++; perimHits++; }
+      if (rec[(h - 1) * w + x]) { botCnt++; perimHits++; }
+    }
+    for (let y = 1; y < h - 1; y++) {
+      if (rec[y * w]) { leftCnt++; perimHits++; }
+      if (rec[y * w + (w - 1)]) { rightCnt++; perimHits++; }
+    }
+    if (rec[0]) leftCnt++;
+    if (rec[(h - 1) * w]) leftCnt++;
+    if (rec[w - 1]) rightCnt++;
+    if (rec[h * w - 1]) rightCnt++;
+
+    const topR = topCnt / w;
+    const botR = botCnt / w;
+    const leftR = leftCnt / h;
+    const rightR = rightCnt / h;
+    const perimR = perimHits / perimTotal;
+    const edgesStrong = (topR >= 0.25 ? 1 : 0) + (botR >= 0.25 ? 1 : 0) + (leftR >= 0.25 ? 1 : 0) + (rightR >= 0.25 ? 1 : 0);
+    const oppEdges = (leftR >= 0.45 && rightR >= 0.45) || (topR >= 0.45 && botR >= 0.45);
+
+    const cSize = Math.max(1, Math.round(4 * Math.min(w, h) / 192));
+    const cornerHit = (x0: number, y0: number) => {
+      let hits = 0, cnt = 0;
+      for (let yy = y0; yy < Math.min(h, y0 + cSize); yy++) {
+        for (let xx = x0; xx < Math.min(w, x0 + cSize); xx++) {
+          cnt++;
+          if (rec[yy * w + xx]) hits++;
+        }
+      }
+      return cnt > 0 && hits * 2 >= cnt;
+    };
+    const corners = (cornerHit(0, 0) ? 1 : 0)
+      + (cornerHit(Math.max(0, w - cSize), 0) ? 1 : 0)
+      + (cornerHit(0, Math.max(0, h - cSize)) ? 1 : 0)
+      + (cornerHit(Math.max(0, w - cSize), Math.max(0, h - cSize)) ? 1 : 0);
+    const backdropOk = perimR >= 0.42 && (edgesStrong >= 3 || oppEdges) && corners >= 2;
+
+    if (!backdropOk) {
+      for (let i = 0; i < total; i++) {
+        const o4 = i << 2;
+        probRgba[o4] = 0;
+        probRgba[o4 + 1] = 0;
+        probRgba[o4 + 3] = 0;
+      }
+      return { applied: true, backdropOk: false, skinRatio, keptRatio: 0 };
+    }
+
     let keptCount = 0;
     for (let i = 0; i < total; i++) {
       const o4 = i << 2;
@@ -265,7 +318,7 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
         probRgba[o4 + 3] = 0;
       }
     }
-    return { applied: true, skinRatio, keptRatio: keptCount / lightCount };
+    return { applied: true, backdropOk: true, skinRatio, keptRatio: keptCount / lightCount };
   }
 
   export function transformPixel(r, g, b, mode, params) {

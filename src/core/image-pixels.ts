@@ -1183,9 +1183,40 @@ import { StatsManager } from './stats-manager.ts';
       for (let i = 0; i < data.length; i++) {
         if (data[i] && !reachable[i]) data[i] = 0;
       }
+
+      // 人像纯浅底背景门禁 (与 WebGL filterPortraitBorderLightMask 同构):
+      // 仅当外缘存在环绕主体的开放浅底(周长 >= 42%、>=3 边 >=25% 或对向双边 >=45%、>=2 角为浅底)才保留局部反色，
+      // 满画幅插画/CG/摄影(单侧白发、白衣、亮缝)直接判无浅底并整图保持原色。
+      const perimTotal = Math.max(1, 2 * gw + 2 * gh - 4);
+      let topCnt = 0, botCnt = 0, leftCnt = 0, rightCnt = 0, perimHits = 0;
+      for (let x = 0; x < gw; x++) {
+        if (data[x]) { topCnt++; perimHits++; }
+        if (data[(gh - 1) * gw + x]) { botCnt++; perimHits++; }
+      }
+      for (let y = 1; y < gh - 1; y++) {
+        if (data[y * gw]) { leftCnt++; perimHits++; }
+        if (data[y * gw + (gw - 1)]) { rightCnt++; perimHits++; }
+      }
+      if (data[0]) leftCnt++;
+      if (data[(gh - 1) * gw]) leftCnt++;
+      if (data[gw - 1]) rightCnt++;
+      if (data[gh * gw - 1]) rightCnt++;
+      const topR = topCnt / gw;
+      const botR = botCnt / gw;
+      const leftR = leftCnt / gh;
+      const rightR = rightCnt / gh;
+      const perimR = perimHits / perimTotal;
+      const edgesStrong = (topR >= 0.25 ? 1 : 0) + (botR >= 0.25 ? 1 : 0) + (leftR >= 0.25 ? 1 : 0) + (rightR >= 0.25 ? 1 : 0);
+      const oppEdges = (leftR >= 0.45 && rightR >= 0.45) || (topR >= 0.45 && botR >= 0.45);
+      const corners = (data[0] ? 1 : 0) + (data[gw - 1] ? 1 : 0) + (data[(gh - 1) * gw] ? 1 : 0) + (data[gh * gw - 1] ? 1 : 0);
+      const hasBackdrop = perimR >= 0.42 && (edgesStrong >= 3 || oppEdges) && corners >= 2;
+      if (!hasBackdrop) {
+        data.fill(0);
+        return { data: data, polarity: polarity, minArea: minArea, feature: F, portraitNoBackdrop: true };
+      }
     }
 
-    return { data: data, polarity: polarity, minArea: minArea, feature: F };
+    return { data: data, polarity: polarity, minArea: minArea, feature: F, portraitNoBackdrop: false };
   }
 
   // ---- 表达选择 (契约 §6 / R6) ----
@@ -1471,7 +1502,9 @@ import { StatsManager } from './stats-manager.ts';
     //   门 1 量的是「整图有多单色」, 门 2 量的是「抠掉了多少」—— 两者不是同一个量, 不该共用 0.90。
     const cov = regionCoverage(carved.data);
     if (cov >= o.segmentRatioHigh || cov <= o.segmentRatioLow) {
-      return makeRegionMask({ key: key, gw: gw, gh: gh, source: cov >= o.segmentRatioHigh ? 'whole' : 'none' });
+      const mOut: any = makeRegionMask({ key: key, gw: gw, gh: gh, source: cov >= o.segmentRatioHigh ? 'whole' : 'none' });
+      if (carved.portraitNoBackdrop) mOut.portraitNoBackdrop = true;
+      return mOut;
     }
 
     // 两道门之间 → 真正的区域掩码。coverage 必然落在 (segmentRatioLow, segmentRatioHigh) 开区间,
