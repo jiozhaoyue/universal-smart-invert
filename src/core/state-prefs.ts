@@ -327,6 +327,10 @@ import { bootEngines } from './boot.ts';
   export let prefsRevision = 0;
 
   // 所有偏好写入统一走防抖保存 (300ms)
+  export function hasPendingPrefsSave() {
+    return savePrefsTimer !== null;
+  }
+
   export function savePrefs() {
     prefsRevision++;
     clearTimeout(savePrefsTimer);
