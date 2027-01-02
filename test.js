@@ -2101,6 +2101,92 @@ setTimeout(() => {
     assert.strictEqual(mask.source, 'none', 'full-bleed portrait without surrounding white backdrop must stay source=none');
     assert.strictEqual(mask.portraitNoBackdrop, true, 'full-bleed portrait mask must flag portraitNoBackdrop=true');
   }
+  // 暖米白/纸底 UI 图 (#f8f0e0 / #FAF0E6) 与 B 站多卡片桌面截图回归门禁:
+  //   1) 暖米白/极亮无暗部图绝不误判为肤色/满画幅人像 (source=whole, portraitNoBackdrop=false)
+  //   2) 多卡片桌面截图 (浅底 + ≥3 张中小尺寸非浅色卡片 + 零散小人脸) 直通整图反色 (source=whole)
+  {
+    assert.strictEqual(svi.isPortraitSkinPixel(248, 240, 224), false, 'warm cream #f8f0e0 must not be skin');
+    assert.strictEqual(svi.isPortraitSkinPixel(250, 240, 230), false, 'cream preset #FAF0E6 must not be skin');
+    const N = 16;
+    // Case A: 极亮暖米白/暖纸 UI 图 (96%+ 亮像素, 0 暗部)
+    const warmRgba = new Uint8ClampedArray(N * N * 4);
+    for (let i = 0; i < N * N; i++) {
+      const o = i * 4;
+      const isWarm = (i % 3 !== 0);
+      warmRgba[o] = isWarm ? 248 : 248;
+      warmRgba[o + 1] = isWarm ? 232 : 248;
+      warmRgba[o + 2] = isWarm ? 216 : 240;
+      warmRgba[o + 3] = 255;
+    }
+    const wg = svi.regionCellGrid(warmRgba, N, Object.assign({}, svi.prefs, { portraitProtect: true }));
+    const wm = svi.buildRegionMask({
+      gw: N, gh: N, cellLight: wg.cells, ratio: svi.regionGridRatio(wg.cells, wg.opaque),
+      skinCells: wg.skinCells, skinCount: wg.skinCount,
+      opaque: wg.opaque, rawBrightCount: wg.rawBrightCount, darkCount: wg.darkCount,
+    }, { portraitProtect: true });
+    assert.strictEqual(wm.source, 'whole', 'ultra-bright warm-cream UI image must invert as whole');
+    assert.ok(!wm.portraitNoBackdrop, 'ultra-bright warm-cream UI image must not set portraitNoBackdrop');
+
+    // Case B: B 站桌面多卡片截图 (浅底 + 4 张 3x3 暗封面 + 2 格零散小人脸)
+    const biliRgba = new Uint8ClampedArray(N * N * 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const o = (y * N + x) * 4;
+        let r = 250, g2 = 250, b = 250;
+        if ((x >= 1 && x <= 3 && y >= 2 && y <= 4) || (x >= 6 && x <= 8 && y >= 2 && y <= 4)
+          || (x >= 11 && x <= 13 && y >= 2 && y <= 4) || (x >= 1 && x <= 3 && y >= 8 && y <= 10)) {
+          r = 40; g2 = 55; b = 80;
+        }
+        if ((x === 2 && y === 3) || (x === 7 && y === 3)) { r = 240; g2 = 200; b = 175; }
+        biliRgba[o] = r; biliRgba[o + 1] = g2; biliRgba[o + 2] = b; biliRgba[o + 3] = 255;
+      }
+    }
+    const bg = svi.regionCellGrid(biliRgba, N, Object.assign({}, svi.prefs, { portraitProtect: true }));
+    const bm = svi.buildRegionMask({
+      gw: N, gh: N, cellLight: bg.cells, ratio: svi.regionGridRatio(bg.cells, bg.opaque),
+      skinCells: bg.skinCells, skinCount: bg.skinCount,
+      opaque: bg.opaque, rawBrightCount: bg.rawBrightCount, darkCount: bg.darkCount,
+    }, { portraitProtect: true });
+    assert.strictEqual(bm.source, 'whole', 'multi-card desktop screenshot must invert cleanly as whole');
+  }
+  // Document PiP (文档画中画小窗) 与 strictImageVeil (可选严格全黑防白闪遮罩) 契约:
+  {
+    assert.strictEqual(svi.prefs.strictImageVeil, false, 'strictImageVeil must default to false (opt-in)');
+    assert.strictEqual(svi.prefs.docPipInvert, true, 'docPipInvert must default to true');
+    assert.strictEqual(typeof svi.applyDocumentPiPDark, 'function', 'applyDocumentPiPDark must be exported');
+    assert.strictEqual(typeof svi.syncStrictImageVeil, 'function', 'syncStrictImageVeil must be exported');
+    const mkPip = (bgColor) => {
+      const deAttrs = new Map();
+      const styles = new Map();
+      const de = {
+        setAttribute: (k, v) => deAttrs.set(k, v),
+        getAttribute: (k) => (deAttrs.has(k) ? deAttrs.get(k) : null),
+        removeAttribute: (k) => deAttrs.delete(k),
+        hasAttribute: (k) => deAttrs.has(k),
+        appendChild: (el) => styles.set(el.id, el),
+      };
+      return {
+        closed: false,
+        document: {
+          documentElement: de,
+          head: { appendChild: (el) => styles.set(el.id, el) },
+          body: {},
+          getElementById: (id) => styles.get(id) || null,
+          createElement: (tag) => ({ tagName: tag, id: '', textContent: '', parentNode: { removeChild: (el) => styles.delete(el.id) } }),
+        },
+        getComputedStyle: () => ({ backgroundColor: bgColor }),
+        _deAttrs: deAttrs,
+        _styles: styles,
+      };
+    };
+    const lightPip = mkPip('rgba(0, 0, 0, 0)');
+    assert.strictEqual(svi.applyDocumentPiPDark(lightPip), true, 'light/transparent Document PiP must be inverted');
+    assert.strictEqual(lightPip._deAttrs.get('data-svi-pip-dark'), '1');
+    assert.ok(lightPip._styles.has('svi-doc-pip-dark'));
+    const darkPip = mkPip('rgb(18, 18, 18)');
+    assert.strictEqual(svi.applyDocumentPiPDark(darkPip), false, 'already-dark Document PiP must not be double-inverted');
+    assert.ok(!darkPip._deAttrs.has('data-svi-pip-dark'));
+  }
   // WebGL GPU 抠图 192x192 人像保眼白 + 纯浅底门禁 (filterPortraitBorderLightMask):
   //   1) 无肤色文档/图表直接短路 applied=false
   //   2) 满画幅人像仅单侧白发(无环绕浅底) → backdropOk=false, keptRatio=0 整图原样保留

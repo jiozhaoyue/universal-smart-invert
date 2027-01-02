@@ -71,7 +71,7 @@ npm run test:extension   # Chromium 真 MV3 扩展 E2E
 
 ## 常见问题（FAQ）
 
-- **设置项有多少？** 内嵌控制面板、扩展 Popup 与 Options 页共享同一份双语 Schema，包含全部 105 项设置，支持中/英文实时切换。
+- **设置项有多少？** 内嵌控制面板、扩展 Popup 与 Options 页共享同一份双语 Schema，包含全部 107 项设置，支持中/英文实时切换。
 - **隐私与遥测说明**：像素分析 100% 本地完成，Service Worker 跨域取图强制 `credentials: 'omit'` 与媒体类型白名单；可选匿名诊断遥测全平台默认关闭，详情见 [PRIVACY.md](PRIVACY.md) / [PRIVACY_EN.md](PRIVACY_EN.md) 与 [infra/telemetry-worker/README.md](infra/telemetry-worker/README.md)。
 - **当前版本是多少？** 脚本与扩展版本号均与 `@version` 一致（当前 **0.7.2-rc.9**）。
 - **为什么默认不内置站点强制反色规则？** 仿 Dark Reader 配置解耦架构，核心引擎保持零硬编码，杜绝站内暗色截图被死规则误反；需要保护性站点适配时可在设置中导入 `rules/svi-pack.import.json`。

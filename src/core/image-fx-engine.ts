@@ -1,6 +1,6 @@
 import { PRESETS, runtime } from './config-constants.ts';
 import { savePrefs, state } from './state-prefs.ts';
-import { addManualOverride, getMediaSrc, hash32, manualOverrideKey, manualStateFor, profileKey, showToast } from './utils-actions.ts';
+import { addManualOverride, getMediaSrc, hash32, manualOverrideKey, manualStateFor, pendingMask, profileKey, showToast } from './utils-actions.ts';
 import { getSiteProfile, mountStyleNode } from './site-rules.ts';
 import { decodeToCanvas } from './image-pixels.ts';
 import { regionRenderUnmount } from './media-coverage-region.ts';
@@ -105,25 +105,26 @@ import { StatsManager } from './stats-manager.ts';
       if (mode === 'rect' && !params.rect) {
         // 区域反色但未框选区域 → 还原原图, 无操作
         this.clearFor(el);
-        return;
+        return false;
       }
       const key = this.cacheKey(src, mode, params);
       const cached = this.lru.get(key);
       if (cached && cached.blobUrl) {
         cached.usedAt = Date.now();
         this.applyTo(el, cached.fxId, cached.blobUrl, key);
-        return;
+        return 'cached';
       }
       if (this.queuedKeys.has(key)) {
         // 同 key 已排队: 挂到任务, 完成后统一回填
         for (const job of this.queue) {
           if (job.key === key) job.targets.push(el);
         }
-        return;
+        return 'queued';
       }
       this.queue.push({ key, el, src, mode, params, wantInvert, targets: [el] });
       this.queuedKeys.add(key);
       this.pump();
+      return 'queued';
     }
 
     pump() {
@@ -133,6 +134,11 @@ import { StatsManager } from './stats-manager.ts';
         this.inflight++;
         runtime.fxTransformsInFlight = this.inflight;
         this.process(job).catch(() => { /* ignore */ }).finally(() => {
+          if (job && Array.isArray(job.targets)) {
+            for (const el of job.targets) {
+              try { pendingMask.settle(el, 'fx-done'); } catch (e) { /* ignore */ }
+            }
+          }
           this.inflight--;
           runtime.fxTransformsInFlight = this.inflight;
           this.pump();
@@ -259,10 +265,10 @@ import { StatsManager } from './stats-manager.ts';
           float animeCr = smoothstep(130.5, 134.5, cr) * (1.0 - smoothstep(158.0, 165.0, cr));
           float animeLum = smoothstep(188.0, 202.0, r) * smoothstep(144.0, 156.0, g) * smoothstep(118.0, 130.0, b);
           float animeWarm = max(
-            smoothstep(11.0, 17.0, r - b) * smoothstep(4.5, 8.5, r - g),
-            smoothstep(9.0, 14.0, r - g) * smoothstep(8.0, 13.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
+            smoothstep(14.0, 19.0, r - b) * smoothstep(9.5, 13.0, r - g),
+            smoothstep(10.0, 14.0, r - g) * smoothstep(12.0, 16.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
           );
-          float animeSat = 1.0 - smoothstep(0.42, 0.52, sat);
+          float animeSat = smoothstep(0.095, 0.115, sat) * (1.0 - smoothstep(0.42, 0.52, sat));
           float pAnime = animeCb * animeCr * animeLum * animeWarm * animeSat;
           return clamp(max(pReal, pAnime), 0.0, 1.0);
         }
@@ -402,10 +408,10 @@ import { StatsManager } from './stats-manager.ts';
           float animeCr = smoothstep(130.5, 134.5, cr) * (1.0 - smoothstep(158.0, 165.0, cr));
           float animeLum = smoothstep(188.0, 202.0, r) * smoothstep(144.0, 156.0, g) * smoothstep(118.0, 130.0, b);
           float animeWarm = max(
-            smoothstep(11.0, 17.0, r - b) * smoothstep(4.5, 8.5, r - g),
-            smoothstep(9.0, 14.0, r - g) * smoothstep(8.0, 13.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
+            smoothstep(14.0, 19.0, r - b) * smoothstep(9.5, 13.0, r - g),
+            smoothstep(10.0, 14.0, r - g) * smoothstep(12.0, 16.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
           );
-          float animeSat = 1.0 - smoothstep(0.42, 0.52, sat);
+          float animeSat = smoothstep(0.095, 0.115, sat) * (1.0 - smoothstep(0.42, 0.52, sat));
           float pAnime = animeCb * animeCr * animeLum * animeWarm * animeSat;
           return clamp(max(pReal, pAnime), 0.0, 1.0);
         }
@@ -675,10 +681,10 @@ import { StatsManager } from './stats-manager.ts';
           float animeCr = smoothstep(130.5, 134.5, cr) * (1.0 - smoothstep(158.0, 165.0, cr));
           float animeLum = smoothstep(188.0, 202.0, r) * smoothstep(144.0, 156.0, g) * smoothstep(118.0, 130.0, b);
           float animeWarm = max(
-            smoothstep(11.0, 17.0, r - b) * smoothstep(4.5, 8.5, r - g),
-            smoothstep(9.0, 14.0, r - g) * smoothstep(8.0, 13.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
+            smoothstep(14.0, 19.0, r - b) * smoothstep(9.5, 13.0, r - g),
+            smoothstep(10.0, 14.0, r - g) * smoothstep(12.0, 16.0, r - b) * (1.0 - smoothstep(18.0, 26.0, abs(g - b)))
           );
-          float animeSat = 1.0 - smoothstep(0.42, 0.52, sat);
+          float animeSat = smoothstep(0.095, 0.115, sat) * (1.0 - smoothstep(0.42, 0.52, sat));
           float pAnime = animeCb * animeCr * animeLum * animeWarm * animeSat;
           return clamp(max(pReal, pAnime), 0.0, 1.0);
         }
@@ -867,7 +873,7 @@ import { StatsManager } from './stats-manager.ts';
         cached.usedAt = Date.now();
         try { regionRenderUnmount(el, 'gpu-matte'); } catch (e) { /* ignore */ }
         this.applyTo(el, cached.fxId, cached.blobUrl, key);
-        return true;
+        return 'cached';
       }
       if (this.queuedKeys.has(key)) {
         for (const job of this.queue) {
@@ -876,7 +882,7 @@ import { StatsManager } from './stats-manager.ts';
             if (typeof onFallback === 'function') job.fallbacks.push(onFallback);
           }
         }
-        return true;
+        return 'queued';
       }
       this.queue.push({
         kind: 'gpu-matte',
@@ -890,7 +896,7 @@ import { StatsManager } from './stats-manager.ts';
       });
       this.queuedKeys.add(key);
       this.pump();
-      return true;
+      return 'queued';
     }
 
     async processGpuMatte(job) {
@@ -901,6 +907,9 @@ import { StatsManager } from './stats-manager.ts';
         fallbackDone = true;
         for (let i = 0; i < (job.fallbacks || []).length; i++) {
           try { job.fallbacks[i](); } catch (e) { /* ignore */ }
+        }
+        for (const el of (job.targets || [])) {
+          try { pendingMask.settle(el, 'gpu-fallback'); } catch (e) { /* ignore */ }
         }
       };
       const drawable = job.targets.find((el) => el && el.isConnected) || job.el;
@@ -1220,6 +1229,7 @@ import { StatsManager } from './stats-manager.ts';
           this.styleNode.textContent = Array.from(this._rules.values()).join('\n');
         }
         if (!el._sviFxKey) el._sviFxKey = key;
+        try { pendingMask.settle(el, 'fx'); } catch (e2) { /* ignore */ }
       } catch (e) { /* ignore */ }
     }
 

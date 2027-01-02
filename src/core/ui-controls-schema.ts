@@ -121,6 +121,8 @@ import { tText } from '../i18n/index.ts';
     { id: "guard", title: "加载保护", items: [
       { key: "flashGuardLevel", tier: "basic", kind: "select", label: "加载前保护（防白闪）", hint: "页面起步即铺深色底消除白闪；「元素遮罩」档另对新插入的媒体先深色占位，判定后放行。默认开启，用户脚本与扩展均在 document-start 启动", options: [["off", "关闭", "不做任何加载前介入。"], ["document", "文档黑底", "仅文档级黑底。"], ["media", "文档黑底 + 元素遮罩", "另对新插入的媒体先深色占位，判定后放行（默认）。"]] },
       { key: "maskPending", kind: "toggle", label: "元素遮罩（pending 遮罩）", hint: "media 档下对\"本站已知会反色\"的新插入媒体先用深色占住它的位置（不是把它藏起来——藏起来只会露出背后的白底），等判定出结果再放行。临时结论不算数，只有权威结论（或预算兜底）才摘罩；判定失败立即放行原图。三层预算兜底：总时长 / 元素数 / 单元素超时。按 Esc（有东西被遮住时）或点下方按钮可一次性显示全部并暂停本会话" },
+      { key: "strictImageVeil", tier: "basic", kind: "toggle", label: "反色前全黑遮罩（严格零白闪）", hint: "可选项（默认关闭）：在图片完成检测与反色渲染（含懒加载、切图与异步 GPU 抠图）前始终以纯黑完全遮住，宁可稍晚显示也绝不闪白；按 Esc 可随时一键揭开" },
+      { key: "docPipInvert", tier: "basic", kind: "toggle", label: "文档画中画小窗反色（Document PiP）", hint: "自动检测并反色浅底的文档画中画小窗（如歌词/字幕浮窗），避免主站深色时小窗刺眼白底" },
       { key: "maskBudgetMs", kind: "slider", label: "遮罩总时长预算", hint: "超过即全部摘罩放行（防\"页面一直白/一直黑\"）", min: 200, max: 5000, step: 100, unit: "ms" },
       { key: "maskMaxElements", kind: "slider", label: "遮罩元素数上限", hint: "同时最多遮住多少个元素（超出部分不打标）", min: 1, max: 500, step: 1, unit: "个" },
       { key: "siteInvertRate", kind: "slider", label: "本站启用门 · 历史反色率", hint: "上次在本站的反色率超过此值判定为高反色率站点（首访也会先遮罩避免白色占位）", min: 0.05, max: 0.95, step: 0.05, unit: "" },

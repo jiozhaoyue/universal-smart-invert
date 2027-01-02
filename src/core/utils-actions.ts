@@ -1627,7 +1627,8 @@ import { StatsManager } from './stats-manager.ts';
         if (el.getAttribute('data-svi-pending') !== null || el.getAttribute('data-svi-settled') !== null) return false;
         // 用户已表态的元素直接放行 (不打标, 也不留 settled——它本来就不该被藏)
         if (el.getAttribute('data-svi-manual') !== null) return false;
-        const max = Math.max(1, Math.min(500, Number(state.maskMaxElements) || 80));
+        const strict = state.strictImageVeil === true;
+        const max = strict ? 5000 : Math.max(1, Math.min(500, Number(state.maskMaxElements) || 80));
         if (this.count >= max) {
           if (!this._over) {
             this._over = true;
@@ -1639,22 +1640,37 @@ import { StatsManager } from './stats-manager.ts';
         el.setAttribute('data-svi-pending', '');
         this.pending.add(el);
         this.count += 1;
-        if (!this.bgTimer) {
+        // 严格防白闪全黑遮罩模式(可选项): 不触发 1200ms 全局提前摘罩, 宁可等反色完成也绝不闪白
+        if (!strict && !this.bgTimer) {
           this.bgTimer = setTimeout(() => {
             this.bgTimer = null;
             this.settleAll('budget');
           }, Math.max(200, Math.min(5000, Number(state.maskBudgetMs) || 1200)));
         }
-        // 单元素超时兜底 (元素可能既不失败也不落决策 —— 例如被策略门提前跳过)
+        // 单元素超时兜底 (strict 模式放宽至 15000ms 防死图卡黑, 并监听 error 立即放行)
         try {
           this.elTimers = this.elTimers || new Set();
+          const elTimeout = strict ? 15000 : Math.max(200, Math.min(5000, Number(state.maskSettleTimeoutMs) || 800));
           const t = setTimeout(() => {
             this.elTimers.delete(t);
             this.settle(el, 'timeout');
-          }, Math.max(200, Math.min(5000, Number(state.maskSettleTimeoutMs) || 800)));
+          }, elTimeout);
           this.elTimers.add(t);
+          if (strict && typeof el.addEventListener === 'function') {
+            el.addEventListener('error', () => { this.settle(el, 'error'); }, { once: true });
+          }
         } catch (e) { /* ignore */ }
         return true;
+      } catch (e) { return false; }
+    },
+    // 严格防白闪全黑遮罩模式下, 懒加载/灯箱切图换 src 时重新武装遮罩
+    rearm(el: any) {
+      try {
+        if (!this.armed || runtime.maskPaused || state.strictImageVeil !== true) return false;
+        if (!el || typeof el.removeAttribute !== 'function') return false;
+        if (el.getAttribute('data-svi-manual') !== null) return false;
+        el.removeAttribute('data-svi-settled');
+        return this.tag(el);
       } catch (e) { return false; }
     },
     settle(el: any, reason?: any) {

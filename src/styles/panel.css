@@ -1261,6 +1261,15 @@
         pointer-events: none;
       }
 
+      /* 可选项: 严格防白闪全黑遮罩 (反色完成前纯黑完全遮住图片，杜绝加载/切图/异步抠图白闪) */
+      html[data-svi-strict-veil] [data-svi-pending]:not([data-svi-settled]) {
+        background: black !important;
+        filter: brightness(0) !important;
+        opacity: 1 !important;
+        transition: none !important;
+        pointer-events: none;
+      }
+
       /* --- 0.7.0 视频 seek 瞬时压暗保护 (防止拖动进度条跨场景瞬间刺眼白闪) --- */
       video[data-svi-seeking="1"] {
         filter: brightness(0.18) !important;

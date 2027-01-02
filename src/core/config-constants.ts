@@ -294,6 +294,8 @@ import { SVI_VARIANT as SVI_BUILD_VARIANT, VARIANT_IMAGE_ENABLED, VARIANT_VIDEO_
     // 默认 document = v4.6.1 行为, 故默认零回归。
     flashGuardLevel: 'media',    // off | document(文档级黑底) | media(+ 元素 pending 遮罩, 默认: 抢先深色)
     maskPending: true,           // media 档下是否启用元素 pending 遮罩
+    strictImageVeil: false,      // 可选项(默认关): 反色完成前全黑遮罩完全遮住图片(含懒加载/切图/异步GPU抠图), 宁可稍晚显示也零白闪
+    docPipInvert: true,          // 文档画中画小窗(Document PiP, 如 asmr.one 歌词小窗)浅底自动反色
     maskBudgetMs: 1200,          // 遮罩总时长预算 (超限全部摘罩放行)
     maskMaxElements: 80,         // 同时遮罩的元素数上限 (超出部分不打标)
     maskSettleTimeoutMs: 800,    // 单元素摘罩超时兜底

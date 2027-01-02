@@ -187,6 +187,8 @@ import { bootEngines } from './boot.ts';
     }
     merged.flashGuard = merged.flashGuardLevel !== 'off';
     merged.maskPending = merged.maskPending !== false;
+    merged.strictImageVeil = merged.strictImageVeil === true;
+    merged.docPipInvert = merged.docPipInvert !== false;
     merged.maskBudgetMs = Math.round(clampNumber(merged.maskBudgetMs, 200, 5000, 1200));
     merged.maskMaxElements = Math.round(clampNumber(merged.maskMaxElements, 1, 500, 80));
     merged.maskSettleTimeoutMs = Math.round(clampNumber(merged.maskSettleTimeoutMs, 200, 5000, 800));

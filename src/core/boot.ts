@@ -156,15 +156,45 @@ import { UIController } from './ui-controller.ts';
     } catch (e) { /* ignore */ }
   }
 
+  function syncStrictImageVeil() {
+    try {
+      const de = document.documentElement;
+      if (!de) return;
+      if (state.strictImageVeil === true) {
+        de.setAttribute('data-svi-strict-veil', '1');
+        // 若此前已以非 strict 模式挂载过 observer, 断开以便升级监听 src/srcset 变更
+        if (pendingMask.observer && !(pendingMask as any)._strictObs) {
+          try { pendingMask.observer.disconnect(); } catch (e) { /* ignore */ }
+          pendingMask.observer = null;
+          pendingMask.armed = false;
+        }
+        setupPendingMask();
+      } else {
+        de.removeAttribute('data-svi-strict-veil');
+        if ((pendingMask as any)._strictObs) {
+          try { if (pendingMask.observer) pendingMask.observer.disconnect(); } catch (e) { /* ignore */ }
+          pendingMask.observer = null;
+          (pendingMask as any)._strictObs = false;
+          pendingMask.armed = false;
+          pendingMask.settleAll('strict-off');
+          setupPendingMask();
+        }
+      }
+    } catch (e) { /* ignore */ }
+  }
+
   function setupPendingMask() {
     try {
-      if (state.flashGuardLevel !== 'media' || state.maskPending === false) return;
+      const strict = state.strictImageVeil === true;
+      if (!strict && (state.flashGuardLevel !== 'media' || state.maskPending === false)) return;
       if (runtime.maskPaused) return;
       const de = document.documentElement;
       if (!de) return;
-      // 幂等: 已处于武装态才早退; escape() 摘罩后属性可能仍在, armed=false 时须允许重新武装
-      if (de.hasAttribute('data-svi-masking') && pendingMask.armed) return;
-      const gate = pendingMaskGate();
+      if (strict) de.setAttribute('data-svi-strict-veil', '1');
+      else de.removeAttribute('data-svi-strict-veil');
+      // 幂等: 已处于武装态且观察器模式一致才早退
+      if (de.hasAttribute('data-svi-masking') && pendingMask.armed && (!strict || (pendingMask as any)._strictObs)) return;
+      const gate = strict ? { armed: true, reason: '严格防白闪全黑遮罩已开启' } : pendingMaskGate();
       if (!gate.armed) {
         runtime.pendingMaskReason = gate.reason;
         return;
@@ -181,19 +211,139 @@ import { UIController } from './ui-controller.ts';
         }
       } catch (e) { /* ignore */ }
       try {
+        if (pendingMask.observer) {
+          try { pendingMask.observer.disconnect(); } catch (e) { /* ignore */ }
+        }
         const mo = new MutationObserver((records) => {
           for (const m of records) {
-            if (m.type !== 'childList') continue;
-            for (const n of m.addedNodes) tagInlineMedia(n);
+            if (m.type === 'childList') {
+              for (const n of m.addedNodes) tagInlineMedia(n);
+            } else if (m.type === 'attributes' && state.strictImageVeil === true) {
+              const t = m.target as any;
+              if (t && t.nodeType === 1 && String(t.tagName || '').toLowerCase() === 'img') {
+                const curSrc = getMediaSrc(t);
+                const checked = t.getAttribute ? t.getAttribute('data-svi-checked-src') : '';
+                if (curSrc && curSrc !== checked) {
+                  const imgEng = window.__svi && window.__svi.engines ? window.__svi.engines.imageInvert : null;
+                  const known = imgEng && imgEng.decisionBySrc ? imgEng.decisionBySrc.get(curSrc) : null;
+                  if (!known || known.provisional) {
+                    pendingMask.rearm(t);
+                  }
+                }
+              }
+            }
           }
         });
         // **必须 observe(document)**: document_start 时刻 documentElement 仍是 null,
         // observe(null) 抛错被吞掉后会静默失效 (v4.6.1 踩过同一个坑)。
-        mo.observe(document, { childList: true, subtree: true });
+        mo.observe(document, strict
+          ? { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] }
+          : { childList: true, subtree: true });
         pendingMask.observer = mo;
+        (pendingMask as any)._strictObs = strict;
       } catch (e) { /* ignore */ }
     } catch (e) { /* ignore */ }
   }
+
+  // ==========================================
+  // 0.7.2 文档画中画小窗 (Document Picture-in-Picture) 自动反色
+  //   解决 Chrome Document PiP (about:blank 同源小窗，如 asmr.one 歌词小窗) 不触发 content_scripts
+  //   导致主站深色而小窗刺眼纯白的问题。从宿主窗口挂钩 enter 事件与已打开小窗，自动注入暗色反色样式。
+  // ==========================================
+  function applyDocumentPiPDark(pipWin: any) {
+    try {
+      if (!pipWin || !pipWin.document) return false;
+      if (!state || state.enabled === false || state.docPipInvert === false) return false;
+      const prof = getSiteProfile();
+      if (prof && prof.enabled === false) return false;
+      const pipDoc = pipWin.document;
+      const de = pipDoc.documentElement;
+      if (!de) return false;
+
+      const evaluateAndApply = () => {
+        try {
+          if (!state || state.enabled === false || state.docPipInvert === false) {
+            de.removeAttribute('data-svi-pip-dark');
+            const old = pipDoc.getElementById('svi-doc-pip-dark');
+            if (old && old.parentNode) old.parentNode.removeChild(old);
+            return false;
+          }
+          // 检查小窗本体是否已有不透明深色背景 (避免对自带深色主题的小窗二次反色)
+          const gcs = typeof pipWin.getComputedStyle === 'function' ? pipWin.getComputedStyle.bind(pipWin) : null;
+          let alreadyDark = false;
+          if (gcs && !de.hasAttribute('data-svi-pip-dark')) {
+            const targets = [pipDoc.body, de].filter(Boolean);
+            for (const el of targets) {
+              try {
+                const bg = gcs(el).backgroundColor;
+                const parsed = parseColorString(bg);
+                if (parsed && parsed.length >= 4 && parsed[3] >= 0.5) {
+                  if (relLuminance(parsed[0], parsed[1], parsed[2]) < 100) {
+                    alreadyDark = true;
+                  }
+                  break;
+                }
+              } catch (e) { /* ignore */ }
+            }
+          }
+          if (alreadyDark) {
+            de.removeAttribute('data-svi-pip-dark');
+            return false;
+          }
+          let st = pipDoc.getElementById('svi-doc-pip-dark');
+          if (!st) {
+            st = pipDoc.createElement('style');
+            st.id = 'svi-doc-pip-dark';
+            st.textContent = [
+              'html[data-svi-pip-dark] {',
+              '  background-color: white !important;',
+              '  filter: invert(0.92) hue-rotate(180deg) !important;',
+              '  color-scheme: dark !important;',
+              '}',
+              'html[data-svi-pip-dark] img,',
+              'html[data-svi-pip-dark] video,',
+              'html[data-svi-pip-dark] canvas,',
+              'html[data-svi-pip-dark] picture {',
+              '  filter: invert(1) hue-rotate(180deg) !important;',
+              '}',
+            ].join('\n');
+            (pipDoc.head || de).appendChild(st);
+          }
+          de.setAttribute('data-svi-pip-dark', '1');
+          return true;
+        } catch (e) { return false; }
+      };
+
+      const applied = evaluateAndApply();
+      // 站点常在 requestWindow() resolve 后异步写入歌词 DOM / 样式，补做两次延迟复核
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => { try { if (!pipWin.closed) evaluateAndApply(); } catch (e) { /* ignore */ } }, 60);
+        setTimeout(() => { try { if (!pipWin.closed) evaluateAndApply(); } catch (e) { /* ignore */ } }, 300);
+      }
+      return applied;
+    } catch (e) { return false; }
+  }
+
+  function setupDocumentPiPDarkSync() {
+    try {
+      const dpip = (typeof window !== 'undefined' && (window as any).documentPictureInPicture) || null;
+      if (!dpip) return;
+      if ((dpip as any).__sviBound) return;
+      (dpip as any).__sviBound = true;
+      if (typeof dpip.addEventListener === 'function') {
+        dpip.addEventListener('enter', (e: any) => {
+          try {
+            const w = (e && e.window) || dpip.window;
+            if (w) applyDocumentPiPDark(w);
+          } catch (err) { /* ignore */ }
+        });
+      }
+      if (dpip.window) {
+        applyDocumentPiPDark(dpip.window);
+      }
+    } catch (e) { /* ignore */ }
+  }
+  setupDocumentPiPDarkSync();
 
   // 门判定 (把纯函数与运行时状态缝在一起)
     pendingMaskGate = function pendingMaskGate() {
@@ -503,6 +653,8 @@ import { UIController } from './ui-controller.ts';
     engines: {},
   };
   window.__svi.flashGuardOff = sviFlashGuardOff; // v4.3: 防闪光即时拆除句柄 (UI 开关用)
+  window.__svi.syncStrictImageVeil = syncStrictImageVeil;
+  window.__svi.applyDocumentPiPDark = applyDocumentPiPDark;
 
   // chrome.storage 后端 (插件形态): 异步装载远端命名空间后重载偏好
   try {
@@ -537,7 +689,12 @@ import { UIController } from './ui-controller.ts';
         //   setupPendingMask 自身幂等 (data-svi-masking / maskPaused / 配置门三重守卫)，
         //   重复调用不会重建 observer。这与 whenRootReady 之于根节点是**同一约定**:
         //   启动动作必须在它依赖的状态就绪后重放。
+        syncStrictImageVeil();
         setupPendingMask();
+        try {
+          const dpip = (typeof window !== 'undefined' && (window as any).documentPictureInPicture) || null;
+          if (dpip && dpip.window) applyDocumentPiPDark(dpip.window);
+        } catch (e2) { /* ignore */ }
         try { evaluateSitePower(); } catch (e2) { /* ignore */ }
         try {
           const bgr = window.__svi && window.__svi.engines ? window.__svi.engines.bgReplace : null;

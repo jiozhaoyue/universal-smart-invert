@@ -407,7 +407,7 @@ import { StatsManager } from './stats-manager.ts';
       const out: any = { ok: true, isLight: st.isLight, lightRatio: st.lightRatio, scrim: st.scrim || null, meanLum: meanLuminance(sample.data), opaqueRatio: sample.opaqueCount / (localSize * localSize), viaFallback: false };
       if (gridN) {
         const g = regionCellGrid(sample.data, gridN, prefsState);
-        out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque), skinCells: g.skinCells || null, skinCount: g.skinCount || 0 };
+        out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque), skinCells: g.skinCells || null, skinCount: g.skinCount || 0, opaque: g.opaque, rawBrightCount: g.rawBrightCount || 0, darkCount: g.darkCount || 0 };
       }
       return out;
     }
@@ -421,7 +421,7 @@ import { StatsManager } from './stats-manager.ts';
       const out: any = { ok: true, isLight: st.isLight, lightRatio: st.lightRatio, scrim: st.scrim || null, meanLum: meanLuminance(sb.data), opaqueRatio: sb.opaqueCount / (blobSize * blobSize), viaFallback: true };
       if (gridN) {
         const g = regionCellGrid(sb.data, gridN, prefsState);
-        out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque) };
+        out.grid = { gw: gridN, gh: gridN, cellLight: g.cells, ratio: regionGridRatio(g.cells, g.opaque), skinCells: g.skinCells || null, skinCount: g.skinCount || 0, opaque: g.opaque, rawBrightCount: g.rawBrightCount || 0, darkCount: g.darkCount || 0 };
       }
       return out;
     } catch (e) {
@@ -875,20 +875,28 @@ import { StatsManager } from './stats-manager.ts';
     const skinCells = ctx.portraitProtect ? new Uint8Array(size * size) : null;
     let opaque = 0;
     let skinCount = 0;
+    let rawBrightCount = 0;
+    let darkCount = 0;
     for (let i = 0; i < cells.length; i++) {
       const o = i * 4;
       const a = data[o + 3];
-      const cls = classifyLightPixel(data[o], data[o + 1], data[o + 2], a, ctx);
+      const r = data[o], g = data[o + 1], b = data[o + 2];
+      const cls = classifyLightPixel(r, g, b, a, ctx);
       if (cls === -1) continue; // 透明格: 与整图口径一致, 不计入不透明
       opaque++;
+      const lum = (r * 77 + g * 150 + b * 29) >> 8;
+      if (lum >= 180) rawBrightCount++;
+      if (lum < 140) darkCount++;
       if (cls === 1) {
         cells[i] = 1;
-      } else if (skinCells && isPortraitSkinPixel(data[o], data[o + 1], data[o + 2])) {
+      } else if (skinCells && isPortraitSkinPixel(r, g, b)) {
         skinCells[i] = 1;
         skinCount++;
       }
     }
-    return skinCells ? { cells: cells, opaque: opaque, skinCells: skinCells, skinCount: skinCount } : { cells: cells, opaque: opaque };
+    return skinCells
+      ? { cells: cells, opaque: opaque, skinCells: skinCells, skinCount: skinCount, rawBrightCount: rawBrightCount, darkCount: darkCount }
+      : { cells: cells, opaque: opaque, rawBrightCount: rawBrightCount, darkCount: darkCount };
   }
 
   // 网格的整图浅色占比 —— 与 evaluateImagePixelStats 的 lightRatio **同口径**
@@ -1122,8 +1130,44 @@ import { StatsManager } from './stats-manager.ts';
       }
     }
 
-    // 保人像小主体保护: carve-color 下包含人像肤色的前景连通域不受最小面积门吞并
-    const hasPortrait = !!(o.portraitProtect && o.skinCells && o.skinCount > 0 && o.skinCells.length === cells.length);
+    // 保人像判定门禁:
+    //   1) 极亮无暗部暖底页 (rawBrightRatio >= 0.85 且 darkRatio <= 0.06, 如米白/暖纸 UI 截图) 不是满画幅人像;
+    //   2) 真实人像主体需具备一定比例且连续的肤色连通块 (skinRatio >= 0.04 且最大连续肤色块 >= 4 格),
+    //      防止 B 站桌面截图等多卡片页中零散小封面里的小人脸误触发外缘洪泛(只反外圈、文字糊掉)。
+    const isUltraBrightPage = (typeof o.rawBrightRatio === 'number' && typeof o.darkRatio === 'number'
+      && o.rawBrightRatio >= 0.85 && o.darkRatio <= 0.06);
+    let hasPortrait = false;
+    if (!isUltraBrightPage && o.portraitProtect && o.skinCells && o.skinCount > 0 && o.skinCells.length === cells.length) {
+      const skinRatio = o.skinCount / Math.max(1, cells.length);
+      if (skinRatio >= 0.04) {
+        const skinComps = regionComponents(o.skinCells, 1, gw, gh);
+        let maxSkinArea = 0;
+        for (let sc = 0; sc < skinComps.length; sc++) {
+          if (skinComps[sc].area > maxSkinArea) maxSkinArea = skinComps[sc].area;
+        }
+        const minSkinBlob = Math.max(2, Math.round(0.015 * gw * gh));
+        hasPortrait = maxSkinArea >= minSkinBlob;
+      }
+    }
+
+    // 多卡片 UI / 网页截图直通整图反色门禁 (carve-color 且非人像):
+    //   如 B 站桌面截图: 浅色页面底上分布多张中小尺寸暗/彩封面卡片, 无单一巨幅照片主图。
+    //   强行精细抠图会令 192x192 引导图过渡带糊掉小字且仅反外圈; 退回整图 CSS 反色可保持 100% 原生清晰度。
+    if (polarity === 'carve-color' && !hasPortrait) {
+      // 在未闭运算桥接的原始非浅色集 F 上统计独立卡片数量，防止 16x16 闭运算把相邻小封面粘连成一整条
+      const rawFg = regionComponents(F, 1, gw, gh);
+      let rawCardCount = 0;
+      let maxRawArea = 0;
+      for (let c = 0; c < rawFg.length; c++) {
+        if (rawFg[c].area < minArea) continue;
+        rawCardCount++;
+        if (rawFg[c].area > maxRawArea) maxRawArea = rawFg[c].area;
+      }
+      const maxRawRatio = maxRawArea / Math.max(1, cells.length);
+      if (rawCardCount >= 3 && maxRawRatio < 0.18) {
+        big.fill(0);
+      }
+    }
     if (hasPortrait && polarity === 'carve-color') {
       const rawFgComps = regionComponents(F, 1, gw, gh);
       for (let c = 0; c < rawFgComps.length; c++) {
@@ -1488,13 +1532,25 @@ import { StatsManager } from './stats-manager.ts';
       ? grid.ratio
       : regionCoverage(grid.cellLight);
 
+    const opaqueDenom = (typeof grid.opaque === 'number' && grid.opaque > 0) ? grid.opaque : grid.cellLight.length;
+    const rawBrightRatio = (typeof grid.rawBrightCount === 'number' && opaqueDenom > 0) ? (grid.rawBrightCount / opaqueDenom) : null;
+    const darkRatio = (typeof grid.darkCount === 'number' && opaqueDenom > 0) ? (grid.darkCount / opaqueDenom) : null;
+    // 极亮无暗部暖底页 (如暖米白/纸底 UI 图): 即使暖色被肤色规则误碰也直接走整图反色, 绝不误判为无浅底人像
+    if (rawBrightRatio !== null && darkRatio !== null && rawBrightRatio >= 0.85 && darkRatio <= 0.06) {
+      return makeRegionMask({ key: key, gw: gw, gh: gh, source: 'whole' });
+    }
+
     // 门 1 (进分割前): 整图高度一致 → 直接退化为整图, **零分割开销**
     if (ratio >= o.wholeRatioHigh || ratio <= o.wholeRatioLow) {
       return makeRegionMask({ key: key, gw: gw, gh: gh, source: ratio >= o.wholeRatioHigh ? 'whole' : 'none' });
     }
 
     // 分区判定 (形态学 + 连通域 + 面积门 + 默认方向 + 可选保人像)
-    const carveOpts = (grid.skinCells && grid.skinCount > 0) ? Object.assign({}, o, { skinCells: grid.skinCells, skinCount: grid.skinCount }) : o;
+    const extraOpts: any = {};
+    if (grid.skinCells && grid.skinCount > 0) { extraOpts.skinCells = grid.skinCells; extraOpts.skinCount = grid.skinCount; }
+    if (rawBrightRatio !== null) extraOpts.rawBrightRatio = rawBrightRatio;
+    if (darkRatio !== null) extraOpts.darkRatio = darkRatio;
+    const carveOpts = Object.keys(extraOpts).length ? Object.assign({}, o, extraOpts) : o;
     const carved = regionCarve(grid.cellLight, gw, gh, carveOpts);
 
     // 门 2 (分割后): 抠除量退到两端 → 退回整图, **连掩码层都不产出**。

@@ -116,14 +116,14 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
     if (r > 95 && g > 40 && b > 20 && (r - g) >= 12 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 175) {
       return true;
     }
-    // 2) 高亮白皙现实肤色 & 二次元/插画浅桃/微红肤色
+    // 2) 高亮白皙现实肤色 & 二次元/插画浅桃/微红肤色 (排除低饱和米白/奶油纸底如 #f8f0e0/#FAF0E6)
     if (r >= 195 && g >= 150 && b >= 125 && cb >= 92 && cb <= 130 && cr >= 132 && cr <= 162) {
       const mx = r;
       const mn = g < b ? g : b;
       const sat = mx === 0 ? 0 : (mx - mn) / mx;
-      if (sat <= 0.48) {
-        if ((r - b) >= 14 && (r - g) >= 6) return true;
-        if ((r - g) >= 12 && (r - b) >= 10 && Math.abs(g - b) <= 22) return true;
+      if (sat >= 0.105 && sat <= 0.48) {
+        if ((r - b) >= 16 && (r - g) >= 11) return true;
+        if ((r - g) >= 12 && (r - b) >= 14 && Math.abs(g - b) <= 22) return true;
       }
     }
     return false;
@@ -141,7 +141,7 @@ import { getMediaSrc, relLuminance } from './utils-actions.ts';
       return { applied: false, skinRatio: 0, keptRatio: 1 };
     }
     const o = opts || {};
-    const minSkinRatio = typeof o.minSkinRatio === 'number' ? o.minSkinRatio : 0.015;
+    const minSkinRatio = typeof o.minSkinRatio === 'number' ? o.minSkinRatio : 0.035;
     const skinThresh = typeof o.skinThreshold === 'number' ? o.skinThreshold : 115;
     const probThresh = typeof o.probThreshold === 'number' ? o.probThreshold : 96;
     const openRadiusBase = typeof o.openRadius === 'number' ? o.openRadius : 4;

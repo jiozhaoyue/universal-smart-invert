@@ -3393,6 +3393,36 @@ import { t, getStoredLocalePref, setLocale } from '../i18n/index.ts';
       sec.appendChild(pendRow.row);
       this.rowSyncs.push(() => pendRow.sync());
 
+      const strictVeilRow = SviControls.toggleRow('反色前全黑遮罩（严格零白闪）',
+        '可选项（默认关闭）：在图片完成检测与反色渲染（含懒加载、切图与异步 GPU 抠图）前始终以纯黑完全遮住，宁可稍晚显示也绝不闪白；按 Esc 可随时一键揭开',
+        () => state.strictImageVeil === true,
+        (on) => {
+          state.strictImageVeil = !!on;
+          savePrefs();
+          try { window.__svi && window.__svi.syncStrictImageVeil && window.__svi.syncStrictImageVeil(); } catch (e) { /* ignore */ }
+          showToast(on ? '已开启反色前全黑遮罩（严格零白闪）' : '已关闭反色前全黑遮罩');
+          this.refreshPendingDiag();
+        });
+      sec.appendChild(strictVeilRow.row);
+      this.rowSyncs.push(() => strictVeilRow.sync());
+
+      const docPipRow = SviControls.toggleRow('文档画中画小窗反色（Document PiP）',
+        '自动检测并反色浅底的文档画中画小窗（如歌词/字幕浮窗），避免主站深色时小窗刺眼白底',
+        () => state.docPipInvert !== false,
+        (on) => {
+          state.docPipInvert = !!on;
+          savePrefs();
+          try {
+            const dpip = (typeof window !== 'undefined' && (window as any).documentPictureInPicture) || null;
+            if (dpip && dpip.window && window.__svi && window.__svi.applyDocumentPiPDark) {
+              window.__svi.applyDocumentPiPDark(dpip.window);
+            }
+          } catch (e) { /* ignore */ }
+          showToast(on ? '已开启文档画中画小窗反色' : '已关闭文档画中画小窗反色');
+        });
+      sec.appendChild(docPipRow.row);
+      this.rowSyncs.push(() => docPipRow.sync());
+
       const maskBudgetRow = SviControls.sliderRow('遮罩总时长预算', '超过即全部摘罩放行（防"页面一直白/一直黑"）',
         () => state.maskBudgetMs, (v) => { state.maskBudgetMs = Math.round(v); savePrefs(); },
         200, 5000, 100, 'ms');

@@ -957,11 +957,11 @@ import { Telemetry } from './telemetry.ts';
       if (fx && fx.wantsFx(el, src)) {
         applyInvertState(el, false, 'fx-mutex');
         if (wantInvert || fx.modeAppliesToAll(el)) {
-          fx.enqueue(el, src, wantInvert);
+          return fx.enqueue(el, src, wantInvert) === 'queued';
         } else {
           fx.clearFor(el);
         }
-        return;
+        return false;
       }
       if (fx) fx.clearFor(el);
       // v6.2 区域渲染: 部分反色**接管**该元素的渲染 (元素本体不得再有滤镜)。
@@ -1007,23 +1007,25 @@ import { Telemetry } from './telemetry.ts';
         // 半透明暗色遮罩白底/亮弹窗图片: 优先走 GPU 去遮罩分层真深色管线，避免整图反色把灰遮罩反成亮灰
         const scMask = regionMask || { gw: 16, gh: 16, coverage: 1, source: 'scrim', data: new Uint8Array(256).fill(1) };
         applyInvertState(el, false, 'gpu-matte');
-        if (fx.enqueueGpuMatte(el, src, scMask, () => { applyInvertState(el, true, 'pixel'); }, scrimInfo)) {
-          return;
+        const gmRes = fx.enqueueGpuMatte(el, src, scMask, () => { applyInvertState(el, true, 'pixel'); }, scrimInfo);
+        if (gmRes) {
+          return gmRes === 'queued';
         }
       }
       if (wantInvert && allowRegionPartial && state.regionRender === true && regionMask && regionMask.source === 'region') {
         // 优先走硬件 GPU 像素级贴合抠图反色 (content:url 随浮图秀/灯箱缩放旋转 0px 延迟贴合，零狗牙)
         if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
           applyInvertState(el, false, 'gpu-matte');
-          if (fx.enqueueGpuMatte(el, src, regionMask, () => {
+          const gmRes = fx.enqueueGpuMatte(el, src, regionMask, () => {
             if (viewerTransformed || !regionRenderTryMount(el, src)) applyInvertState(el, true, 'pixel');
-          })) {
-            return;
+          });
+          if (gmRes) {
+            return gmRes === 'queued';
           }
         }
-        if (!viewerTransformed && regionRenderTryMount(el, src)) return;
+        if (!viewerTransformed && regionRenderTryMount(el, src)) return false;
       } else if (wantInvert && allowRegionPartial && !viewerTransformed && regionRenderTryMount(el, src)) {
-        return;
+        return false;
       }
       if (!wantInvert) {
         // 0.7.2-rc.6: 高对比混合图 (如一半白底图表 + 一半深色图) 仅对中大型非圆形内容图 (>=180x100) 且真实白块 >=16% 启用 GPU 像素级抠图，
@@ -1033,14 +1035,16 @@ import { Telemetry } from './telemetry.ts';
         if (!isManualKeep && allowRegionPartial && state.regionRender === true && m && m.source === 'region' && m.coverage >= 0.16) {
           if (isImgTag && fx && typeof fx.gpuMatteAvailable === 'function' && fx.gpuMatteAvailable()) {
             applyInvertState(el, false, 'gpu-matte');
-            if (fx.enqueueGpuMatte(el, src, m, () => { regionRenderUnmount(el, 'gpu-fallback-keep'); })) {
-              return;
+            const gmRes = fx.enqueueGpuMatte(el, src, m, () => { regionRenderUnmount(el, 'gpu-fallback-keep'); });
+            if (gmRes) {
+              return gmRes === 'queued';
             }
           }
         }
         regionRenderUnmount(el, 'keep');
       }
       applyInvertState(el, wantInvert, 'pixel');
+      return false;
     }
 
     // —— v3.1 决策快照与落点 ——
@@ -1077,13 +1081,10 @@ import { Telemetry } from './telemetry.ts';
         el.setAttribute('data-svi-checked-src', src);
         el.removeAttribute('data-svi-failed');
       } catch (e) { /* ignore */ }
-      this.finalizeInvert(el, src, d.verdict === 'invert');
-      // v5.5: 判定完成即摘罩 —— 挂在**唯一决策落点**上, 不靠定时器 (定时器只是兜底)
-      // 09-29: 只有**权威结论**才摘罩。档 B 的临时结论 (provisional) 当场摘罩会让加载前遮罩
-      //   形同虚设 —— 实测: 媒体 2.5s 才到, 遮罩在档 B 判定那一刻就被摘掉, 白区全程暴露
-      //   (research §10)。provisional 由真实像素到达后的重判升级; 期间由既有
-      //   总时长预算 / 单元素超时兜底放行 (防"页面一直黑")。
-      if (!isProvisionalDecision(d)) {
+      const asyncFxPending = this.finalizeInvert(el, src, d.verdict === 'invert') === true;
+      // v5.5 + 0.7.2: 只有**权威结论且非异步 GPU/FX 渲染在途**才立即摘罩；
+      //   若已投递异步 ImageFxEngine (gpu-matte / fx), 遮罩保持至 applyTo() 写入反色结果后同帧摘除，消除白闪。
+      if (!isProvisionalDecision(d) && !asyncFxPending) {
         try { pendingMask.settle(el, d.reason || 'decision'); } catch (e) { /* ignore */ }
       }
       // v5.5: 记本站反色率 (供下次加载的"已知会反色"门使用)。写入走 1s 去抖。
